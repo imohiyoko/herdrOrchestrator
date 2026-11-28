@@ -15,7 +15,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	appnotify "github.com/imohiyoko/herdrorchestrator/internal/app/notify"
 	ticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 var (
@@ -27,7 +26,7 @@ var (
 )
 
 type notifyCmd struct {
-	db     *store.DB
+	db     *app.DB
 	st     ticket.StatusSet
 	w      io.Writer
 	stderr io.Writer

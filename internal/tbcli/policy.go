@@ -12,7 +12,6 @@ import (
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/util"
 )
 
 // tb policy(サービス policy。認可の表 policy の変換と確かめ。ADR 0007。bash の cmd_policy)
@@ -96,12 +95,12 @@ func policyConvert(ab, gb string) (rows, skip, warn string) {
 		need := false
 		// (a) 既定が allow の操作を締める ask(上の行で全部が決まっていなければ)
 		for _, d := range defallow {
-			if !util.Glob(es[i].op, d) {
+			if !appapproval.Glob(es[i].op, d) {
 				continue
 			}
 			cover := false
 			for j := 0; j < i; j++ {
-				if es[j].t == "*" && util.Glob(es[j].op, d) {
+				if es[j].t == "*" && appapproval.Glob(es[j].op, d) {
 					cover = true
 					break
 				}

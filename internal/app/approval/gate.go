@@ -7,6 +7,7 @@ import (
 	"database/sql"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
+	util "github.com/imohiyoko/herdrorchestrator/internal/kernel/util"
 )
 
 // OpenDB は門が設定 policy を読むときだけ開く DB(開いた DB・セッション・閉じる関数)。
@@ -54,3 +55,6 @@ func SplitAct(a string) (op, target string) { return perms.SplitAct(a) }
 // OpsOf はパターンに当たるコマンドの中の操作。OpsAllowDefaults は既定が allow の操作。
 func OpsOf(op string) []string   { return perms.OpsOf(op) }
 func OpsAllowDefaults() []string { return perms.OpsAllowDefaults() }
+
+// Glob は policy の操作のパターンの照合(* と ?)。
+func Glob(pattern, s string) bool { return util.Glob(pattern, s) }

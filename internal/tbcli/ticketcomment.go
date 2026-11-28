@@ -12,9 +12,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	app "github.com/imohiyoko/herdrorchestrator/internal/app"
 	appmessage "github.com/imohiyoko/herdrorchestrator/internal/app/message"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 var (
@@ -23,7 +23,7 @@ var (
 )
 
 // deliverComment は deliver_comment: 報告コメントを指揮役へ届ける。戻り値は 0 / 10 / 11(transport.Send と同じ)。
-func deliverComment(db *store.DB, w, stderr io.Writer, ref string) error {
+func deliverComment(db *app.DB, w, stderr io.Writer, ref string) error {
 	if !reDigits.MatchString(ref) {
 		return usage("コメント ID は C-<数字>")
 	}
@@ -47,7 +47,7 @@ func deliverComment(db *store.DB, w, stderr io.Writer, ref string) error {
 }
 
 // printComment は書いたコメント 1 件を tb comments --json の形で出す(ticket.comments を呼ぶ)。
-func printComment(db *store.DB, w io.Writer, in ticket.CommentsReq) error {
+func printComment(db *app.DB, w io.Writer, in ticket.CommentsReq) error {
 	in.JSON = true
 	return readText(db, "tb comments", "ticket.comments", in, w)
 }

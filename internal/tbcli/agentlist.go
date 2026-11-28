@@ -9,7 +9,7 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/jv"
+	rowfmt "github.com/imohiyoko/herdrorchestrator/internal/app/rowfmt"
 )
 
 // 台帳と判定材料の一覧(taskboard/lib/agents.sh の cmd_agents)。読むのは agent.ledger / agent.graph。
@@ -18,7 +18,7 @@ func jvStr(v any) string {
 	if v == nil {
 		return ""
 	}
-	return jv.Scalar(v)
+	return rowfmt.Scalar(v)
 }
 
 // orDash は jq の (.x // "-")(null・false・空でない値はそのまま)。
@@ -26,7 +26,7 @@ func orDash(v any) string {
 	if v == nil || v == false {
 		return "-"
 	}
-	return jv.Scalar(v)
+	return rowfmt.Scalar(v)
 }
 
 // nilIfEmpty は空文字を null にする(--graph --json の agent_status・role)。
@@ -88,17 +88,17 @@ func cmdAgents(args []string, w, stderr io.Writer) error {
 		fmt.Fprint(w, res.Rows)
 		return nil
 	}
-	vs, err := jv.DecodeAll([]byte(res.Rows))
+	vs, err := rowfmt.DecodeAll([]byte(res.Rows))
 	if err != nil {
 		return err
 	}
-	rows := make([]jv.Obj, 0, len(vs))
+	rows := make([]rowfmt.Obj, 0, len(vs))
 	for _, v := range vs {
-		if o, ok := v.(jv.Obj); ok {
+		if o, ok := v.(rowfmt.Obj); ok {
 			rows = append(rows, o)
 		}
 	}
-	line := func(r jv.Obj, withFile bool) string {
+	line := func(r rowfmt.Obj, withFile bool) string {
 		f := []string{jvStr(r.Get("name")), jvStr(r.Get("state")), orDash(r.Get("agent_status")), jvStr(r.Get("killable")),
 			"tasks:" + jvStr(r.Get("open_tasks")), "q:" + jvStr(r.Get("open_questions")), "idle:" + orDash(r.Get("idle_min")) + "m"}
 		if withFile {
@@ -131,13 +131,13 @@ func printGraph(w io.Writer, g agent.GraphResult, js bool) error {
 	if js {
 		ns := make([]any, len(nodes))
 		for i, n := range nodes {
-			ns[i] = jv.Obj{{K: "name", V: n.Name}, {K: "state", V: n.State}, {K: "agent_status", V: nilIfEmpty(n.Status)}, {K: "role", V: nilIfEmpty(n.Role)}}
+			ns[i] = rowfmt.Obj{{K: "name", V: n.Name}, {K: "state", V: n.State}, {K: "agent_status", V: nilIfEmpty(n.Status)}, {K: "role", V: nilIfEmpty(n.Role)}}
 		}
 		es := make([]any, len(edges))
 		for i, e := range edges {
-			es[i] = jv.Obj{{K: "verb", V: e.Verb}, {K: "from", V: e.From}, {K: "to", V: e.To}, {K: "status", V: e.Status}, {K: "n", V: e.N}, {K: "last_at", V: e.LastAt}}
+			es[i] = rowfmt.Obj{{K: "verb", V: e.Verb}, {K: "from", V: e.From}, {K: "to", V: e.To}, {K: "status", V: e.Status}, {K: "n", V: e.N}, {K: "last_at", V: e.LastAt}}
 		}
-		fmt.Fprintln(w, jv.Compact(jv.Obj{{K: "nodes", V: ns}, {K: "edges", V: es}}))
+		fmt.Fprintln(w, rowfmt.Compact(rowfmt.Obj{{K: "nodes", V: ns}, {K: "edges", V: es}}))
 		return nil
 	}
 	role := func(n agent.GraphNode) string { return orDash(nilIfEmpty(n.Role)) }
@@ -160,7 +160,7 @@ func printGraph(w io.Writer, g agent.GraphResult, js bool) error {
 	for _, e := range edges {
 		times := ""
 		if e.N > 1 {
-			times = " ×" + jv.NumStr(e.N)
+			times = " ×" + rowfmt.NumStr(e.N)
 		}
 		den := ""
 		if e.Status == "denied" {

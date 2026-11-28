@@ -13,7 +13,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/job"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 const jobUsage = `tb job list   ジョブの一覧と、定義・上書き設定の出どころ(db:<セッション> / db:* / file:<パス> / none)
@@ -139,7 +138,7 @@ func parseJobArgs(args []string) (jobArgs, error) {
 	return a, validJob(a.job)
 }
 
-func jobList(db *store.DB, args []string, w io.Writer) error {
+func jobList(db *app.DB, args []string, w io.Writer) error {
 	if len(args) != 0 {
 		return usage("sched-job list")
 	}
@@ -154,7 +153,7 @@ func jobList(db *store.DB, args []string, w io.Writer) error {
 	return nil
 }
 
-func jobShow(db *store.DB, args []string, w, stderr io.Writer) error {
+func jobShow(db *app.DB, args []string, w, stderr io.Writer) error {
 	a, err := parseJobArgs(args)
 	if err != nil {
 		return err
@@ -174,7 +173,7 @@ func jobShow(db *store.DB, args []string, w, stderr io.Writer) error {
 }
 
 // jobLookup は API の job.show(今の本文と出どころ)。
-func jobLookup(db *store.DB, a jobArgs) (job.ShowResult, error) {
+func jobLookup(db *app.DB, a jobArgs) (job.ShowResult, error) {
 	var r job.ShowResult
 	err := callAppW(db, app.Human(), io.Discard, "job.show", job.ShowReq{Name: a.job, Settings: a.settings}, &r)
 	return r, err
@@ -225,7 +224,7 @@ func editBody(cur string, has bool) (string, error) {
 	return b, nil
 }
 
-func jobChange(db *store.DB, sub string, args []string, w, stderr io.Writer) error {
+func jobChange(db *app.DB, sub string, args []string, w, stderr io.Writer) error {
 	a, err := parseJobArgs(args)
 	if err != nil {
 		return err
@@ -277,7 +276,7 @@ func jobChange(db *store.DB, sub string, args []string, w, stderr io.Writer) err
 	return nil
 }
 
-func jobImport(db *store.DB, args []string, w, stderr io.Writer) error {
+func jobImport(db *app.DB, args []string, w, stderr io.Writer) error {
 	var in job.ImportReq
 	var want []string
 	for _, s := range args {
@@ -312,7 +311,7 @@ func jobImport(db *store.DB, args []string, w, stderr io.Writer) error {
 	return nil
 }
 
-func jobHistory(db *store.DB, args []string, w io.Writer) error {
+func jobHistory(db *app.DB, args []string, w io.Writer) error {
 	a, err := parseJobArgs(args)
 	if err != nil {
 		return err
@@ -327,7 +326,7 @@ func jobHistory(db *store.DB, args []string, w io.Writer) error {
 
 // jobRm は tb job rm: ジョブの定義(sched-job:<job>)と上書き設定(sched-settings:<job>)の行を消す(API の job.rm)。
 // どのセッションにも行が残らなければ、scheduler のログ(logs/<job>.log)も消す(--keep-log で残す)。履歴(config_changes)は残す。
-func jobRm(db *store.DB, args []string, w io.Writer) error {
+func jobRm(db *app.DB, args []string, w io.Writer) error {
 	keepLog := false
 	var rest []string
 	for _, s := range args {
@@ -378,7 +377,7 @@ func jobRm(db *store.DB, args []string, w io.Writer) error {
 }
 
 // jobRun は tb job run <job>: API の job.run(時刻に関係なく今すぐ 1 回)。動かなかった回(skipped_* / failed)は 1。
-func jobRun(db *store.DB, args []string, w, stderr io.Writer) error {
+func jobRun(db *app.DB, args []string, w, stderr io.Writer) error {
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
 		return usage("job run <job>")
 	}

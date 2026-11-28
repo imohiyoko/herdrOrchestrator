@@ -16,7 +16,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 var reQID = appapproval.ReQID
@@ -121,7 +120,7 @@ func insertCmd(tier, op, target, rule string, withStdin bool) (string, error) {
 }
 
 // callerRead は読むだけの操作を呼び、Text を出す。asCaller なら呼び手の名前(callerName)の主体で、でなければ人として(herdr に聞かない)。
-func callerRead(db *store.DB, op string, in any, w io.Writer, asCaller bool) error {
+func callerRead(db *app.DB, op string, in any, w io.Writer, asCaller bool) error {
 	who := "human"
 	if asCaller {
 		n, err := callerName()
@@ -139,7 +138,7 @@ func callerRead(db *store.DB, op string, in any, w io.Writer, asCaller bool) err
 }
 
 // approvalList は tb approval list(承認待ち Q-<n>。優先度の高い順、同じなら古い順)。
-func approvalList(db *store.DB, args []string, w io.Writer) error {
+func approvalList(db *app.DB, args []string, w io.Writer) error {
 	var in appapproval.ListReq
 	for _, a := range args {
 		switch a {
@@ -200,7 +199,7 @@ func agentDecide(op, lid string, always bool, w, stderr io.Writer) error {
 }
 
 // approvalRun は tb approval run Q-<n>: 承認された自分の依頼を、自分で 1 回だけ実行する(依頼した agent だけ)。
-func approvalRun(db *store.DB, args []string, w, stderr io.Writer) error {
+func approvalRun(db *app.DB, args []string, w, stderr io.Writer) error {
 	if len(args) != 1 || !reQID.MatchString(args[0]) {
 		return usage("approval run Q-<n>")
 	}
@@ -231,7 +230,7 @@ func reqErr(err error) error {
 }
 
 // approvalHistory は tb approval history: allow / ask / deny の記録(新しい順)。誰が依頼し、何が・誰が決め、どうなったか。
-func approvalHistory(db *store.DB, args []string, w io.Writer) error {
+func approvalHistory(db *app.DB, args []string, w io.Writer) error {
 	var in appapproval.HistoryReq
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; a {

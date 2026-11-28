@@ -14,7 +14,6 @@ import (
 	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	appmessage "github.com/imohiyoko/herdrorchestrator/internal/app/message"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // tb approval(taskboard/lib/approvals.sh)。古い名前 tb approval <操作> / allow / ask / approve / reject も同じに動かす。
@@ -157,7 +156,7 @@ func approvalDecide(sub string, args []string, w, stderr io.Writer) error {
 }
 
 // setApproval は tb approval allow|ask <パターン>(と、承認の --always が書く行): API の approval.allow / ask を呼ぶ。
-func setApproval(db *store.DB, val, pat string, w, stderr io.Writer) error {
+func setApproval(db *app.DB, val, pat string, w, stderr io.Writer) error {
 	if err := validAction(pat); err != nil {
 		return err
 	}
@@ -167,7 +166,7 @@ func setApproval(db *store.DB, val, pat string, w, stderr io.Writer) error {
 
 func cutHash(s string) string { return appapproval.CutHash(s) }
 
-func approvalCheck(db *store.DB, args []string, w, stderr io.Writer) error {
+func approvalCheck(db *app.DB, args []string, w, stderr io.Writer) error {
 	if len(args) < 1 {
 		return usage("approval <操作>(例: send:task:worker1, role:change)[--by agent][--to 宛先 --text 本文 [--kind K] [--task T-..]]")
 	}

@@ -13,8 +13,8 @@ import (
 	"github.com/imohiyoko/API/port"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/agentset"
+	app "github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/server"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // tb agentset <動詞>: agent セット(internal/agentset)。定義は人だけが書き(add / rm)、
@@ -52,7 +52,7 @@ func (a appCaller) Call(ctx context.Context, by port.Principal, op string, in, o
 	return a.c.Call(ctx, by, op, in, out)
 }
 
-func agentsetCaller(db *store.DB, stderr io.Writer) (agentset.Caller, error) {
+func agentsetCaller(db *app.DB, stderr io.Writer) (agentset.Caller, error) {
 	c, err := server.New(appEnv(db, stderr))
 	if err != nil {
 		return nil, err
@@ -168,7 +168,7 @@ func cmdAgentsetShow(args []string, w, stderr io.Writer) error {
 }
 
 // agentsetLoad は定義を読み、API の呼び出しを用意する(呼び出し元を主体にする)。
-func agentsetLoad(args []string, verb string, stderr io.Writer) (*store.DB, agentset.Def, agentset.Caller, port.Principal, error) {
+func agentsetLoad(args []string, verb string, stderr io.Writer) (*app.DB, agentset.Def, agentset.Caller, port.Principal, error) {
 	var by port.Principal
 	name, err := agentsetName(args, verb)
 	if err != nil {

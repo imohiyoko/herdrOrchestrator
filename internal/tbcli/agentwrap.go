@@ -3,9 +3,9 @@ package tbcli
 import (
 	"io"
 
+	app "github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
 	ticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // agent の起動の部品は app/agent にある(ADR 0008 の段 1)。ここは tbcli のほかのコマンドが使う名前の包み。
@@ -24,14 +24,14 @@ func kindValid(k string) bool                            { return agent.KindVali
 func kindSupports(kind, item string) bool                { return agent.KindSupports(kind, item) }
 func kindRequire(kind, item, note string) (string, bool) { return agent.KindRequire(kind, item, note) }
 func kindLaunchArgs(kind, sess, model string) []string   { return agent.LaunchArgs(kind, sess, model) }
-func roleModelFor(db *store.DB, name, reg string) string { return agent.RoleModelFor(db, name, reg) }
+func roleModelFor(db *app.DB, name, reg string) string   { return agent.RoleModelFor(db, name, reg) }
 func agentCwd() string                                   { return agent.DefaultCwd() }
 func isDir(d string) bool                                { return agent.IsDir(d) }
-func modelWithRoleDefault(db *store.DB, model, kind, name, role string) string {
+func modelWithRoleDefault(db *app.DB, model, kind, name, role string) string {
 	return agent.ModelWithRoleDefault(db, model, kind, name, role)
 }
 
-func firstPrompt(db *store.DB, name, prompt, by string, stderr io.Writer) string {
+func firstPrompt(db *app.DB, name, prompt, by string, stderr io.Writer) string {
 	return agent.FirstPrompt(db, name, prompt, by, stderr)
 }
 
@@ -44,7 +44,7 @@ func kindCheckLaunch(kind, model, sess string) *opResult {
 }
 
 // limitsRefuseRunning は limits_refuse_running <add>: 上限を超えるなら理由を stderr に出して 4。
-func limitsRefuseRunning(db *store.DB, add int, stderr io.Writer) error {
+func limitsRefuseRunning(db *app.DB, add int, stderr io.Writer) error {
 	if agent.RefuseRunning(db, add, stderr) {
 		return &exit{4, ""}
 	}
@@ -56,17 +56,17 @@ type regRow struct {
 	cwd, model, sess, kind string
 }
 
-func agentRegRow(db *store.DB, name string) regRow {
+func agentRegRow(db *app.DB, name string) regRow {
 	r := agent.RegRowOf(db, name)
 	return regRow{r.Ok, r.Cwd, r.Model, r.Sess, r.Kind}
 }
 
-func doAgentRevive(db *store.DB, name string, fresh bool, model, prompt, by string, stderr io.Writer) opResult {
+func doAgentRevive(db *app.DB, name string, fresh bool, model, prompt, by string, stderr io.Writer) opResult {
 	r := agent.Revive(db, name, fresh, model, prompt, by, stderr)
 	return opResult{code: r.Code, out: r.Out, note: r.Note}
 }
 
-func doAgentRestart(db *store.DB, st ticket.StatusSet, name, prompt, by string, stderr io.Writer) opResult {
+func doAgentRestart(db *app.DB, st ticket.StatusSet, name, prompt, by string, stderr io.Writer) opResult {
 	r := agent.Restart(db, st, name, prompt, by, stderr)
 	return opResult{code: r.Code, out: r.Out, note: r.Note}
 }
@@ -75,7 +75,7 @@ func secEnv(k string, def float64) float64 { return agent.SecEnv(k, def) }
 
 var reRoleName = agent.RoleNameRE
 
-func doAgentNew(db *store.DB, name, cwd, model, role, prompt, kill, by, sby, stask, kind string, stderr io.Writer) opResult {
+func doAgentNew(db *app.DB, name, cwd, model, role, prompt, kill, by, sby, stask, kind string, stderr io.Writer) opResult {
 	r := agent.New(db, name, cwd, model, role, prompt, kill, by, sby, stask, kind, stderr)
 	return opResult{code: r.Code, out: r.Out, note: r.Note}
 }

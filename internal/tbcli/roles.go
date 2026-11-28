@@ -11,9 +11,8 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
+	rowfmt "github.com/imohiyoko/herdrorchestrator/internal/app/rowfmt"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/jv"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // 役割の配布と定義(taskboard/lib/roles.sh の role-context / role-broadcast / role-show / role-list / role-write / role-edit /
@@ -61,7 +60,7 @@ func cmdRoleContext(args []string, w, stderr io.Writer) error {
 	if err := callAppW(db, app.Human(), io.Discard, "agent.role.context", agent.RoleContextReq{Name: name, Source: src, SessionID: sid}, &r); err != nil || r.Context == "" {
 		return nil
 	}
-	fmt.Fprintln(w, jv.Compact(jv.Obj{{K: "hookSpecificOutput", V: jv.Obj{{K: "hookEventName", V: "SessionStart"}, {K: "additionalContext", V: r.Context}}}}))
+	fmt.Fprintln(w, rowfmt.Compact(rowfmt.Obj{{K: "hookSpecificOutput", V: rowfmt.Obj{{K: "hookEventName", V: "SessionStart"}, {K: "additionalContext", V: r.Context}}}}))
 	return nil
 }
 
@@ -118,7 +117,7 @@ func cmdRoleShow(args []string, w, stderr io.Writer) error {
 }
 
 // roleText は役割の読み出しの操作を呼んで、Text をそのまま出す(人として呼ぶ)。
-func roleText(db *store.DB, op string, in any, w io.Writer) error {
+func roleText(db *app.DB, op string, in any, w io.Writer) error {
 	var r agent.RoleTextResult
 	if err := callAppW(db, app.Human(), io.Discard, op, in, &r); err != nil {
 		return err
@@ -177,7 +176,7 @@ func requesterPrincipal() (port.Principal, error) {
 }
 
 // rolePut は role_put: 役割の本文を書く(agent.role.write。人か、policy で role:change を許された agent)。
-func rolePut(db *store.DB, name, body, how string, shared bool, w, stderr io.Writer) error {
+func rolePut(db *app.DB, name, body, how string, shared bool, w, stderr io.Writer) error {
 	by, err := requesterPrincipal()
 	if err != nil {
 		return err

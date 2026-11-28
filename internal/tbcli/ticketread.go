@@ -12,9 +12,8 @@ import (
 	"strings"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
+	rowfmt "github.com/imohiyoko/herdrorchestrator/internal/app/rowfmt"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/jv"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 var (
@@ -83,9 +82,9 @@ func jvValue(v any) any {
 	case nil:
 		return nil
 	case int64:
-		return jv.Number(ticket.Text(x))
+		return rowfmt.Number(ticket.Text(x))
 	case float64:
-		return jv.Number(ticket.Text(x))
+		return rowfmt.Number(ticket.Text(x))
 	default:
 		return ticket.Text(v)
 	}
@@ -115,7 +114,7 @@ func cmdShow(args []string, w, stderr io.Writer) error {
 
 // readText は読むだけの操作を呼んで、Text をそのまま出す。主体で中身の変わらない読み取りで、入口の段は tb が判定済みなので、
 // 呼び手は人として呼ぶ(pane の中でも herdr に聞かない。移す前と同じく DB だけを読む)。
-func readText(db *store.DB, _ string, op string, in any, w io.Writer) error {
+func readText(db *app.DB, _ string, op string, in any, w io.Writer) error {
 	var r ticket.TextResult
 	if err := callAppW(db, app.Human(), io.Discard, op, in, &r); err != nil {
 		return err

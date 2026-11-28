@@ -14,8 +14,7 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	appalert "github.com/imohiyoko/herdrorchestrator/internal/app/alert"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/jv"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
+	rowfmt "github.com/imohiyoko/herdrorchestrator/internal/app/rowfmt"
 )
 
 // アラートと解析役(taskboard/lib/alerts.sh の alert / alerts / alert-*)。
@@ -47,7 +46,7 @@ func needVal(args []string, i int) (string, error) {
 
 // alertRow は alert_row(session_row alerts id n)。無ければ nil。
 // 無いときだけ nil, nil(ほかの失敗はエラー)。
-func alertRow(db *store.DB, id int64) (jv.Obj, error) {
+func alertRow(db *app.DB, id int64) (rowfmt.Obj, error) {
 	var r appalert.TextResult
 	if err := callAppRaw(db, app.Human(), "alert.get", appalert.GetReq{ID: fmt.Sprintf("A-%d", id)}, &r); err != nil {
 		var e *define.Error
@@ -56,11 +55,11 @@ func alertRow(db *store.DB, id int64) (jv.Obj, error) {
 		}
 		return nil, appErr(err)
 	}
-	vs, err := jv.DecodeAll([]byte(r.Text))
+	vs, err := rowfmt.DecodeAll([]byte(r.Text))
 	if err != nil || len(vs) != 1 {
 		return nil, fmt.Errorf("alert.get の結果を読めません: %v", err)
 	}
-	o, _ := vs[0].(jv.Obj)
+	o, _ := vs[0].(rowfmt.Obj)
 	return o, nil
 }
 
@@ -69,30 +68,30 @@ func jqStr(v any) string {
 	if v == nil {
 		return "null"
 	}
-	return jv.Scalar(v)
+	return rowfmt.Scalar(v)
 }
 
 // objStr は .x // "" の値。
-func objStr(o jv.Obj, k string) string {
+func objStr(o rowfmt.Obj, k string) string {
 	v := o.Get(k)
 	if v == nil || v == false {
 		return ""
 	}
-	return jv.Scalar(v)
+	return rowfmt.Scalar(v)
 }
 
-func withAid(o jv.Obj) jv.Obj { return o.Set("id", "A-"+jv.Scalar(o.Get("id"))) }
+func withAid(o rowfmt.Obj) rowfmt.Obj { return o.Set("id", "A-"+rowfmt.Scalar(o.Get("id"))) }
 
 func sqlText(v any) string {
 	if v == nil {
 		return ""
 	}
-	return jv.Scalar(jvValue(v))
+	return rowfmt.Scalar(jvValue(v))
 }
 
 // reporterCall は操作 op を、pane の中なら herdr から一度だけ引いた報告者(pane の持ち主)として呼ぶ(alert / notify ack)。
 // pane の外なら Reporter は無く、呼び手は callerPrincipal(人か system)。
-func reporterCall(db *store.DB, what string, stderr io.Writer, op string, in, out any) error {
+func reporterCall(db *app.DB, what string, stderr io.Writer, op string, in, out any) error {
 	env := appEnv(db, stderr)
 	var by port.Principal
 	if os.Getenv("HERDR_PANE_ID") != "" {
@@ -170,7 +169,7 @@ func cmdAlert(args []string, w, stderr io.Writer) error {
 			return err
 		}
 		if o != nil {
-			fmt.Fprintln(w, jv.Compact(withAid(o)))
+			fmt.Fprintln(w, rowfmt.Compact(withAid(o)))
 		}
 		return nil
 	}
@@ -334,12 +333,12 @@ func cmdAlerts(args []string, w, stderr io.Writer) error {
 			return die("アラートが見つかりません: %s", args[0])
 		}
 		if len(args) > 1 && args[1] == "--json" {
-			fmt.Fprintln(w, jv.Compact(withAid(o)))
+			fmt.Fprintln(w, rowfmt.Compact(withAid(o)))
 			return nil
 		}
 		g := func(k, def string) string {
 			if v := o.Get(k); v != nil && v != false {
-				return jv.Scalar(v)
+				return rowfmt.Scalar(v)
 			}
 			return def
 		}
