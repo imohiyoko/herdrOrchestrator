@@ -11,8 +11,8 @@ import (
 	"strings"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
+	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/job"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
@@ -30,17 +30,17 @@ tb job run <job>   時刻に関係なく今すぐ 1 回動かす(既定は人だ
 
 // requireHuman はコマンドの中の人だけの確かめ(bash の require_human)。段階は権限段階の表(ADR 0006)と設定 approvals の cmd: の行で決まる。
 func requireHuman(what string) error {
-	return permErr(perms.RequireHuman(what, permDB))
+	return permErr(appapproval.RequireHuman(what, permDB))
 }
 
 // requirePolicyWrite は設定 policy を old から new に変える前の確かめ(変わる行ごとに policy:<操作> を見る)。
 func requirePolicyWrite(old, new, what string) error {
-	return permErr(perms.RequirePolicyWrite(old, new, what, permDB))
+	return permErr(appapproval.RequirePolicyWrite(old, new, what, permDB))
 }
 
 // permErr は perms の断りを tb の終了コード(1 か 20)にする。
 func permErr(err error) error {
-	var d *perms.Denied
+	var d *appapproval.Denied
 	if errors.As(err, &d) {
 		return &exit{d.Code, d.Msg}
 	}

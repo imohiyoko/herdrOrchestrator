@@ -8,8 +8,8 @@ import (
 	"io"
 	"os"
 
+	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
@@ -30,7 +30,7 @@ func eventActorResolve(db *store.DB) error {
 	if os.Getenv("HERDR_PANE_ID") == "" {
 		return nil
 	}
-	l, _, ok := identity.ResolveLabel(func(code, def string) string { return config.Msg(db.DB, db.Session, code, def) })
+	l, _, ok := identity.ResolveLabel(func(code, def string) string { return appconfig.Msg(db.DB, db.Session, code, def) })
 	if !ok || l.Name == "" {
 		return nil
 	}

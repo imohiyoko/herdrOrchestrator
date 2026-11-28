@@ -346,6 +346,7 @@ ADR 0004 の依存の検査に次を足す。今ある違反は許容リスト�
 - 役割の配布と読み出し(`tb role-context / role-broadcast / role-show / role-list / roles`)は `agent.role.context`・`agent.role.broadcast`・`agent.role.show`・`agent.role.list`・`agent.roles` に。使われなくなった tb の包み(roleConflict など)は消した。
 - tb が引数を確かめる・表示を組むときに使うタスクの部品(状態の定義、種別・優先度、値の確かめ、履歴のトリガー)は `app/ticket` から使う。使われなくなった tb の包みは消した。
 - `tb herdr workspace list / close`・`tb herdr pane close` は `app/herdr` の `herdr.workspace.list`・`herdr.workspace.close`・`herdr.pane.close` に。閉じる先に agent やプロセスが居ないかの確かめは API がする(tb は引数を読むだけ)。承認された子が依頼者の pane を引くのは `approval.PaneOf`。
+- 入口の門(`perms.Gate` と、門が使う関数を入れる所・人だけの確かめ・policy の変更の確かめ・承認された子の印)は `app/approval/gate.go` から使う。設定を読む・書く部品は `app/config/entry.go` から使う。どちらも中身は kernel のままで、入口が kernel を直接 import しないための口。
 
 ## 検討した代替案
 

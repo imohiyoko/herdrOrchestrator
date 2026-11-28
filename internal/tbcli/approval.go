@@ -11,10 +11,9 @@ import (
 	app "github.com/imohiyoko/herdrorchestrator/internal/app"
 	agent "github.com/imohiyoko/herdrorchestrator/internal/app/agent"
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
+	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	appmessage "github.com/imohiyoko/herdrorchestrator/internal/app/message"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
@@ -81,7 +80,7 @@ func cmdApproval(args []string, w, stderr io.Writer, legacy string) error {
 	}
 	if (sub == "approve" || sub == "reject") && len(args) > 0 && strings.HasPrefix(args[0], "L-") {
 		name := "agent-" + sub
-		if err := permErr(perms.Gate(append([]string{name}, args...), permDB)); err != nil {
+		if err := permErr(appapproval.Gate(append([]string{name}, args...), permDB)); err != nil {
 			return err
 		}
 		if sub == "approve" {
@@ -215,7 +214,7 @@ func approvalCheck(db *store.DB, args []string, w, stderr io.Writer) error {
 	}
 	sender := ""
 	if risk && os.Getenv("HERDR_PANE_ID") != "" {
-		if l, _, ok := identity.ResolveLabel(func(code, def string) string { return config.Msg(db.DB, db.Session, code, def) }); ok {
+		if l, _, ok := identity.ResolveLabel(func(code, def string) string { return appconfig.Msg(db.DB, db.Session, code, def) }); ok {
 			sender = l.Name
 		} else {
 			sender = "?"

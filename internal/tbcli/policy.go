@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
+	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
+	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/util"
 )
 
@@ -51,7 +51,7 @@ var rePolicyOp = regexp.MustCompile(`^[A-Za-z0-9._:*?@-]{1,128}$`)
 // policyConvert は bash の policy_convert: 足す行・変換しない行・確かめてほしい行を返す。
 func policyConvert(ab, gb string) (rows, skip, warn string) {
 	var R, S, W strings.Builder
-	defallow := perms.OpsAllowDefaults()
+	defallow := appapproval.OpsAllowDefaults()
 	type ent struct {
 		k, op, t, v string
 		n           int
@@ -60,7 +60,7 @@ func policyConvert(ab, gb string) (rows, skip, warn string) {
 	var es []ent
 	for n, line := range splitBody(ab) {
 		n++
-		l := config.Trim(cutHash(line))
+		l := appconfig.Trim(cutHash(line))
 		if l == "" {
 			continue
 		}
@@ -69,7 +69,7 @@ func policyConvert(ab, gb string) (rows, skip, warn string) {
 			continue
 		}
 		lhs, rhs, _ := strings.Cut(l, "=")
-		k, v := config.Trim(lhs), config.Trim(rhs)
+		k, v := appconfig.Trim(lhs), appconfig.Trim(rhs)
 		if strings.HasPrefix(k, "cmd:") {
 			fmt.Fprintf(&S, "approvals %d 行目: cmd: の行は前から効いていない(コマンドの権限は policy に <主体> %s * = <効果> と書く): %s\n", n, k, l)
 			continue
@@ -82,7 +82,7 @@ func policyConvert(ab, gb string) (rows, skip, warn string) {
 			fmt.Fprintf(&S, "approvals %d 行目: 操作名に使えない文字がある: %s\n", n, l)
 			continue
 		}
-		op, t := perms.SplitAct(k)
+		op, t := appapproval.SplitAct(k)
 		if t == "" {
 			t = "*"
 		}
@@ -127,7 +127,7 @@ func policyConvert(ab, gb string) (rows, skip, warn string) {
 		if v == "ask" {
 			v = "ask"
 		}
-		ops := perms.OpsOf(e.op)
+		ops := appapproval.OpsOf(e.op)
 		if len(ops) == 0 {
 			fmt.Fprintf(&S, "approvals %d 行目: コマンドの中の操作に当たらない(前から効いていない): %s = %s\n", e.n, e.k, e.v)
 			continue
@@ -150,7 +150,7 @@ func policyConvert(ab, gb string) (rows, skip, warn string) {
 	}
 	for n, line := range splitBody(gb) {
 		n++
-		l := config.Trim(cutHash(line))
+		l := appconfig.Trim(cutHash(line))
 		if l == "" {
 			continue
 		}
@@ -204,7 +204,7 @@ func cmdPolicyImport(args []string, w, stderr io.Writer) error {
 	type src struct{ k, s string }
 	var srcs []src
 	for _, k := range []string{"approvals", "grants"} {
-		body, s, ok, readErr := config.LookupStrict(db.DB, db.Session, k)
+		body, s, ok, readErr := appconfig.LookupStrict(db.DB, db.Session, k)
 		if readErr != "" {
 			return die("設定 %s を読めません(%s)", k, readErr)
 		}
@@ -226,7 +226,7 @@ func cmdPolicyImport(args []string, w, stderr io.Writer) error {
 	for i, s := range srcs {
 		srcList[i] = s.k + "=" + s.s
 	}
-	cdir := config.Dir()
+	cdir := appconfig.Dir()
 	inCheckout := func(s string) bool { return cdir != "" && strings.HasPrefix(s, "file:"+cdir+"/") }
 	// 書く先: 古い設定が全セッション共通(DB の共通の行・checkout のファイル)なら policy も共通の行
 	shared := -1
@@ -267,7 +267,7 @@ func cmdPolicyImport(args []string, w, stderr io.Writer) error {
 		return nil
 	}
 	// policy の今の本文(書く先と同じ置き場所のもの)の末尾に足す
-	cur, psrc, _, readErr := config.LookupStrict(db.DB, db.Session, "policy")
+	cur, psrc, _, readErr := appconfig.LookupStrict(db.DB, db.Session, "policy")
 	if readErr != "" {
 		return die("設定 policy を読めないため書きません(%s)", readErr)
 	}
@@ -294,12 +294,12 @@ func cmdPolicyImport(args []string, w, stderr io.Writer) error {
 		body += "# " + nowTS() + " に tb policy import が approvals / grants から変換した行\n" + strings.TrimSuffix(rows, "\n")
 	}
 	if body != cur {
-		if bad := perms.ValidatePolicy(body); bad != "" {
+		if bad := appapproval.ValidatePolicy(body); bad != "" {
 			fmt.Fprint(stderr, bad)
 			return die("policy の本文に問題があるため書きませんでした")
 		}
 		before := cur
-		if info, _ := config.Info("policy"); shared == 1 && os.Getenv(info.Env) == "" && !perms.HumanPane() {
+		if info, _ := appconfig.Info("policy"); shared == 1 && os.Getenv(info.Env) == "" && !appapproval.HumanPane() {
 			if before, err = policyBefore(db, true); err != nil { // 共通の行に書くので、その行そのものと比べる
 				return err
 			}
@@ -307,12 +307,12 @@ func cmdPolicyImport(args []string, w, stderr io.Writer) error {
 		if err := requirePolicyWrite(before, body, "tb policy import"); err != nil {
 			return err
 		}
-		info, _ := config.Info("policy")
+		info, _ := appconfig.Info("policy")
 		if f := os.Getenv(info.Env); f != "" {
 			if err := writeConfigFile(f, body); err != nil {
 				return err
 			}
-		} else if err := config.DBPut(db.DB, db.Session, "policy", body, "import", shared == 1, ""); err != nil {
+		} else if err := appconfig.DBPut(db.DB, db.Session, "policy", body, "import", shared == 1, ""); err != nil {
 			return err
 		}
 		fmt.Fprintln(w, "policy に足しました")
@@ -322,12 +322,12 @@ func cmdPolicyImport(args []string, w, stderr io.Writer) error {
 	for _, s := range srcs {
 		switch {
 		case s.s == "db:*":
-			if err := config.Unset(db.DB, db.Session, s.k, true); err != nil {
+			if err := appconfig.Unset(db.DB, db.Session, s.k, true); err != nil {
 				return err
 			}
 			fmt.Fprintf(w, "%s: 全セッション共通の行を消しました\n", s.k)
 		case strings.HasPrefix(s.s, "db:"):
-			if err := config.Unset(db.DB, db.Session, s.k, false); err != nil {
+			if err := appconfig.Unset(db.DB, db.Session, s.k, false); err != nil {
 				return err
 			}
 			fmt.Fprintf(w, "%s: このセッションの行を消しました\n", s.k)

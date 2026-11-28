@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
+	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 )
 
 // tb slash(taskboard/lib/slash.sh の cmd_slash): 許可リストにあるスラッシュコマンドを agent に送る。
@@ -27,11 +27,11 @@ func slashList(w io.Writer, body string, has bool) {
 		return
 	}
 	fmt.Fprint(w, "name\targs\tpolicy\tcheck\tnote\n")
-	for _, line := range config.Lines(body) {
+	for _, line := range appconfig.Lines(body) {
 		if slashSkip(line) {
 			continue
 		}
-		n := config.Trim(slashFields(line)[0])
+		n := appconfig.Trim(slashFields(line)[0])
 		if e, r, why := slashLookup(body, has, n); r == 0 {
 			fmt.Fprintf(w, "/%s\t%s\t%s\t%s\t%s\n", n, e.Args, e.Policy, e.Check, e.Note)
 		} else {
@@ -95,7 +95,7 @@ func cmdSlash(args []string, w, stderr io.Writer) error {
 			return err
 		}
 		defer db.Close()
-		body, _, has := config.Lookup(db.DB, db.Session, "slash")
+		body, _, has := appconfig.Lookup(db.DB, db.Session, "slash")
 		slashList(w, body, has)
 		return nil
 	}
