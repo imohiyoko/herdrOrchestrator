@@ -6,14 +6,10 @@ import (
 	"strings"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/herdr"
 )
 
 // モデルの切り替え(taskboard/lib/models.sh の cmd_model-set / model_set_precheck / model_set_run / do_model_set)。
 // 承認待ち(op=revive、args.model_set=1)の承認は API の agent.approve(--always だけは tb agent-approve)。
-
-// 実行の本体は app/agent(承認後の実行を API でもするため。ADR 0008)。ここは tbcli の名前の包み。
-func liveStatus(a herdr.Agent) string { return agent.LiveStatus(a) }
 
 func cmdModelSet(args []string, w, stderr io.Writer) error {
 	u := "model-set <名前 | @役割 | --all> <モデル> [--dry-run] | model-set <名前 | @役割 | --all> --reset [--dry-run]"

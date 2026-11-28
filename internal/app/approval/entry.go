@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	herdr "github.com/imohiyoko/herdrorchestrator/internal/kernel/herdr"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/requests"
 )
@@ -135,4 +136,20 @@ func Claim(db *sql.DB, qid, key string, args []string) (Claimed, error) {
 		return Claimed{}, &Refused{Msg: "承認済みの依頼の鍵が合わないか、もう実行しました: " + qid}
 	}
 	return Claimed{Requester: r.Requester, Tier: r.Tier, Op: r.Op}, nil
+}
+
+// PaneOf は動いている agent の pane(herdr agent list。いなければ空、herdr を呼べなければ err)。
+// 承認された子が依頼者として動くために、依頼者の pane を引く。
+func PaneOf(name string) (string, error) {
+	as, err := herdr.Agents()
+	if err != nil {
+		return "", err
+	}
+	pane := ""
+	for _, a := range as {
+		if a.Name == name {
+			pane = a.PaneID
+		}
+	}
+	return pane, nil
 }

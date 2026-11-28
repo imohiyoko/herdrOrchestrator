@@ -15,7 +15,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/herdr"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
@@ -290,15 +289,9 @@ func approvedRun(args []string) (bool, error) {
 	case strings.HasPrefix(r.Requester, "system:"):
 		identity.System = r.Requester
 	default:
-		as, err := herdr.Agents()
+		pane, err := appapproval.PaneOf(r.Requester)
 		if err != nil {
 			return false, die("herdr agent list に失敗したため、依頼者 %s として実行できません", r.Requester)
-		}
-		pane := ""
-		for _, a := range as {
-			if a.Name == r.Requester {
-				pane = a.PaneID
-			}
 		}
 		if pane == "" {
 			return false, die("依頼者 %s がもういないため実行できません(%s)", r.Requester, q)
