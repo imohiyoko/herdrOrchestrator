@@ -15,7 +15,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/jv"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
 var (
@@ -84,11 +83,11 @@ func jvValue(v any) any {
 	case nil:
 		return nil
 	case int64:
-		return jv.Number(tickets.Text(x))
+		return jv.Number(ticket.Text(x))
 	case float64:
-		return jv.Number(tickets.Text(x))
+		return jv.Number(ticket.Text(x))
 	default:
-		return tickets.Text(v)
+		return ticket.Text(v)
 	}
 }
 
@@ -220,9 +219,9 @@ func cmdSprints(args []string, w, stderr io.Writer) error {
 }
 
 // boardCols は ST_BOARD: 分類の順、同じ分類は書いた順。
-func boardCols(st tickets.StatusSet) []string {
+func boardCols(st ticket.StatusSet) []string {
 	var out []string
-	for _, c := range tickets.Categories {
+	for _, c := range ticket.Categories {
 		for _, k := range st.Names {
 			if st.Cat(k) == c {
 				out = append(out, k)

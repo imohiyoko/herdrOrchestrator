@@ -1,16 +1,15 @@
 package tbcli
 
 import (
-	"github.com/imohiyoko/herdrorchestrator/internal/app"
-	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
-
 	"fmt"
 	"io"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/imohiyoko/herdrorchestrator/internal/app"
+	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
+	ticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
 // agent の止める・戻す(taskboard/lib/agents.sh の authorize_op / op_entry / do_agent_stop / cmd_agent-stop)。
@@ -25,7 +24,7 @@ type opResult struct {
 }
 
 // doAgentStop は do_agent_stop(中身は app/agent.Stop。承認後の実行・recipe から呼ぶ)。
-func doAgentStop(db *store.DB, st tickets.StatusSet, name string, force bool, by string) opResult {
+func doAgentStop(db *store.DB, st ticket.StatusSet, name string, force bool, by string) opResult {
 	r := agent.Stop(db, st, name, force, by)
 	return opResult{code: r.Code, out: r.Out}
 }

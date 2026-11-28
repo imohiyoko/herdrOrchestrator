@@ -4,8 +4,8 @@ import (
 	"io"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
+	ticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
 // agent の起動の部品は app/agent にある(ADR 0008 の段 1)。ここは tbcli のほかのコマンドが使う名前の包み。
@@ -66,7 +66,7 @@ func doAgentRevive(db *store.DB, name string, fresh bool, model, prompt, by stri
 	return opResult{code: r.Code, out: r.Out, note: r.Note}
 }
 
-func doAgentRestart(db *store.DB, st tickets.StatusSet, name, prompt, by string, stderr io.Writer) opResult {
+func doAgentRestart(db *store.DB, st ticket.StatusSet, name, prompt, by string, stderr io.Writer) opResult {
 	r := agent.Restart(db, st, name, prompt, by, stderr)
 	return opResult{code: r.Code, out: r.Out, note: r.Note}
 }

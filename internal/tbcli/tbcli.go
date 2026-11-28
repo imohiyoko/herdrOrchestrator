@@ -21,7 +21,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
 // Commands は Go に移し終えたコマンド。bin/tb はこの一覧(herdrctl tb --commands)を見て渡すかを決める。
@@ -410,12 +409,12 @@ func labels(arg string) ([]string, error) { return labelsJSON([]string{arg}) }
 
 // openCmd は bin/tb の main がコマンドの前にすること(init_db と statuses_load)をする。
 // 設定 statuses が壊れていれば、どのコマンドでも bash と同じ警告を標準エラーに出す。
-func openCmd(stderr io.Writer) (*store.DB, tickets.StatusSet, error) {
+func openCmd(stderr io.Writer) (*store.DB, appticket.StatusSet, error) {
 	db, err := openDB()
 	if err != nil {
-		return nil, tickets.StatusSet{}, err
+		return nil, appticket.StatusSet{}, err
 	}
-	st := tickets.LoadStatuses(db.DB, db.Session)
+	st := appticket.LoadStatuses(db.DB, db.Session)
 	if st.Broken {
 		fmt.Fprintln(stderr, "tb: 設定 statuses に不正な行があるので組み込みの状態を使います(tb config edit statuses で直す)")
 	}
@@ -453,12 +452,12 @@ func cmdList(args []string, w, stderr io.Writer) error {
 			case "-s", "--status":
 				in.Status = v
 			case "--type":
-				if err := oneOf(tickets.Types, v, "種別"); err != nil {
+				if err := oneOf(appticket.Types, v, "種別"); err != nil {
 					return err
 				}
 				appticket.AddTo(&in.Types, v)
 			case "--priority":
-				if err := oneOf(tickets.Priorities, v, "優先度"); err != nil {
+				if err := oneOf(appticket.Priorities, v, "優先度"); err != nil {
 					return err
 				}
 				appticket.AddTo(&in.Priorities, v)
@@ -517,7 +516,7 @@ func cmdList(args []string, w, stderr io.Writer) error {
 			return err
 		}
 	}
-	if _, ok := tickets.Order(in.Sort); !ok {
+	if _, ok := appticket.Order(in.Sort); !ok {
 		return usage("list: --sort は priority / updated / created / id / due のどれか: %s", in.Sort)
 	}
 	// --json と --long を両方付けたら、tb と同じく --json が勝つ

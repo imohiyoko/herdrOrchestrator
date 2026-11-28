@@ -7,26 +7,12 @@ import (
 	"fmt"
 	"io"
 
-	appnotify "github.com/imohiyoko/herdrorchestrator/internal/app/notify"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
-
-// specialTicketGuard は special_ticket_guard: アラート・提案のチケットの状態は、それぞれのコマンドだけが変える。
-func specialTicketGuard(db tickets.RowQuerier, id, op string) error {
-	return ticketErr(tickets.SpecialGuard(db, id, op))
-}
-
-// taskStatus は require_task のあとの .status。
-func taskStatus(db *store.DB, id string) (string, error) {
-	st, err := tickets.StatusOf(db.DB, id)
-	return st, ticketErr(err)
-}
 
 // ticketErr は tickets の断り(Refused)を tb の die にする。
 func ticketErr(err error) error {
-	var r *tickets.Refused
+	var r *ticket.Refused
 	if errors.As(err, &r) {
 		if r.Invalid {
 			return usage("%s", r.Msg)
@@ -35,9 +21,6 @@ func ticketErr(err error) error {
 	}
 	return err
 }
-
-// taskDoneHook は notify_hook notify_hook_task_done: 完了の通知を積む(失敗しても止めない)。
-func taskDoneHook(db *store.DB, id string) { appnotify.TaskDone(db.DB, db.Session, id) }
 
 // cmdClaim は tb claim <id> --owner <name> [--session <sid>] [--account <acct>]。
 func cmdClaim(args []string, w, stderr io.Writer) error {

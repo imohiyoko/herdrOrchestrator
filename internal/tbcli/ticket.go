@@ -10,8 +10,6 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
 const ticketUsage = `tb ticket move <id> <状態> [-m メモ] [-d 成果物 ...]   どの状態からどの状態へも(閉じた状態から戻すのも)。
@@ -141,8 +139,6 @@ func ticketStatus(args []string, w, stderr io.Writer) error {
 	}
 	return usage("ticket status [list [--json] | add <状態> <分類> [-m 説明] [--after <状態>] | rm <状態> [--to <状態>]]")
 }
-
-func statusSource(db *store.DB) string { return tickets.StatusSource(db) }
 
 func ticketStatusList(args []string, w, stderr io.Writer) error {
 	db, _, err := openCmd(stderr)

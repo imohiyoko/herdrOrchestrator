@@ -13,11 +13,11 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
+	ticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
 const configUsage = "config [list | show <キー> | set <キー> [--shared] < 本文 | edit <キー> [--shared] | unset <キー> [--shared] | import [--dry-run] | history <キー>]"
@@ -88,7 +88,7 @@ func keyOK(k string) error {
 	return nil
 }
 
-func configChange(db *store.DB, st tickets.StatusSet, sub string, args []string, w, stderr io.Writer) error {
+func configChange(db *store.DB, st ticket.StatusSet, sub string, args []string, w, stderr io.Writer) error {
 	key, shared := "", false
 	for _, a := range args {
 		switch {
