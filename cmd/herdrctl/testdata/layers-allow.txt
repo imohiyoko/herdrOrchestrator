@@ -13,7 +13,6 @@ import internal/tbcli internal/kernel/transport
 import internal/tbcli internal/kernel/util
 import internal/tbcli internal/message
 import internal/tbcli internal/notify
-import internal/tbcli internal/pr
 import internal/tbcli internal/requests
 import internal/tbcli internal/tickets
 import internal/webui internal/kernel/herdr
