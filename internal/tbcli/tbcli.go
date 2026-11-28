@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	appconv "github.com/imohiyoko/herdrorchestrator/internal/app/conv"
 	"io"
 	"os"
 	"regexp"
@@ -335,7 +336,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "reminders", "due-scan", "nudge":
 		err = cmdReminder(args[1:], w, stderr, args[0])
 	default:
-		if sub, ok := strings.CutPrefix(args[0], "conv-"); ok && convSubs[sub] != nil {
+		if sub, ok := strings.CutPrefix(args[0], "conv-"); ok && appconv.HasSub(sub) {
 			err = cmdConv(args[1:], w, stderr, args[0])
 			break
 		}

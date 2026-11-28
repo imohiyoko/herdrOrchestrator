@@ -201,3 +201,28 @@ func appErr(err error) error {
 func callAppRead(op string, in, out any) error {
 	return callAppW(nil, app.Human(), io.Discard, op, in, out)
 }
+
+// callAppCLI は引数ごと渡す操作(conv.run など)を人として呼ぶ: 途中の出力は w、警告は stderr にそのまま流し、標準入力は in。
+// 入口の段は Run でサブコマンドごとに判定済み。
+func callAppCLI(db *store.DB, w, stderr io.Writer, in io.Reader, op string, req, out any) error {
+	env := appEnv(db, stderr)
+	env.Out, env.In = w, in
+	c, err := server.New(env)
+	if err != nil {
+		return err
+	}
+	return appErr(c.Call(context.Background(), app.Human(), op, req, out))
+}
+
+// cliExit は引数ごと渡す操作の結果(終了コードと文言)を tb の終了にする(2 で文言があれば使い方の誤り)。
+func cliExit(code int, msg string) error {
+	switch {
+	case code == 0:
+		return nil
+	case msg == "":
+		return &exit{code, ""}
+	case code == exitUsage:
+		return usage("%s", msg)
+	}
+	return &exit{code, msg}
+}

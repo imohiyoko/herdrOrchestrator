@@ -53,6 +53,8 @@ type Env struct {
 	SchedDir, SchedShow, SchedLogs string
 	// Out は操作の途中の出力(tb が標準出力に出す行)をそのまま流す先(tb の入口は標準出力)。nil なら結果に集めて返す。
 	Out io.Writer
+	// In は引数ごと渡す操作(conv.run など。Internal だけ)の標準入力(tb の入口は標準入力)。nil なら空。
+	In io.Reader
 	// ChildEnv は承認したコマンドを依頼者として動かす子(herdrctl tb …)の環境。nil ならこのプロセスの環境。
 	ChildEnv []string
 	// SchedJob / SchedOwner は、定期ジョブ(scheduler)から呼ばれたときのジョブ名と持ち主(tb の SCHED_JOB / SCHED_OWNER)。
