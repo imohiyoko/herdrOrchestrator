@@ -54,7 +54,9 @@ type Result struct {
 	Gone       []string `api:"gone,optional" json:"gone,omitempty"`
 	LogRemoved string   `api:"log_removed,optional" json:"log_removed,omitempty"`
 	LogFailed  string   `api:"log_failed,optional" json:"log_failed,omitempty"`
-	Rejected   string   `api:"rejected,optional" json:"rejected,omitempty"`
+	// FileKept は rm のあと、どの行にも定義が無く jobs/<名前>.conf が残っているとき(SCHED_FILE_FALLBACK=1 のときだけ読まれる)。
+	FileKept bool   `api:"file_kept,optional" json:"file_kept,omitempty"`
+	Rejected string `api:"rejected,optional" json:"rejected,omitempty"`
 	// Pending は承認待ちに積んだとき(agent の呼び出しで policy が ask のとき)。
 	Pending *app.Pending `api:"pending,optional" json:"pending,omitempty"`
 }
@@ -118,7 +120,7 @@ func Ops(env *app.Env) []app.Op {
 		define.Expose(define.Internal, define.REST),
 		define.HTTP("DELETE /v1/jobs/{name}"),
 	)
-	return []app.Op{set, unset, rm, runOp(env)}
+	return append([]app.Op{set, unset, rm, runOp(env)}, readOps(env)...)
 }
 
 func setJob(env *app.Env, in SetReq) (Result, error) {
@@ -245,6 +247,7 @@ func rmJob(env *app.Env, in RmReq) (Result, error) {
 	}
 	e := schedEnv(env)
 	_, r.Source, r.Found = e.Lookup(db.DB, db.Session, in.Name, false)
+	r.FileKept = !r.Found && jobs.IsRegular(e.JobFile(in.Name))
 	if !in.RemoveLog || !r.Changed {
 		return r, nil
 	}

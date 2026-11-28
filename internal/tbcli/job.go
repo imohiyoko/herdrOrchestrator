@@ -9,13 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/job"
-	"github.com/imohiyoko/herdrorchestrator/internal/jobs"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
@@ -74,16 +70,15 @@ func cmdJob(args []string, w, stderr io.Writer, legacy bool) error {
 	if sub == "" && legacy {
 		sub = "list"
 	}
-	e := jobs.DefaultEnv()
 	switch sub {
 	case "list":
-		return jobList(db, e, args, w)
+		return jobList(db, args, w)
 	case "show":
-		return jobShow(db, e, args, w, stderr)
+		return jobShow(db, args, w, stderr)
 	case "set", "edit", "unset":
-		return jobChange(db, e, sub, args, w, stderr)
+		return jobChange(db, sub, args, w, stderr)
 	case "import":
-		return jobImport(db, e, args, w, stderr)
+		return jobImport(db, args, w, stderr)
 	case "history":
 		return jobHistory(db, args, w)
 	case "run":
@@ -92,7 +87,7 @@ func cmdJob(args []string, w, stderr io.Writer, legacy bool) error {
 		}
 	case "rm":
 		if !legacy { // 新しい動詞は新しい名前だけ(tb sched-job には足さない)
-			return jobRm(db, e, args, w)
+			return jobRm(db, args, w)
 		}
 	case "", "-h", "--help", "help":
 		if !legacy {
@@ -110,7 +105,7 @@ func cmdJob(args []string, w, stderr io.Writer, legacy bool) error {
 }
 
 func validJob(j string) error {
-	if !jobs.ValidName(j) {
+	if !job.ValidName(j) {
 		return usage("ジョブ名は英数字で始まり、英数字・_・- の 64 字以内(dispatch は予約名): %s", j)
 	}
 	return nil
@@ -144,45 +139,45 @@ func parseJobArgs(args []string) (jobArgs, error) {
 	return a, validJob(a.job)
 }
 
-func jobList(db *store.DB, e jobs.Env, args []string, w io.Writer) error {
+func jobList(db *store.DB, args []string, w io.Writer) error {
 	if len(args) != 0 {
 		return usage("sched-job list")
 	}
-	names, err := e.Names(db.DB, db.Session)
-	if err != nil {
+	var r job.ListResult
+	if err := callAppW(db, app.Human(), io.Discard, "job.list", struct{}{}, &r); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "セッション: %s\n", db.Session)
-	for _, j := range names {
-		_, js, _ := e.Lookup(db.DB, db.Session, j, false)
-		_, ss, _ := e.Lookup(db.DB, db.Session, j, true)
-		if js == "none" && jobs.IsRegular(e.JobFile(j)) {
-			js = "未取り込み:" + e.JobFile(j) + "(tb job import " + j + ")"
-		}
-		fmt.Fprintf(w, "%s\t%s\tsettings=%s\n", j, js, ss)
+	fmt.Fprintf(w, "セッション: %s\n", r.Session)
+	for _, j := range r.Jobs {
+		fmt.Fprintf(w, "%s\t%s\tsettings=%s\n", j.Name, j.Source, j.Settings)
 	}
 	return nil
 }
 
-func jobShow(db *store.DB, e jobs.Env, args []string, w, stderr io.Writer) error {
+func jobShow(db *store.DB, args []string, w, stderr io.Writer) error {
 	a, err := parseJobArgs(args)
 	if err != nil {
 		return err
 	}
-	key := jobs.Key(a.job, a.settings)
-	body, src, ok := e.Lookup(db.DB, db.Session, a.job, a.settings)
-	if !ok {
-		hint := ""
-		if !a.settings && jobs.IsRegular(e.JobFile(a.job)) {
-			hint = "(jobs/" + a.job + ".conf は tb job import " + a.job + " で取り込む)"
-		}
-		return die("%s は DB にありません%s", key, hint)
+	r, err := jobLookup(db, a)
+	if err != nil {
+		return err
 	}
-	fmt.Fprintf(stderr, "# %s: %s\n", key, src)
-	if body != "" {
-		fmt.Fprintln(w, body)
+	if !r.Found {
+		return die("%s は DB にありません%s", r.Key, r.Hint)
+	}
+	fmt.Fprintf(stderr, "# %s: %s\n", r.Key, r.Source)
+	if r.Body != "" {
+		fmt.Fprintln(w, r.Body)
 	}
 	return nil
+}
+
+// jobLookup は API の job.show(今の本文と出どころ)。
+func jobLookup(db *store.DB, a jobArgs) (job.ShowResult, error) {
+	var r job.ShowResult
+	err := callAppW(db, app.Human(), io.Discard, "job.show", job.ShowReq{Name: a.job, Settings: a.settings}, &r)
+	return r, err
 }
 
 // stdinIsTTY は [[ -t 0 ]]。
@@ -223,14 +218,14 @@ func editBody(cur string, has bool) (string, error) {
 	if err := cmd.Run(); err != nil {
 		return "", die("編集を中止しました")
 	}
-	b, err := jobs.ReadBody(f.Name())
+	b, err := job.ReadBody(f.Name())
 	if err != nil {
 		return "", die("編集した本文を読めません: %s", f.Name())
 	}
 	return b, nil
 }
 
-func jobChange(db *store.DB, e jobs.Env, sub string, args []string, w, stderr io.Writer) error {
+func jobChange(db *store.DB, sub string, args []string, w, stderr io.Writer) error {
 	a, err := parseJobArgs(args)
 	if err != nil {
 		return err
@@ -238,7 +233,7 @@ func jobChange(db *store.DB, e jobs.Env, sub string, args []string, w, stderr io
 	if err := requireHuman("tb job " + sub); err != nil {
 		return err
 	}
-	key := jobs.Key(a.job, a.settings)
+	key := job.Key(a.job, a.settings)
 	var r job.Result
 	var body string
 	switch sub {
@@ -259,8 +254,11 @@ func jobChange(db *store.DB, e jobs.Env, sub string, args []string, w, stderr io
 			return err
 		}
 	case "edit":
-		cur, _, has := e.Lookup(db.DB, db.Session, a.job, a.settings)
-		if body, err = editBody(cur, has); err != nil {
+		cur, err := jobLookup(db, a)
+		if err != nil {
+			return err
+		}
+		if body, err = editBody(cur.Body, cur.Found); err != nil {
 			return err
 		}
 	}
@@ -279,15 +277,15 @@ func jobChange(db *store.DB, e jobs.Env, sub string, args []string, w, stderr io
 	return nil
 }
 
-func jobImport(db *store.DB, e jobs.Env, args []string, w, stderr io.Writer) error {
-	dry, shared := false, false
+func jobImport(db *store.DB, args []string, w, stderr io.Writer) error {
+	var in job.ImportReq
 	var want []string
 	for _, s := range args {
 		switch {
 		case s == "--dry-run":
-			dry = true
+			in.DryRun = true
 		case s == "--shared":
-			shared = true
+			in.Shared = true
 		case strings.HasPrefix(s, "-"):
 			return usage("sched-job import [--dry-run] [--shared] [<job> ...]")
 		default:
@@ -300,107 +298,18 @@ func jobImport(db *store.DB, e jobs.Env, args []string, w, stderr io.Writer) err
 	if err := requireHuman("tb job import"); err != nil {
 		return err
 	}
-	if len(want) == 0 {
-		want = e.FileJobs()
+	in.Names = strings.Join(want, ",")
+	var r job.ImportResult
+	if err := callAppW(db, app.Human(), stderr, "job.import", in, &r); err != nil {
+		return err
 	}
-	dest, n := "", 0
-	for _, j := range want {
-		if !jobs.NameChars(j) {
-			fmt.Fprintf(w, "%s: ジョブ名に使えない文字があるので飛ばします\n", j)
-			continue
-		}
-		f, sf := e.JobFile(j), e.SettingsFile(j)
-		if !jobs.IsRegular(f) || jobs.IsLink(f) {
-			fmt.Fprintf(w, "%s: jobs/%s.conf がありません(通常のファイルのみ)\n", j, j)
-			continue
-		}
-		if ok, err := config.HasRow(db.DB, db.Session, "sched-job:"+j, shared); err != nil {
-			return err
-		} else if ok {
-			fmt.Fprintf(w, "%s: DB に行が既にあるので飛ばします(jobs/%s.conf はそのまま)\n", j, j)
-			continue
-		}
-		if jobs.IsLink(sf) {
-			fmt.Fprintf(w, "%s: settings/%s.settings がシンボリックリンクなので飛ばします\n", j, j)
-			continue
-		}
-		conf, err := jobs.ReadBody(f)
-		if err != nil {
-			return die("読めません: %s", f)
-		}
-		settings, sfExists := "", jobs.IsRegular(sf)
-		if sfExists {
-			if settings, err = jobs.ReadBody(sf); err != nil {
-				return die("読めません: %s", sf) // 読めない上書き設定(ENABLED=0 など)を落として取り込まない
-			}
-		}
-		ok, last, err := e.Check(j, conf, settings)
-		if err != nil {
-			return die("一時ディレクトリを作れません")
-		}
-		if !ok {
-			fmt.Fprintf(stderr, "tb: scheduler がこの本文を受け付けません: %s\n", last)
-			fmt.Fprintf(w, "%s: scheduler が読めない定義なので飛ばします\n", j)
-			continue
-		}
-		n++
-		if dry {
-			also := ""
-			if settings != "" {
-				also = " と settings/" + j + ".settings"
-			}
-			fmt.Fprintf(w, "%s: jobs/%s.conf%s を取り込みます\n", j, j, also)
-			continue
-		}
-		if dest == "" {
-			dest = filepath.Join(env.StateDir(), "sched-imported", time.Now().Format("20060102-150405"))
-			if os.MkdirAll(filepath.Join(dest, "jobs"), 0o755) != nil || os.MkdirAll(filepath.Join(dest, "settings"), 0o755) != nil {
-				return die("退かす先を作れません: %s", dest)
-			}
-		}
-		if err := config.DBPut(db.DB, db.Session, "sched-job:"+j, conf, "import", shared, ""); err != nil {
-			return err
-		}
-		if settings != "" || sfExists {
-			if err := config.DBPut(db.DB, db.Session, "sched-settings:"+j, settings, "import", shared, ""); err != nil {
-				return err
-			}
-		}
-		if moveFile(f, filepath.Join(dest, "jobs")) != nil {
-			return die("%s を退かせません(DB には取り込み済み)", f)
-		}
-		if sfExists && moveFile(sf, filepath.Join(dest, "settings")) != nil {
-			return die("%s を退かせません(DB には取り込み済み)", sf)
-		}
-		fmt.Fprintf(w, "%s: 取り込み、ファイルを %s/ へ退かしました\n", j, dest)
+	for _, l := range r.Lines {
+		fmt.Fprintln(w, l)
 	}
-	if dry {
-		fmt.Fprintln(w, "(dry-run: 何も書いていません)")
-	}
-	if n == 0 {
-		fmt.Fprintln(w, "取り込むジョブはありません")
+	if r.Failed != "" {
+		return die("%s", r.Failed)
 	}
 	return nil
-}
-
-// moveFile は mv f dir/(別のファイルシステムならコピーして消す)。
-func moveFile(f, dir string) error {
-	to := filepath.Join(dir, filepath.Base(f))
-	if os.Rename(f, to) == nil {
-		return nil
-	}
-	b, err := os.ReadFile(f)
-	if err != nil {
-		return err
-	}
-	st, err := os.Stat(f)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(to, b, st.Mode().Perm()); err != nil {
-		return err
-	}
-	return os.Remove(f)
 }
 
 func jobHistory(db *store.DB, args []string, w io.Writer) error {
@@ -408,14 +317,17 @@ func jobHistory(db *store.DB, args []string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return jobs.History(db.DB, db.Session, jobs.Key(a.job, a.settings), func(cols []string, vals []any) error {
-		return emitRow(w, false, cols, vals, "")
-	})
+	var r job.TextResult
+	if err := callAppW(db, app.Human(), io.Discard, "job.history", job.ShowReq{Name: a.job, Settings: a.settings}, &r); err != nil {
+		return err
+	}
+	fmt.Fprint(w, r.Text)
+	return nil
 }
 
 // jobRm は tb job rm: ジョブの定義(sched-job:<job>)と上書き設定(sched-settings:<job>)の行を消す(API の job.rm)。
 // どのセッションにも行が残らなければ、scheduler のログ(logs/<job>.log)も消す(--keep-log で残す)。履歴(config_changes)は残す。
-func jobRm(db *store.DB, e jobs.Env, args []string, w io.Writer) error {
+func jobRm(db *store.DB, args []string, w io.Writer) error {
 	keepLog := false
 	var rest []string
 	for _, s := range args {
@@ -453,7 +365,7 @@ func jobRm(db *store.DB, e jobs.Env, args []string, w io.Writer) error {
 			hint = "(共通の行は tb job rm " + a.job + " --shared で消す)"
 		}
 		fmt.Fprintf(w, "%s: まだ %s の定義で動きます%s\n", a.job, r.Source, hint)
-	} else if jobs.IsRegular(e.JobFile(a.job)) {
+	} else if r.FileKept {
 		fmt.Fprintf(w, "%s: jobs/%s.conf は残しています(SCHED_FILE_FALLBACK=1 のときだけ読まれる)\n", a.job, a.job)
 	}
 	if r.LogFailed != "" {
@@ -492,4 +404,24 @@ func jobRun(db *store.DB, args []string, w, stderr io.Writer) error {
 		return &exit{1, ""}
 	}
 	return nil
+}
+
+// moveFile は mv f dir/(別のファイルシステムならコピーして消す)。
+func moveFile(f, dir string) error {
+	to := filepath.Join(dir, filepath.Base(f))
+	if os.Rename(f, to) == nil {
+		return nil
+	}
+	b, err := os.ReadFile(f)
+	if err != nil {
+		return err
+	}
+	st, err := os.Stat(f)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(to, b, st.Mode().Perm()); err != nil {
+		return err
+	}
+	return os.Remove(f)
 }
