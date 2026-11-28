@@ -1,12 +1,10 @@
 # ADR 0008 の層の検査の許容リスト(cmd/herdrctl/layers_test.go)。減る方向にだけ動かす。
 # 書き直し: go test ./cmd/herdrctl -run TestLayers -update
-import internal/tbcli internal/activity
 import internal/tbcli internal/agents
 import internal/tbcli internal/approval
 import internal/tbcli internal/conv
 import internal/tbcli internal/gate
 import internal/tbcli internal/gh
-import internal/tbcli internal/handoff
 import internal/tbcli internal/jobs
 import internal/tbcli internal/kernel/capv
 import internal/tbcli internal/kernel/config
