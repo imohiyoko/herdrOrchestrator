@@ -6,7 +6,6 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	appgh "github.com/imohiyoko/herdrorchestrator/internal/app/gh"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // cmdGh は tb gh <対象> <動詞>(GitHub の PR のコメント・レビューと、ほかの gh のコマンド。API の gh.run)。
@@ -22,7 +21,7 @@ func ghRun(sub string, args []string, w, stderr io.Writer) error {
 	// DB は判定のときだけ開いて閉じる(使い方の誤りや help では開かない。長い git clone などの間は持たない)
 	env := appEnv(nil, stderr)
 	env.Out, env.In = w, os.Stdin
-	env.DB = func() (*store.DB, func(), error) {
+	env.DB = func() (*app.DB, func(), error) {
 		db, err := openDB()
 		if err != nil {
 			return nil, func() {}, err

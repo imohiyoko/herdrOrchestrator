@@ -12,7 +12,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	appmessage "github.com/imohiyoko/herdrorchestrator/internal/app/message"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // tb message(taskboard/lib/send.sh の send / flush / outbox / inbox / inbox-read)。
@@ -70,7 +69,7 @@ func cmdMessage(args []string, w, stderr io.Writer, legacy string) error {
 }
 
 // send は cmd_send。終了コード: 0 送信済み・保留 / 10 使用中 / 11 送信失敗 / 12 保留に失敗 / 4 拒否 / 20 承認待ち / 3 送信者が分からない
-func send(db *store.DB, args []string, w, stderr io.Writer) error {
+func send(db *app.DB, args []string, w, stderr io.Writer) error {
 	if len(args) < 1 {
 		return usage("send <宛先 agent 名> --text T [--task T-..] [--kind task|info|answer] [--reply-to O-<n>] [--json]")
 	}
@@ -158,7 +157,7 @@ func send(db *store.DB, args []string, w, stderr io.Writer) error {
 }
 
 // outboxJSON は send --json の 1 行(outbox の行。保留したら inbox、止めたら blocked を足す)。
-func outboxJSON(db *store.DB, oid int64, held, blocked string, w io.Writer) error {
+func outboxJSON(db *app.DB, oid int64, held, blocked string, w io.Writer) error {
 	var r appmessage.TextResult
 	if err := callAppW(db, app.Human(), io.Discard, "message.outbox", appmessage.OutboxReq{ID: oid}, &r); err != nil {
 		return err
@@ -179,7 +178,7 @@ func outboxJSON(db *store.DB, oid int64, held, blocked string, w io.Writer) erro
 
 // flushOutbox は cmd_flush: 積まれた送信を届ける。宛先ごとに古い順で、使用中の宛先は次回に回す。
 // 停止中の宛先には送らず飛ばす(revive すれば次の flush で届く)。停止中かは、最初に 1 回 herdr の一覧と台帳を突き合わせて決める
-func flushOutbox(db *store.DB, args []string, w, stderr io.Writer) error {
+func flushOutbox(db *app.DB, args []string, w, stderr io.Writer) error {
 	if len(args) != 0 {
 		return usage("flush(引数なし)")
 	}
@@ -196,7 +195,7 @@ func flushOutbox(db *store.DB, args []string, w, stderr io.Writer) error {
 	return nil
 }
 
-func outboxList(db *store.DB, args []string, w io.Writer) error {
+func outboxList(db *app.DB, args []string, w io.Writer) error {
 	st, js := "", false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -216,7 +215,7 @@ func outboxList(db *store.DB, args []string, w io.Writer) error {
 }
 
 // msgRead は送信・受信の読むだけの操作を by として呼び、Text を出す。
-func msgRead(db *store.DB, by port.Principal, op string, in any, w io.Writer) error {
+func msgRead(db *app.DB, by port.Principal, op string, in any, w io.Writer) error {
 	var r appmessage.TextResult
 	if err := callAppW(db, by, io.Discard, op, in, &r); err != nil {
 		return err
@@ -226,7 +225,7 @@ func msgRead(db *store.DB, by port.Principal, op string, in any, w io.Writer) er
 }
 
 // inboxList は cmd_inbox: 読み手は HERDR_PANE_ID + herdr agent list から決まる(自己申告にしない)。自分宛ての行だけを見る。
-func inboxList(db *store.DB, args []string, w, stderr io.Writer) error {
+func inboxList(db *app.DB, args []string, w, stderr io.Writer) error {
 	unread, js := false, false
 	for _, a := range args {
 		switch a {
@@ -248,7 +247,7 @@ func inboxList(db *store.DB, args []string, w, stderr io.Writer) error {
 }
 
 // inboxRead は cmd_inbox-read: 1 件を全文で出し、既読にする(自分宛てでなければ「見つからない」。ほかの agent の行があるかも漏らさない)
-func inboxRead(db *store.DB, args []string, w, stderr io.Writer) error {
+func inboxRead(db *app.DB, args []string, w, stderr io.Writer) error {
 	if len(args) < 1 || !reIID.MatchString(args[0]) {
 		return usage("inbox-read I-<n> [--json]")
 	}

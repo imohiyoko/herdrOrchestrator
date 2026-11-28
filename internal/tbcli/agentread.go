@@ -13,8 +13,8 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	appgh "github.com/imohiyoko/herdrorchestrator/internal/app/gh"
+	rowfmt "github.com/imohiyoko/herdrorchestrator/internal/app/rowfmt"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/jv"
 )
 
 // 読むだけの agent のコマンド(taskboard/lib/agents.sh の cmd_peek / cmd_org / cmd_can)。
@@ -177,7 +177,7 @@ func cmdOrg(args []string, w, stderr io.Writer) error {
 			if mgr[who] != "" {
 				m = mgr[who]
 			}
-			fmt.Fprintln(w, jv.Compact(jv.Obj{{K: "name", V: who}, {K: "state", V: st[who]}, {K: "manager", V: m},
+			fmt.Fprintln(w, rowfmt.Compact(rowfmt.Obj{{K: "name", V: who}, {K: "state", V: st[who]}, {K: "manager", V: m},
 				{K: "superiors", V: strs(chain)}, {K: "reports", V: strs(reports)}, {K: "peers", V: strs(peers)}}))
 			return nil
 		}
@@ -201,9 +201,9 @@ func cmdOrg(args []string, w, stderr io.Writer) error {
 			if mgr[n] != "" {
 				m = mgr[n]
 			}
-			as = append(as, jv.Obj{{K: "name", V: n}, {K: "state", V: st[n]}, {K: "manager", V: m}})
+			as = append(as, rowfmt.Obj{{K: "name", V: n}, {K: "state", V: st[n]}, {K: "manager", V: m}})
 		}
-		fmt.Fprintln(w, jv.Compact(jv.Obj{{K: "source", V: src}, {K: "agents", V: as}}))
+		fmt.Fprintln(w, rowfmt.Compact(rowfmt.Obj{{K: "source", V: src}, {K: "agents", V: as}}))
 		return nil
 	}
 	if !has {

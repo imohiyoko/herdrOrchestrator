@@ -18,13 +18,12 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app/server"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // callApp はアプリケーション API の操作 op を、今の呼び出し元を主体にして呼ぶ(ADR 0008)。
 // db は入口で開いた DB(操作もこれを使う)。what は止めたときの文言に入る tb の文面("tb resolve" など)。
 // エラーは今の tb の終了コードと文言にする。
-func callApp(db *store.DB, what, op string, in, out any) error {
+func callApp(db *app.DB, what, op string, in, out any) error {
 	by, err := callerPrincipal(what)
 	if err != nil {
 		return err
@@ -42,7 +41,7 @@ func callAppEnv(env *app.Env, by port.Principal, op string, in, out any) error {
 }
 
 // callAppWarn は callApp に、操作の途中の警告の書き込み先(標準エラー)を足したもの。
-func callAppWarn(db *store.DB, what string, stderr io.Writer, op string, in, out any) error {
+func callAppWarn(db *app.DB, what string, stderr io.Writer, op string, in, out any) error {
 	by, err := callerPrincipal(what)
 	if err != nil {
 		return err
@@ -51,7 +50,7 @@ func callAppWarn(db *store.DB, what string, stderr io.Writer, op string, in, out
 }
 
 // callAppActor は callApp に、記録に残す「した者」の名前(actor_name で引いたもの)を足したもの。
-func callAppActor(db *store.DB, what, actor, op string, in, out any) error {
+func callAppActor(db *app.DB, what, actor, op string, in, out any) error {
 	by, err := callerPrincipal(what)
 	if err != nil {
 		return err
@@ -67,7 +66,7 @@ func callAppActor(db *store.DB, what, actor, op string, in, out any) error {
 
 // callAppNoHerdr は callAppWarn と同じだが、herdr に聞けず呼び手を決められなくても人として呼ぶ。
 // 入口の段を tb が判定済みで、主体で中身の変わらない操作(期限の走査・リマインダーのまとめなど。job から pane の中でも動く)にだけ使う。
-func callAppNoHerdr(db *store.DB, what string, stderr io.Writer, op string, in, out any) error {
+func callAppNoHerdr(db *app.DB, what string, stderr io.Writer, op string, in, out any) error {
 	by, err := callerPrincipal(what)
 	if err != nil {
 		by = app.Human()
@@ -76,7 +75,7 @@ func callAppNoHerdr(db *store.DB, what string, stderr io.Writer, op string, in, 
 }
 
 // callAppIO は callApp に、操作の途中の出力の先(標準出力 w と標準エラー stderr)を足したもの(承認して実行するコマンドの出力など)。
-func callAppIO(db *store.DB, what string, w, stderr io.Writer, op string, in, out any) error {
+func callAppIO(db *app.DB, what string, w, stderr io.Writer, op string, in, out any) error {
 	by, err := callerPrincipal(what)
 	if err != nil {
 		return err
@@ -91,13 +90,13 @@ func callAppIO(db *store.DB, what string, w, stderr io.Writer, op string, in, ou
 }
 
 // callAppAs は主体 by(入口で確かめたもの)として操作 op を呼ぶ。
-func callAppAs(db *store.DB, by port.Principal, op string, in, out any) error {
+func callAppAs(db *app.DB, by port.Principal, op string, in, out any) error {
 	return callAppW(db, by, nil, op, in, out)
 }
 
 // callAppW は callAppAs に、操作の途中の警告の書き込み先(標準エラー)を足したもの。
 // callAppRaw は callAppW と同じだが、操作のエラーを tb の終了コードにせずそのまま返す(*define.Error で分けたいとき)。
-func callAppRaw(db *store.DB, by port.Principal, op string, in, out any) error {
+func callAppRaw(db *app.DB, by port.Principal, op string, in, out any) error {
 	c, err := server.New(appEnv(db, io.Discard))
 	if err != nil {
 		return err
@@ -105,7 +104,7 @@ func callAppRaw(db *store.DB, by port.Principal, op string, in, out any) error {
 	return c.Call(context.Background(), by, op, in, out)
 }
 
-func callAppW(db *store.DB, by port.Principal, stderr io.Writer, op string, in, out any) error {
+func callAppW(db *app.DB, by port.Principal, stderr io.Writer, op string, in, out any) error {
 	c, err := server.New(appEnv(db, stderr))
 	if err != nil {
 		return err
@@ -122,12 +121,12 @@ func tbPriority() int {
 	return 1
 }
 
-func appEnv(db *store.DB, stderr io.Writer) *app.Env {
+func appEnv(db *app.DB, stderr io.Writer) *app.Env {
 	// 履歴の「変えた者」は openWrite と eventActorResolve が作ったトリガーのまま(pane:<id> も含め今と同じ)。
 	// コマンドの入口の段は Run の perms.Gate が判定済み。
 	return &app.Env{DB: app.Shared(db), Now: now, PendingQ: appapproval.PendingQ(tbPriority()), Warn: stderr,
 		EventActor: func(string) string { return "" }, EntryChecked: true,
-		Deliver: func(db *store.DB, id int64) {
+		Deliver: func(db *app.DB, id int64) {
 			_ = deliverComment(db, io.Discard, io.Discard, strconv.FormatInt(id, 10))
 		}}
 }
@@ -204,7 +203,7 @@ func callAppRead(op string, in, out any) error {
 
 // callAppCLI は引数ごと渡す操作(conv.run など)を人として呼ぶ: 途中の出力は w、警告は stderr にそのまま流し、標準入力は in。
 // 入口の段は Run でサブコマンドごとに判定済み。
-func callAppCLI(db *store.DB, w, stderr io.Writer, in io.Reader, op string, req, out any) error {
+func callAppCLI(db *app.DB, w, stderr io.Writer, in io.Reader, op string, req, out any) error {
 	env := appEnv(db, stderr)
 	env.Out, env.In = w, in
 	c, err := server.New(env)

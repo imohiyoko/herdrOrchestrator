@@ -7,7 +7,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	appgate "github.com/imohiyoko/herdrorchestrator/internal/app/gate"
 	appreview "github.com/imohiyoko/herdrorchestrator/internal/app/review"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // cmdGate は tb gate <evaluate|execute|ingest-review|ingest-events|reviewers>(API の gate.run)。
@@ -24,7 +23,7 @@ func cmdGate(args []string, w, stderr io.Writer, stdin io.Reader) error {
 	return gateRun(db, sub, args, w, stderr, stdin)
 }
 
-func gateRun(db *store.DB, sub string, args []string, w, stderr io.Writer, stdin io.Reader) error {
+func gateRun(db *app.DB, sub string, args []string, w, stderr io.Writer, stdin io.Reader) error {
 	var r appgate.RunResult
 	if err := callAppCLI(db, w, stderr, stdin, "gate.run", appgate.RunReq{Sub: sub, Args: args}, &r); err != nil {
 		return err
@@ -72,7 +71,7 @@ tb review submit <task-id> --lineage L --sha S --blocker N --should N --verdict 
 (古い名前 tb review-pack / tb review-submit も同じに使える)
 `
 
-func reviewPack(db *store.DB, args []string, w io.Writer) error {
+func reviewPack(db *app.DB, args []string, w io.Writer) error {
 	since, mark := "", false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -103,6 +102,6 @@ func reviewPack(db *store.DB, args []string, w io.Writer) error {
 }
 
 // reviewSubmit は cmd_review-submit(API の gate.run)。終了コード: 0 記録した / 2 使い方 / 3 送信者を特定できない / 4 作者と同一・作者を確かめられない / 5 役割・系統が許されない / 1 その他。
-func reviewSubmit(db *store.DB, args []string, w, stderr io.Writer) error {
+func reviewSubmit(db *app.DB, args []string, w, stderr io.Writer) error {
 	return gateRun(db, "review-submit", args, w, stderr, nil)
 }

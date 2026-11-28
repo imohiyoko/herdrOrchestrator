@@ -12,7 +12,6 @@ import (
 	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	appproposal "github.com/imohiyoko/herdrorchestrator/internal/app/proposal"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 const proposalUsage = `tb proposal add --role <roles のファイル|-> --title T (--text X|--text-file F)   改善提案を設定役へ送る
@@ -32,7 +31,7 @@ var (
 func blank(s string) bool { return strings.TrimFunc(s, appconfig.IsSpace) == "" }
 
 // label は resolve_label。失敗したら理由を stderr に出して 3。
-func label(db *store.DB, stderr io.Writer) (identity.Label, error) {
+func label(db *app.DB, stderr io.Writer) (identity.Label, error) {
 	l, msg, ok := identity.ResolveLabel(func(code, def string) string { return appconfig.Msg(db.DB, db.Session, code, def) })
 	if !ok {
 		fmt.Fprintln(stderr, msg)
@@ -89,7 +88,7 @@ func cmdProposal(args []string, w, stderr io.Writer, legacy string) error {
 	return usage("proposal: 不明なサブコマンド %s(add / list / show / resolve)", sub)
 }
 
-func proposalAdd(db *store.DB, args []string, w, stderr io.Writer) error {
+func proposalAdd(db *app.DB, args []string, w, stderr io.Writer) error {
 	var in appproposal.AddReq
 	var tfile string
 	for i := 0; i < len(args); i++ {
@@ -166,7 +165,7 @@ func readHead(path string, n int) (string, error) {
 }
 
 // proposalsLegacy は cmd_proposals: P-<n> なら全文、--status <s> ならその状態の一覧、ほかは全部の一覧。
-func proposalsLegacy(db *store.DB, args []string, w io.Writer) error {
+func proposalsLegacy(db *app.DB, args []string, w io.Writer) error {
 	a1 := ""
 	if len(args) > 0 {
 		a1 = args[0]
@@ -195,7 +194,7 @@ func proposalsLegacy(db *store.DB, args []string, w io.Writer) error {
 	return nil
 }
 
-func proposalResolve(db *store.DB, args []string, w, stderr io.Writer) error {
+func proposalResolve(db *app.DB, args []string, w, stderr io.Writer) error {
 	if len(args) < 1 || !rePNo.MatchString(args[0]) {
 		return usage("proposal-resolve P-<n> --status applied|rejected [--note N]")
 	}

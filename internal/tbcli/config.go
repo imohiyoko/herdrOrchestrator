@@ -16,7 +16,6 @@ import (
 	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	ticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 const configUsage = "config [list | show <キー> | set <キー> [--shared] < 本文 | edit <キー> [--shared] | unset <キー> [--shared] | import [--dry-run] | history <キー>]"
@@ -87,7 +86,7 @@ func keyOK(k string) error {
 	return nil
 }
 
-func configChange(db *store.DB, st ticket.StatusSet, sub string, args []string, w, stderr io.Writer) error {
+func configChange(db *app.DB, st ticket.StatusSet, sub string, args []string, w, stderr io.Writer) error {
 	key, shared := "", false
 	for _, a := range args {
 		switch {
@@ -161,7 +160,7 @@ func configPrecheck(key string, shared bool) error { return appErr(appconfig.Pre
 // policyBefore は設定 policy を書く前の本文。共通の行(--shared)はその行そのもの(ほかのセッションにも効くため)。
 // それ以外は今このセッションに効いている本文(書いたあとに効くものとの差分を確かめる)。
 // 読めなければ誤り(空として扱うと、消える行を確かめずに済んでしまう)。
-func policyBefore(db *store.DB, shared bool) (string, error) {
+func policyBefore(db *app.DB, shared bool) (string, error) {
 	if shared {
 		b, err := appconfig.DBRowAt(db.DB, db.Session, "policy", true)
 		if err != nil {
@@ -192,7 +191,7 @@ var (
 )
 
 // configImport は config_import と同じ: checkout のファイルを共通の行(*)に、roles/sessions/<セッション>/ をそのセッションの行に取り込み、退かす。
-func configImport(db *store.DB, args []string, w io.Writer) error {
+func configImport(db *app.DB, args []string, w io.Writer) error {
 	dry := false
 	for _, a := range args {
 		if a != "--dry-run" {
@@ -327,12 +326,12 @@ func configImport(db *store.DB, args []string, w io.Writer) error {
 }
 
 func putOtherSession(sname, key, body string) error {
-	var opt store.Options
+	var opt app.StoreOptions
 	opt.NoSession = true
 	if d := os.Getenv("TB_SCHEMA_DIR"); d != "" {
 		opt.Schema = os.DirFS(d)
 	}
-	db, err := store.Open(env.TBDB(), sname, &opt)
+	db, err := app.OpenDB(env.TBDB(), sname, &opt)
 	if err != nil {
 		return err
 	}

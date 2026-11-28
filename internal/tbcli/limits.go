@@ -10,7 +10,6 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
@@ -120,7 +119,7 @@ func cmdLimits(args []string, w, stderr io.Writer) error {
 	return usage("limits: 不明なサブコマンド %s(show|set|unset|mode|get|check|watcher-enabled)", sub)
 }
 
-func limitsShow(db *store.DB, args []string, w, stderr io.Writer) error {
+func limitsShow(db *app.DB, args []string, w, stderr io.Writer) error {
 	js, line := false, false
 	for _, a := range args {
 		switch a {

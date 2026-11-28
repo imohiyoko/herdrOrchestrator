@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"io"
 
+	app "github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // labelsJSON は labels_json: 引数(それぞれカンマ区切り可)→ ラベルの配列(重複なし・辞書順)。
@@ -18,7 +18,7 @@ func labelsJSON(args []string) ([]string, error) {
 }
 
 // systemLabelOf は system_label_of <用途>(team の {team} は置き換えない)。
-func systemLabelOf(db *store.DB, stderr io.Writer, use string) string {
+func systemLabelOf(db *app.DB, stderr io.Writer, use string) string {
 	return ticket.SystemLabelOf(db, stderr, use)
 }
 

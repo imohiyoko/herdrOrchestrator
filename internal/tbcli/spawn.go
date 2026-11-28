@@ -8,9 +8,8 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
+	rowfmt "github.com/imohiyoko/herdrorchestrator/internal/app/rowfmt"
 	ticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/util"
 )
 
 // tb agent spawn: 規則つきの子 agent 作成。判定と作成は API(agent.spawn。internal/app/agent/spawn.go)。
@@ -18,11 +17,11 @@ import (
 
 // itemText は item_text: 1 行にして [ ] | を ( ) / に。
 func itemText(s string, n int) string {
-	return strings.NewReplacer("[", "(", "]", ")", "|", "/").Replace(util.Oneline(s, n))
+	return strings.NewReplacer("[", "(", "]", ")", "|", "/").Replace(rowfmt.Oneline(s, n))
 }
 
 // spawnRecheck は spawn_recheck: 承認時の再検査。規則に合わなくなっていたら理由を stderr に出して false。
-func spawnRecheck(db *store.DB, st ticket.StatusSet, id int64, parent, role, task string, stderr io.Writer) bool {
+func spawnRecheck(db *app.DB, st ticket.StatusSet, id int64, parent, role, task string, stderr io.Writer) bool {
 	if why := agent.SpawnRecheck(db, st, id, parent, role, task); why != "" {
 		fmt.Fprintf(stderr, "tb: L-%d は承認できません(規則に合わなくなりました): %s。L-%d は承認待ちのままです(tb agent-reject L-%d で却下)\n", id, why, id, id)
 		return false

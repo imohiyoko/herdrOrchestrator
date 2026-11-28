@@ -10,7 +10,6 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	appreminder "github.com/imohiyoko/herdrorchestrator/internal/app/reminder"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 const reminderUsage = `tb reminder list [--json]          人が忘れているかもしれないものを優先度順に出す(何も書かない)
@@ -112,7 +111,7 @@ func reminders(args []string, w, stderr io.Writer) error {
 }
 
 // remindersPublish は reminders --publish(reminder.publish)。
-func remindersPublish(db *store.DB, js bool, w, stderr io.Writer) error {
+func remindersPublish(db *app.DB, js bool, w, stderr io.Writer) error {
 	td, err := today() // TB_TODAY が日付でなければ、ここで使い方の誤り
 	if err != nil {
 		return err

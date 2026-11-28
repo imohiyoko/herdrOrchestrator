@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
+	app "github.com/imohiyoko/herdrorchestrator/internal/app"
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	appconv "github.com/imohiyoko/herdrorchestrator/internal/app/conv"
 	appticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // Commands は Go に移し終えたコマンド。bin/tb はこの一覧(herdrctl tb --commands)を見て渡すかを決める。
@@ -355,13 +355,13 @@ func finish(err error, stderr io.Writer) int {
 	return e.code
 }
 
-func openDB() (*store.DB, error) {
-	var opt *store.Options
+func openDB() (*app.DB, error) {
+	var opt *app.StoreOptions
 	if d := os.Getenv("TB_SCHEMA_DIR"); d != "" {
-		opt = &store.Options{Schema: os.DirFS(d)}
+		opt = &app.StoreOptions{Schema: os.DirFS(d)}
 	}
 	path := env.TBDB()
-	db, err := store.Open(path, env.SessionName(), opt)
+	db, err := app.OpenDB(path, env.SessionName(), opt)
 	if err != nil {
 		return nil, die("DB を開けないか、スキーマの移行に失敗しました: %s", path)
 	}
@@ -406,7 +406,7 @@ func labels(arg string) ([]string, error) { return labelsJSON([]string{arg}) }
 
 // openCmd は bin/tb の main がコマンドの前にすること(init_db と statuses_load)をする。
 // 設定 statuses が壊れていれば、どのコマンドでも bash と同じ警告を標準エラーに出す。
-func openCmd(stderr io.Writer) (*store.DB, appticket.StatusSet, error) {
+func openCmd(stderr io.Writer) (*app.DB, appticket.StatusSet, error) {
 	db, err := openDB()
 	if err != nil {
 		return nil, appticket.StatusSet{}, err

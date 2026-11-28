@@ -8,10 +8,10 @@ import (
 	"io"
 	"os"
 
+	app "github.com/imohiyoko/herdrorchestrator/internal/app"
 	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // eventActorDefault は event_actor_default: pane からなら pane:<id>、人の端末なら human。
@@ -23,10 +23,10 @@ func eventActorDefault() string {
 }
 
 // eventsOpen は event_setup_load: 既定の変えた者で履歴のトリガーを作る(DB を開いたときの bash と同じ)。
-func eventsOpen(db *store.DB) error { return ticket.SetupEvents(db.DB, eventActorDefault()) }
+func eventsOpen(db *app.DB) error { return ticket.SetupEvents(db.DB, eventActorDefault()) }
 
 // eventActorResolve は event_actor_resolve: pane からなら herdr から agent 名を引き直す(引けなければ pane:<id> のまま)。
-func eventActorResolve(db *store.DB) error {
+func eventActorResolve(db *app.DB) error {
 	if os.Getenv("HERDR_PANE_ID") == "" {
 		return nil
 	}
@@ -38,7 +38,7 @@ func eventActorResolve(db *store.DB) error {
 }
 
 // actorName は actor_name: pane からなら herdr から引いた agent 名(引けなければ 3)、人の端末なら human。
-func actorName(db *store.DB, stderr io.Writer) (string, error) {
+func actorName(db *app.DB, stderr io.Writer) (string, error) {
 	if os.Getenv("HERDR_PANE_ID") == "" {
 		return "human", nil
 	}
@@ -46,7 +46,7 @@ func actorName(db *store.DB, stderr io.Writer) (string, error) {
 	return l.Name, err
 }
 
-func openWrite(stderr io.Writer) (*store.DB, ticket.StatusSet, error) {
+func openWrite(stderr io.Writer) (*app.DB, ticket.StatusSet, error) {
 	db, st, err := openCmd(stderr)
 	if err != nil {
 		return nil, st, err
