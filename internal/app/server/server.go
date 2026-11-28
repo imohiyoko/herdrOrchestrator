@@ -20,6 +20,7 @@ import (
 	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	appconv "github.com/imohiyoko/herdrorchestrator/internal/app/conv"
 	appdigest "github.com/imohiyoko/herdrorchestrator/internal/app/digest"
+	appgate "github.com/imohiyoko/herdrorchestrator/internal/app/gate"
 	appgh "github.com/imohiyoko/herdrorchestrator/internal/app/gh"
 	apphandoff "github.com/imohiyoko/herdrorchestrator/internal/app/handoff"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/job"
@@ -53,6 +54,7 @@ func Ops(env *app.Env) []app.Op {
 	ops = append(ops, appconv.Ops(env)...)
 	ops = append(ops, apppr.Ops(env)...)
 	ops = append(ops, appgh.Ops(env)...)
+	ops = append(ops, appgate.Ops(env)...)
 	ops = append(ops, appproposal.Ops(env)...)
 	ops = append(ops, appproxy.Ops(env)...)
 	ops = append(ops, appreview.Ops(env)...)

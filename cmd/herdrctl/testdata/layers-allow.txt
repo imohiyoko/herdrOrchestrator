@@ -2,7 +2,6 @@
 # 書き直し: go test ./cmd/herdrctl -run TestLayers -update
 import internal/tbcli internal/agents
 import internal/tbcli internal/approval
-import internal/tbcli internal/gate
 import internal/tbcli internal/kernel/config
 import internal/tbcli internal/kernel/herdr
 import internal/tbcli internal/kernel/jv
