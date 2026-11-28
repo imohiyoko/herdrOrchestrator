@@ -1,11 +1,11 @@
 package tbcli
 
 import (
-	"errors"
 	"fmt"
 	"io"
+	"strings"
 
-	"github.com/imohiyoko/herdrorchestrator/internal/pr"
+	apppr "github.com/imohiyoko/herdrorchestrator/internal/app/pr"
 )
 
 const prUsage = `tb pr queue add|list|show|approve|reject|retry|run|scan ...   PR 作成キュー(引数は tb help)
@@ -37,24 +37,12 @@ func cmdPr(args []string, w, stderr io.Writer, legacy string) error {
 		return err
 	}
 	defer db.Close()
-	q := &pr.Q{DB: db.DB, Sess: db.Session, W: w, Err: stderr}
-	if sub == "pr-watch" {
-		if len(args) != 0 {
-			return usage("pr-watch(引数なし)")
-		}
-		err = q.Watch()
-	} else {
-		err = q.Cmd(args, rowJSON)
+	var r apppr.RunResult
+	if err := callAppCLI(db, w, stderr, nil, "pr.run", apppr.RunReq{Sub: strings.TrimPrefix(sub, "pr-"), Args: args}, &r); err != nil {
+		return err
 	}
-	var pe *pr.Err
-	switch {
-	case errors.As(err, &pe):
-		if pe.Code == 2 {
-			return usage("%s", pe.Msg)
-		}
-		return die("%s", pe.Msg)
-	case errors.Is(err, pr.ErrStop):
-		return &exit{exitErr, ""}
+	if r.Pending != nil {
+		return pendingExit(w, r.Pending)
 	}
-	return err
+	return cliExit(r.Code, r.Message)
 }
