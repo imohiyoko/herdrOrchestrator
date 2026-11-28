@@ -23,6 +23,7 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app/job"
 	appmessage "github.com/imohiyoko/herdrorchestrator/internal/app/message"
 	appnotify "github.com/imohiyoko/herdrorchestrator/internal/app/notify"
+	appproposal "github.com/imohiyoko/herdrorchestrator/internal/app/proposal"
 	apprecipe "github.com/imohiyoko/herdrorchestrator/internal/app/recipe"
 	appreminder "github.com/imohiyoko/herdrorchestrator/internal/app/reminder"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
@@ -44,6 +45,7 @@ func Ops(env *app.Env) []app.Op {
 	ops = append(ops, appmessage.Ops(env)...)
 	ops = append(ops, apphandoff.Ops(env)...)
 	ops = append(ops, appactivity.Ops(env)...)
+	ops = append(ops, appproposal.Ops(env)...)
 	return ops
 }
 

@@ -6,13 +6,13 @@ import (
 	"io"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 
+	"github.com/imohiyoko/herdrorchestrator/internal/app"
+	appproposal "github.com/imohiyoko/herdrorchestrator/internal/app/proposal"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/proposal"
 )
 
 const proposalUsage = `tb proposal add --role <roles のファイル|-> --title T (--text X|--text-file F)   改善提案を設定役へ送る
@@ -39,15 +39,6 @@ func label(db *store.DB, stderr io.Writer) (identity.Label, error) {
 		return l, &exit{exitLbl, ""}
 	}
 	return l, nil
-}
-
-// pno は P-<n> の n(大きすぎる番号は無い番号として 0)。
-func pno(s string) int64 {
-	n, err := strconv.ParseInt(strings.TrimPrefix(s, "P-"), 10, 64)
-	if err != nil {
-		return 0
-	}
-	return n
 }
 
 // cmdProposal は tb proposal <サブコマンド>(古い形 tb proposal --role ... も)。legacy は古い名前(proposals / proposal-resolve)。
@@ -99,7 +90,8 @@ func cmdProposal(args []string, w, stderr io.Writer, legacy string) error {
 }
 
 func proposalAdd(db *store.DB, args []string, w, stderr io.Writer) error {
-	var role, title, text, tfile string
+	var in appproposal.AddReq
+	var tfile string
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; a {
 		case "--role", "--title", "--text", "--text-file":
@@ -109,11 +101,11 @@ func proposalAdd(db *store.DB, args []string, w, stderr io.Writer) error {
 			i++
 			switch a {
 			case "--role":
-				role = args[i]
+				in.Role = args[i]
 			case "--title":
-				title = args[i]
+				in.Title = args[i]
 			case "--text":
-				text = args[i]
+				in.Text = args[i]
 			default:
 				tfile = args[i]
 			}
@@ -123,10 +115,10 @@ func proposalAdd(db *store.DB, args []string, w, stderr io.Writer) error {
 			return usage("proposal: 不明な引数 %s", a)
 		}
 	}
-	if !reRole.MatchString(role) {
+	if !reRole.MatchString(in.Role) {
 		return usage("proposal: --role は roles/ のファイル名(全体に関わるなら -)")
 	}
-	if blank(title) {
+	if blank(in.Title) {
 		return usage("proposal: --title が必要です")
 	}
 	if tfile != "" {
@@ -134,24 +126,24 @@ func proposalAdd(db *store.DB, args []string, w, stderr io.Writer) error {
 		if err != nil {
 			return die("--text-file を読めません: %s", tfile)
 		}
-		text = b
+		in.Text = b
 	}
-	if blank(text) {
+	if blank(in.Text) {
 		return usage("proposal: --text か --text-file が必要です")
 	}
 	l, err := label(db, stderr)
 	if err != nil {
 		return err
 	}
-	id, err := proposal.Add(db.DB, db.Session, role, title, text, l.Name, proposal.Target(db.DB, db.Session))
-	if err != nil {
+	var r appproposal.AddResult
+	if err := callAppW(db, app.Agent(l.Name), stderr, "proposal.add", in, &r); err != nil {
 		return err
 	}
-	r := "saved-undelivered"
-	if rc, err := proposal.Deliver(db.DB, db.Session, id, io.Discard); err == nil && rc == 0 { // bash は >/dev/null 2>&1
-		r = "delivered"
+	st := "saved-undelivered"
+	if r.Delivered {
+		st = "delivered"
 	}
-	fmt.Fprintf(w, "P-%d %s\n", id, r)
+	fmt.Fprintf(w, "%s %s\n", r.ID, st)
 	return nil
 }
 
@@ -179,15 +171,12 @@ func proposalsLegacy(db *store.DB, args []string, w io.Writer) error {
 	if len(args) > 0 {
 		a1 = args[0]
 	}
+	var r appproposal.TextResult
 	if rePNo.MatchString(a1) {
-		r, err := proposal.Get(db.DB, pno(a1))
-		if errors.Is(err, proposal.ErrNotFound) {
-			return die("提案が見つかりません: %s", a1)
-		}
-		if err != nil {
+		if err := callAppW(db, app.Human(), io.Discard, "proposal.show", appproposal.GetReq{ID: a1}, &r); err != nil {
 			return err
 		}
-		fmt.Fprintln(w, proposal.Show(r))
+		fmt.Fprint(w, r.Text)
 		return nil
 	}
 	status := ""
@@ -195,50 +184,40 @@ func proposalsLegacy(db *store.DB, args []string, w io.Writer) error {
 		if len(args) > 1 {
 			status = args[1]
 		}
-		switch status {
-		case "open", "applied", "rejected":
-		default:
+		if status == "" { // 操作は空を全部とみなすので、空の指定はここで断る
 			return usage("proposals: --status は open|applied|rejected")
 		}
 	}
-	return proposal.List(db.DB, status, func(cols []string, vals []any) error {
-		return emitRow(w, false, cols, vals, "-")
-	})
+	if err := callAppW(db, app.Human(), io.Discard, "proposal.list", appproposal.ListReq{Status: status}, &r); err != nil {
+		return err
+	}
+	fmt.Fprint(w, r.Text)
+	return nil
 }
 
 func proposalResolve(db *store.DB, args []string, w, stderr io.Writer) error {
 	if len(args) < 1 || !rePNo.MatchString(args[0]) {
 		return usage("proposal-resolve P-<n> --status applied|rejected [--note N]")
 	}
-	idS := strings.TrimPrefix(args[0], "P-")
 	f, err := flags("proposal-resolve", args[1:], []string{"--status", "--note"}, nil)
 	if err != nil {
 		return err
 	}
-	st := f["--status"]
-	if st != "applied" && st != "rejected" {
+	if st := f["--status"]; st != "applied" && st != "rejected" { // 報告者の確かめ(herdr)より先に
 		return usage("proposal-resolve: --status は applied|rejected")
 	}
+	by := app.Human()
 	if os.Getenv("HERDR_PANE_ID") != "" {
 		l, err := label(db, stderr)
 		if err != nil {
 			return err
 		}
-		if pt := proposal.Target(db.DB, db.Session); pt == "" || l.Name != pt {
-			return die("提案を閉じられるのは設定役(%s。projects の proposal の行)か人だけです", pt)
-		}
+		by = app.Agent(l.Name)
 	}
-	id := pno(args[0])
-	cur, err := proposal.Status(db.DB, id)
-	if err != nil {
+	var r appproposal.ResolveResult
+	if err := callAppW(db, by, stderr, "proposal.resolve", appproposal.ResolveReq{ID: args[0], Status: f["--status"], Note: f["--note"]}, &r); err != nil {
 		return err
 	}
-	if cur != "open" {
-		return die("P-%s は open ではありません", idS)
-	}
-	if err := proposal.Resolve(db.DB, db.Session, id, st, f["--note"]); err != nil {
-		return err
-	}
-	fmt.Fprintf(w, "P-%s %s\n", idS, st)
+	fmt.Fprintf(w, "%s %s\n", r.ID, r.Status)
 	return nil
 }
