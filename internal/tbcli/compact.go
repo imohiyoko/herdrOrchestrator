@@ -4,17 +4,10 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/imohiyoko/herdrorchestrator/internal/agents"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // tb compact-check は app/agent の agent.compact.check を呼ぶ(文脈が大きくなった待機中の agent に /compact を送る)。
-
-// recordOp は record_op(新しい行): agent_ops に結果を 1 行足す。
-func recordOp(db *store.DB, op, target, args, by string, rc int, result string) {
-	agents.RecordOp(db.DB, db.Session, op, target, args, by, rc, result)
-}
 
 func cmdCompactCheck(args []string, w, stderr io.Writer) error {
 	apply := false

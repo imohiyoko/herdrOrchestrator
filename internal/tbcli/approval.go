@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imohiyoko/herdrorchestrator/internal/agents"
 	app "github.com/imohiyoko/herdrorchestrator/internal/app"
+	agent "github.com/imohiyoko/herdrorchestrator/internal/app/agent"
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	appmessage "github.com/imohiyoko/herdrorchestrator/internal/app/message"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
@@ -199,7 +199,7 @@ func approvalCheck(db *store.DB, args []string, w, stderr io.Writer) error {
 	if err := validAction(act); err != nil {
 		return err
 	}
-	if by != "" && !agents.NameRE.MatchString(by) {
+	if by != "" && !agent.NameRE.MatchString(by) {
 		return usage("approval: --by は agent 名: %s", by)
 	}
 	risk := to != "" && haveText

@@ -9,8 +9,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/imohiyoko/herdrorchestrator/internal/agents"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/herdr"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
@@ -24,20 +22,6 @@ type opResult struct {
 	code int
 	out  string
 	note string // 最初の指示を送れなかった・確かめられなかった理由(FP_NOTE)
-}
-
-// killableOf は killable_of: protected|yes|no|unknown|stale。
-func killableOf(db *store.DB, name string) string { return agents.Killable(db.DB, db.Session, name) }
-
-// liveOf は live_row: herdr の一覧から名前が一致する 1 件。
-func liveOf(live []herdr.Agent, name string) (herdr.Agent, bool) { return agents.LiveOf(live, name) }
-
-// closePane は agent_close_pane: pane を閉じて台帳を stopped にする(session は残す)。閉じられなければ 11。
-func closePane(db *store.DB, name, pane, sess string) *opResult {
-	if !agents.ClosePane(db.DB, db.Session, name, pane, sess) {
-		return &opResult{code: 11, out: "pane " + pane + " を閉じられません"}
-	}
-	return nil
 }
 
 // doAgentStop は do_agent_stop(中身は app/agent.Stop。承認後の実行・recipe から呼ぶ)。
