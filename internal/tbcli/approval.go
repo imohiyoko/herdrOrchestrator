@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/agents"
+	app "github.com/imohiyoko/herdrorchestrator/internal/app"
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
-	"github.com/imohiyoko/herdrorchestrator/internal/approval"
+	appmessage "github.com/imohiyoko/herdrorchestrator/internal/app/message"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/message"
 )
 
 // tb approval(taskboard/lib/approvals.sh)。古い名前 tb approval <操作> / allow / ask / approve / reject も同じに動かす。
@@ -207,27 +207,26 @@ func approvalCheck(db *store.DB, args []string, w, stderr io.Writer) error {
 		if !reTo.MatchString(to) {
 			return usage("approval: --to は agent 名(英数字と . _ -)")
 		}
-		if !inWords(message.SendKinds, kind) {
-			return usage("approval: --kind は %s のどれか", strings.Join(message.SendKinds, " "))
+		if !inWords(appmessage.SendKinds, kind) {
+			return usage("approval: --kind は %s のどれか", strings.Join(appmessage.SendKinds, " "))
 		}
 	} else if to != "" || haveText {
 		return usage("approval: リスク評価には --to と --text の両方が要ります")
 	}
-	j := approval.NewJudge(db.DB, db.Session)
-	v, rule := j.Of(act, by)
-	fmt.Fprintf(w, "%s\nrule: %s\n", v, rule)
-	if risk {
-		sender := ""
-		if os.Getenv("HERDR_PANE_ID") != "" {
-			if l, _, ok := identity.ResolveLabel(func(code, def string) string { return config.Msg(db.DB, db.Session, code, def) }); ok {
-				sender = l.Name
-			} else {
-				sender = "?"
-			}
+	sender := ""
+	if risk && os.Getenv("HERDR_PANE_ID") != "" {
+		if l, _, ok := identity.ResolveLabel(func(code, def string) string { return config.Msg(db.DB, db.Session, code, def) }); ok {
+			sender = l.Name
+		} else {
+			sender = "?"
 		}
-		fmt.Fprint(w, approval.Eval(j.Collect(sender, to, kind, text)).Format())
 	}
-	switch v {
+	var r appapproval.VerdictResult
+	if err := callAppW(db, app.Human(), stderr, "approval.check", appapproval.CheckReq{Act: act, By: by, To: to, Text: text, Kind: kind, Sender: sender, Risk: risk}, &r); err != nil {
+		return err
+	}
+	fmt.Fprint(w, r.Text)
+	switch r.Verdict {
 	case "allow":
 		return nil
 	case "deny":

@@ -4,8 +4,6 @@ package tbcli
 // tasks.sh の report / pending)。
 
 import (
-	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
-
 	"errors"
 	"fmt"
 	"io"
@@ -14,8 +12,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	appmessage "github.com/imohiyoko/herdrorchestrator/internal/app/message"
+	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/message"
 	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
@@ -31,8 +30,8 @@ func deliverComment(db *store.DB, w, stderr io.Writer, ref string) error {
 	if !reDigits.MatchString(ref) {
 		return usage("コメント ID は C-<数字>")
 	}
-	d, err := message.DeliverComment(db, ref, now(), stderr)
-	var nf *message.ErrCommentNotFound
+	d, err := appmessage.DeliverComment(db, ref, now(), stderr)
+	var nf *appmessage.ErrCommentNotFound
 	if errors.As(err, &nf) {
 		return die("%s", nf.Error())
 	}

@@ -342,6 +342,7 @@ ADR 0004 の依存の検査に次を足す。今ある違反は許容リスト�
 - マージ・承認の門とレビュー結果の記録(`tb gate <動詞>`・`tb review submit`)も同じ形で `gate.run` に。本体は `app/gate/cli.go` へ移した。送信者・取り込み口はこのプロセスの pane で決めるので、`gh.run` と同じく tb の入口から人として呼ぶときだけ受ける。
 - ask で止めたコマンドを積む・承認されたコマンドを依頼者として 1 回だけ動かす部分(`internal/requests` を直接呼んでいた所)は、`app/approval` の `InsertCmd`・`RunOwn`・`Claim` に。標準入力を読む・呼び出し元の名前・TB_PRIORITY・承認された子の pane の付け替えはプロセスに結びつくので tb に残した。
 - 通知の規則を見る・流す(`tb notify rules show / run`)は `notify.rules.show`・`notify.rules.run` に。`hash`・`tail` の置き場・tickets の hook(完了の通知、規則を流す)は `app/notify` の関数から使う。
+- 判定を前もって見る `tb can`・`tb approval <操作>` は `approval.can`・`approval.check` に。権限の判定に役割と上下の関係を差し込む hook は `approval.InstallHooks`、`tb org` の上司のたどりは `agent.Chain`、送信の入力の確かめと報告コメントの配送は `app/message` の関数から使う。
 
 ## 検討した代替案
 

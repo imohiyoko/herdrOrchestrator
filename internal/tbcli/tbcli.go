@@ -4,7 +4,6 @@ package tbcli
 
 import (
 	"bufio"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -15,10 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imohiyoko/herdrorchestrator/internal/agents"
+	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	appconv "github.com/imohiyoko/herdrorchestrator/internal/app/conv"
 	appticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
-	"github.com/imohiyoko/herdrorchestrator/internal/approval"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
@@ -78,11 +76,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	perms.Queue = queueCmd
 	perms.Record = recordCmd
 	runArgs = args
-	perms.NameMatch = func(db *sql.DB, session, name, pat string) int { return agents.NewRoles(db, session).Match(name, pat) }
-	perms.RelMatch = func(db *sql.DB, session, a, b, rel string) int {
-		return approval.NewJudge(db, session).Relation(a, b, rel)
-	}
-	approval.Warn = func(msg string) { fmt.Fprintln(stderr, msg) }
+	appapproval.InstallHooks(stderr)
 	approved := false
 	if args[0] != "touch" && args[0] != "role-context" {
 		// tb approval approve が立てた子(承認済みの依頼の機械的な実行)なら、依頼者として動き、ask を通す

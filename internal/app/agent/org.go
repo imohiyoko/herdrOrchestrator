@@ -93,3 +93,8 @@ func orgOp(env *app.Env) app.Op {
 		define.HTTP("GET /v1/org"),
 	)
 }
+
+// Chain は who の上司を近い順にたどる(tb org <名前>。たどれなければ false)。
+func Chain(db *store.DB, who string) ([]string, bool) {
+	return approval.NewJudge(db.DB, db.Session).Chain(who)
+}
