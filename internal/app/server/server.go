@@ -18,6 +18,7 @@ import (
 	appalert "github.com/imohiyoko/herdrorchestrator/internal/app/alert"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
+	appconv "github.com/imohiyoko/herdrorchestrator/internal/app/conv"
 	appdigest "github.com/imohiyoko/herdrorchestrator/internal/app/digest"
 	apphandoff "github.com/imohiyoko/herdrorchestrator/internal/app/handoff"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/job"
@@ -47,6 +48,7 @@ func Ops(env *app.Env) []app.Op {
 	ops = append(ops, appmessage.Ops(env)...)
 	ops = append(ops, apphandoff.Ops(env)...)
 	ops = append(ops, appactivity.Ops(env)...)
+	ops = append(ops, appconv.Ops(env)...)
 	ops = append(ops, appproposal.Ops(env)...)
 	ops = append(ops, appproxy.Ops(env)...)
 	ops = append(ops, appreview.Ops(env)...)

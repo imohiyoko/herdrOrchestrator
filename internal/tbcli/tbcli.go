@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/agents"
+	appconv "github.com/imohiyoko/herdrorchestrator/internal/app/conv"
 	appticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/approval"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
@@ -335,7 +336,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "reminders", "due-scan", "nudge":
 		err = cmdReminder(args[1:], w, stderr, args[0])
 	default:
-		if sub, ok := strings.CutPrefix(args[0], "conv-"); ok && convSubs[sub] != nil {
+		if sub, ok := strings.CutPrefix(args[0], "conv-"); ok && appconv.HasSub(sub) {
 			err = cmdConv(args[1:], w, stderr, args[0])
 			break
 		}

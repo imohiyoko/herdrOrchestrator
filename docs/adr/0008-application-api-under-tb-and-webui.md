@@ -336,6 +336,7 @@ ADR 0004 の依存の検査に次を足す。今ある違反は許容リスト�
 - scheduler からのプロンプト(`tb system-send`)を `message.system.send`(`POST /v1/messages/system`。人だけ)に。結果の `code` は herdr_send と同じで、tb はそのまま終了コードにする。送れなかった理由は `out` で返す(tb は標準エラーに出す)。
 - レシピの部品の表を `app/recipe` の操作に(`recipe.part.list`・`recipe.part.check`・`recipe.part.risk`、`/v1/recipe-parts`)。DB は使わないので tb は DB を開かずに呼ぶ。`part.check` は引数が配列なので POST の Command(何も書かない)。
 - 制限の残りを `app/agent` の操作に(`agent.limits.get`・`set`・`unset`・`mode`・`watcher`・`check`、`/v1/limits/{key}` など)。上限を超えるときは `limit-exceeded` で tb は 4。値の確かめは tb でも人だけの確かめより先にする(使い方の誤りは 2)。
+- サブコマンドが多く引数の読み方を中に持つサービス(conv・pr・gh など)は、人が決めたとおり「引数ごと渡す操作」で包む。最初は `conv.run`(`{sub, args, stdin_tty}` → `{code, message}`)。標準入力・出力は Env の `In`・`Out`、警告は Env の警告に流す。入口の段はサブコマンドごとの行(`cmd:conv:<サブコマンド>`)で判定する。型の付いた操作には、Web UI などから使う必要が出たものから直す。
 
 ## 検討した代替案
 
