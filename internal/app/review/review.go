@@ -20,10 +20,12 @@ type PackReq struct {
 }
 
 // PackResult は会計役に渡すレビュー材料(集計と上位だけ)。
-// LogUnreadable は scheduler のログに読めない行があり、途中で止めたこと(Text はそこまで。tb は 5 で終わる)。
+// LogUnreadable は scheduler のログに読めない行があり、途中で止めたこと(Text はそこまで。mark は書いていない。tb は 5 で終わる)。
+// Failed は ほかの理由で途中で止めたときの理由(Text はそこまで。mark は書いていないことがある。tb は 1 で終わる)。
 type PackResult struct {
 	Text          string `api:"text" json:"text"`
 	LogUnreadable bool   `api:"log_unreadable,optional" json:"log_unreadable,omitempty"`
+	Failed        string `api:"failed,optional" json:"failed,omitempty"`
 }
 
 // Ops はレビューの操作。
@@ -37,14 +39,14 @@ func Ops(env *app.Env) []app.Op {
 			defer done()
 			st := tickets.LoadStatuses(db.DB, db.Session)
 			var b strings.Builder
-			err = review.Pack(db.DB, db.Session, in.Since, in.Mark, st.SQLList("active", "review", "blocked"), &b)
+			err = review.Pack(db.DB, db.Session, in.Since, in.Mark, st.SQLList("active", "review", "blocked"), env.SchedLogs, &b)
 			switch {
 			case errors.Is(err, review.ErrSince):
 				return PackResult{}, define.Errorf(define.CodeInvalidArgument, "%s", err.Error())
 			case errors.Is(err, review.ErrJq):
 				return PackResult{Text: b.String(), LogUnreadable: true}, nil
-			case err != nil:
-				return PackResult{}, define.Errorf(define.CodeInternal, "%s", err.Error())
+			case err != nil: // そこまでの本文は返す(tb は出してから 1 で終わる)
+				return PackResult{Text: b.String(), Failed: err.Error()}, nil
 			}
 			return PackResult{Text: b.String()}, nil
 		},

@@ -393,6 +393,9 @@ func reviewPack(db *store.DB, args []string, w io.Writer) error {
 	if r.LogUnreadable { // bash は pipefail と set -e でその場で終わる(終了コード 5、何も言わない)
 		return &exit{code: 5}
 	}
+	if r.Failed != "" {
+		return die("%s", r.Failed)
+	}
 	return nil
 }
 
