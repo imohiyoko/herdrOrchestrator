@@ -117,7 +117,7 @@ _cat_problems() {
         done <<<"$CODE_OPS"
         if [[ $p == proxy:* ]]; then [[ " $EFFECTS_CODE " == *" ${p#proxy:} "* ]] || echo "実在しない(proxy の effect): $p"; fi;;
       reserved)
-        if [[ $p == gate:* ]]; then grep -rqF --include='*.go' -- "\"${p#gate:}\"" "$REPO/internal/gate" "$REPO/internal/tbcli/gate.go" || echo "実在しない(gate の操作): $p"; fi;;
+        if [[ $p == gate:* ]]; then grep -rqF --include='*.go' -- "\"${p#gate:}\"" "$REPO/internal/gate" "$REPO/internal/app/gate" || echo "実在しない(gate の操作): $p"; fi;;
     esac
   done
 }
