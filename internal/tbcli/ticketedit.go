@@ -9,20 +9,17 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
 // labelsJSON は labels_json: 引数(それぞれカンマ区切り可)→ ラベルの配列(重複なし・辞書順)。
 func labelsJSON(args []string) ([]string, error) {
-	l, err := tickets.LabelsJSON(args)
+	l, err := ticket.LabelsJSON(args)
 	return l, ticketErr(err)
 }
 
-func strArray(ss []string) string { return tickets.StrArray(ss) }
-
 // systemLabelOf は system_label_of <用途>(team の {team} は置き換えない)。
 func systemLabelOf(db *store.DB, stderr io.Writer, use string) string {
-	return tickets.SystemLabelOf(db, stderr, use)
+	return ticket.SystemLabelOf(db, stderr, use)
 }
 
 // cmdAdd は tb add -p <project> -t <title> [...] → ID。
@@ -53,9 +50,9 @@ func cmdAdd(args []string, w, stderr io.Writer) error {
 		case "-t", "--title":
 			in.Title = v
 		case "--type":
-			check, in.Type = tickets.ValidType(v), v
+			check, in.Type = ticket.ValidType(v), v
 		case "--priority":
-			check, in.Priority = tickets.ValidPriority(v), v
+			check, in.Priority = ticket.ValidPriority(v), v
 		case "-l", "--label":
 			in.Labels = append(in.Labels, v)
 		case "--desc", "--description":
@@ -63,11 +60,11 @@ func cmdAdd(args []string, w, stderr io.Writer) error {
 		case "--ref":
 			in.Refs = append(in.Refs, v)
 		case "--due":
-			check, in.Due = tickets.NeedDue(v), v
+			check, in.Due = ticket.NeedDue(v), v
 		case "--sprint":
 			in.Sprint = v
 		case "--points":
-			check, in.Points = tickets.ValidPoints(v), v
+			check, in.Points = ticket.ValidPoints(v), v
 		case "--parent":
 			in.Parent = v
 		case "--owner":
@@ -95,21 +92,9 @@ func cmdAdd(args []string, w, stderr io.Writer) error {
 	return nil
 }
 
-// statusEnterSets は status_enter_sets: 分類に入ったときだけ完了報告の列を合わせる。
-func statusEnterSets(st tickets.StatusSet, to, cur string) string {
-	return tickets.EnterSets(st, to, cur, now())
-}
-
-// statusEnteredHook は status_entered_hook: done の分類に入ったら done の通知。
-func statusEnteredHook(db *store.DB, st tickets.StatusSet, id, to, cur string) {
-	if st.Is(to, "done") && !st.Is(cur, "done") {
-		taskDoneHook(db, id)
-	}
-}
-
 const updateUsage = "update <id> [--status S] [--title T] [--owner N] [--session S] [--account A] [--parent ID] [--type T] [--priority P] [--desc D] [--due YYYY-MM-DD|''] [--label L ...] [--add-label L] [--remove-label L]"
 
-// updateFlags は tb update の引数 → tickets.Change の Field。
+// updateFlags は tb update の引数 → ticket.Change の Field。
 var updateFlags = map[string]string{
 	"--status": "status", "--title": "title", "--owner": "owner", "--session": "session", "--account": "account", "--parent": "parent",
 	"--type": "type", "--priority": "priority", "--desc": "desc", "--description": "desc", "--due": "due", "-l": "label", "--label": "label",
@@ -131,7 +116,7 @@ func cmdUpdate(args []string, w, stderr io.Writer) error {
 	if err := needID(id); err != nil {
 		return err
 	}
-	in := ticket.UpdateReq{ID: id, Changes: []tickets.Change{}}
+	in := ticket.UpdateReq{ID: id, Changes: []ticket.Change{}}
 	for i := 1; i < len(args); i++ {
 		f, ok := updateFlags[args[i]]
 		if !ok {
@@ -142,7 +127,7 @@ func cmdUpdate(args []string, w, stderr io.Writer) error {
 			return err
 		}
 		i++
-		in.Changes = append(in.Changes, tickets.Change{Field: f, Value: v})
+		in.Changes = append(in.Changes, ticket.Change{Field: f, Value: v})
 	}
 	if err := eventActorResolve(db); err != nil {
 		return err

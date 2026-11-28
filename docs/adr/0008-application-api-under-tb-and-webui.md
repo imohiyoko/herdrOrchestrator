@@ -344,6 +344,7 @@ ADR 0004 の依存の検査に次を足す。今ある違反は許容リスト�
 - 通知の規則を見る・流す(`tb notify rules show / run`)は `notify.rules.show`・`notify.rules.run` に。`hash`・`tail` の置き場・tickets の hook(完了の通知、規則を流す)は `app/notify` の関数から使う。
 - 判定を前もって見る `tb can`・`tb approval <操作>` は `approval.can`・`approval.check` に。権限の判定に役割と上下の関係を差し込む hook は `approval.InstallHooks`、`tb org` の上司のたどりは `agent.Chain`、送信の入力の確かめと報告コメントの配送は `app/message` の関数から使う。
 - 役割の配布と読み出し(`tb role-context / role-broadcast / role-show / role-list / roles`)は `agent.role.context`・`agent.role.broadcast`・`agent.role.show`・`agent.role.list`・`agent.roles` に。使われなくなった tb の包み(roleConflict など)は消した。
+- tb が引数を確かめる・表示を組むときに使うタスクの部品(状態の定義、種別・優先度、値の確かめ、履歴のトリガー)は `app/ticket` から使う。使われなくなった tb の包みは消した。
 
 ## 検討した代替案
 

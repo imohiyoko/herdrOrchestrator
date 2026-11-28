@@ -1,20 +1,17 @@
 package tbcli
 
 // チケットの書き込み(taskboard/lib/tasks.sh の link / unlink / sprint-add / sprint-start / sprint-close)。
-// 履歴(task_events)は bash と同じく接続ごとの一時トリガーで残す(tickets.SetupEvents)。
+// 履歴(task_events)は bash と同じく接続ごとの一時トリガーで残す(ticket.SetupEvents)。
 
 import (
-	"database/sql"
 	"fmt"
 	"io"
 	"os"
 
-	appnotify "github.com/imohiyoko/herdrorchestrator/internal/app/notify"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
 // eventActorDefault は event_actor_default: pane からなら pane:<id>、人の端末なら human。
@@ -26,7 +23,7 @@ func eventActorDefault() string {
 }
 
 // eventsOpen は event_setup_load: 既定の変えた者で履歴のトリガーを作る(DB を開いたときの bash と同じ)。
-func eventsOpen(db *store.DB) error { return tickets.SetupEvents(db.DB, eventActorDefault()) }
+func eventsOpen(db *store.DB) error { return ticket.SetupEvents(db.DB, eventActorDefault()) }
 
 // eventActorResolve は event_actor_resolve: pane からなら herdr から agent 名を引き直す(引けなければ pane:<id> のまま)。
 func eventActorResolve(db *store.DB) error {
@@ -37,7 +34,7 @@ func eventActorResolve(db *store.DB) error {
 	if !ok || l.Name == "" {
 		return nil
 	}
-	return tickets.SetupEvents(db.DB, l.Name)
+	return ticket.SetupEvents(db.DB, l.Name)
 }
 
 // actorName は actor_name: pane からなら herdr から引いた agent 名(引けなければ 3)、人の端末なら human。
@@ -49,10 +46,7 @@ func actorName(db *store.DB, stderr io.Writer) (string, error) {
 	return l.Name, err
 }
 
-// rulesHook は notify_rules_hook: 通知の規則を流す(失敗しても止めない)。
-func rulesHook(db *store.DB, st tickets.StatusSet) { appnotify.TicketRules(db.DB, db.Session, st) }
-
-func openWrite(stderr io.Writer) (*store.DB, tickets.StatusSet, error) {
+func openWrite(stderr io.Writer) (*store.DB, ticket.StatusSet, error) {
 	db, st, err := openCmd(stderr)
 	if err != nil {
 		return nil, st, err
@@ -82,7 +76,7 @@ func cmdLink(args []string, w, stderr io.Writer) error {
 		return err
 	}
 	from, typ, to := args[0], args[1], args[2]
-	if err := ticketErr(tickets.LinkCheck(db, "link", from, typ, to)); err != nil {
+	if err := ticketErr(ticket.LinkCheck(db, "link", from, typ, to)); err != nil {
 		return err
 	}
 	by, err := actorName(db, stderr)
@@ -175,12 +169,6 @@ func cmdSprintAdd(args []string, w, stderr io.Writer) error {
 	}
 	fmt.Fprintln(w, res.ID)
 	return nil
-}
-
-// sprintForTask は sprint_for_task: タスクを入れられるスプリントの番号。
-func sprintForTask(db *sql.DB, id, project string) (string, error) {
-	n, err := tickets.SprintForTask(db, id, project)
-	return n, ticketErr(err)
 }
 
 // cmdSprintStart は tb sprint-start S-<n>: planned → active(同じ project の active は 1 つだけ)。中身は ticket.sprint.start。

@@ -15,15 +15,12 @@ import (
 	appmessage "github.com/imohiyoko/herdrorchestrator/internal/app/message"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
 var (
 	reDigits = regexp.MustCompile(`^[0-9]+$`)
 	reCRef   = regexp.MustCompile(`^C-[0-9]+$`)
 )
-
-func joinDeliverables(s string) (string, bool) { return tickets.JoinDeliverables(s) }
 
 // deliverComment は deliver_comment: 報告コメントを指揮役へ届ける。戻り値は 0 / 10 / 11(transport.Send と同じ)。
 func deliverComment(db *store.DB, w, stderr io.Writer, ref string) error {
@@ -97,8 +94,8 @@ func cmdComment(args []string, w, stderr io.Writer) error {
 		*p = v
 		i++
 	}
-	sp := tickets.CommentSpec{TaskID: tid, Kind: kind, Text: text, Deliverables: dels}
-	if _, err := tickets.CheckComment(db, sp); err != nil {
+	sp := ticket.CommentSpec{TaskID: tid, Kind: kind, Text: text, Deliverables: dels}
+	if _, err := ticket.CheckComment(db, sp); err != nil {
 		return ticketErr(err)
 	}
 	l, err := label(db, stderr)

@@ -6,7 +6,6 @@ import internal/tbcli internal/kernel/jv
 import internal/tbcli internal/kernel/perms
 import internal/tbcli internal/kernel/store
 import internal/tbcli internal/kernel/util
-import internal/tbcli internal/tickets
 import internal/webui internal/kernel/herdr
 import internal/webui internal/kernel/store
 import internal/webui internal/sched

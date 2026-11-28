@@ -4,7 +4,6 @@ package notify
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 
@@ -82,11 +81,3 @@ func Hash(s string) string { return notify.Hash(s) }
 
 // LogDir は通知の出力の置き場(tb notify tail が stdout.log を読む)。
 func LogDir() string { return notify.Dir() }
-
-// TaskDone は完了の通知を積む(tickets の完了の hook。失敗しても止めない)。
-func TaskDone(db *sql.DB, session, id string) { notify.TaskDone(db, session, id) }
-
-// TicketRules は通知の規則を流す(tickets の書き込みの hook。失敗しても止めない)。
-func TicketRules(db *sql.DB, session string, st tickets.StatusSet) {
-	notify.TicketRules(db, session, st)
-}
