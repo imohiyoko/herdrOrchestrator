@@ -49,7 +49,11 @@ func Ops(env *app.Env) []app.Op {
 		if who != "human" {
 			return app.Decision{Err: &define.Error{Code: define.CodePermissionDenied, Message: "gate.run は tb の入口からだけ呼べます(送信者は pane で決めるため)", Reasons: []string{"principal_not_allowed"}}}
 		}
-		return app.Entry(op, "tb gate "+in.Sub)(ctx, env, who, v)
+		what := "tb gate " + in.Sub
+		if in.Sub == "review-submit" {
+			what = "tb review submit"
+		}
+		return app.Entry(op, what)(ctx, env, who, v)
 	}
 	return []app.Op{app.Command(env, "gate.run", gate,
 		func(_ context.Context, in RunReq) (RunResult, error) { return run(env, in) },

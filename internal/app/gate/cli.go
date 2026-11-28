@@ -5,6 +5,7 @@ package gate
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -295,8 +296,11 @@ func gateIngestEvents(db *store.DB, fs gate.Files, args []string, w, warn io.Wri
 	}
 	nl, skip, err := c.IngestEvents(keys, pr, parts[0], parts[1], parts[2], tid, owner, repo, num)
 	if err != nil {
-		e := err.(*gate.EventsError)
-		return &exitE{e.Code, "gate ingest-events: " + e.Msg}
+		var e *gate.EventsError
+		if errors.As(err, &e) {
+			return &exitE{e.Code, "gate ingest-events: " + e.Msg}
+		}
+		return &exitE{12, "gate ingest-events: " + err.Error()}
 	}
 	if err := gate.AppendLines(fs.Events, nl); err != nil {
 		return dieE("%s", err.Error())
@@ -407,8 +411,10 @@ func reviewSubmit(db *store.DB, args []string, w io.Writer) error {
 		return &exitE{5, "送信者名 " + gate.IngestSender + " は取り込み口の予約名です。記録しません"}
 	}
 	var ownerN sql.NullString // 作者(タスクの owner)を確かめるため
-	if db.QueryRow(`SELECT owner_agent FROM tasks WHERE id=?`, tid).Scan(&ownerN) != nil {
+	if err := db.QueryRow(`SELECT owner_agent FROM tasks WHERE id=?`, tid).Scan(&ownerN); errors.Is(err, sql.ErrNoRows) {
 		return dieE("タスクが見つかりません: %s", tid)
+	} else if err != nil {
+		return dieE("タスクを読めません: %s", err.Error())
 	}
 	owner := ownerN.String
 	fs := gate.Fixed()

@@ -64,7 +64,7 @@ func cmdReview(args []string, w, stderr io.Writer, legacy string) error {
 	if sub == "review-pack" {
 		return reviewPack(db, args, w)
 	}
-	return reviewSubmit(db, args, w)
+	return reviewSubmit(db, args, w, stderr)
 }
 
 const reviewUsage = `tb review pack [--since ISO8601] [--mark]   会計役に渡すレビュー材料(集計と上位だけ)
@@ -103,6 +103,6 @@ func reviewPack(db *store.DB, args []string, w io.Writer) error {
 }
 
 // reviewSubmit は cmd_review-submit(API の gate.run)。終了コード: 0 記録した / 2 使い方 / 3 送信者を特定できない / 4 作者と同一・作者を確かめられない / 5 役割・系統が許されない / 1 その他。
-func reviewSubmit(db *store.DB, args []string, w io.Writer) error {
-	return gateRun(db, "review-submit", args, w, io.Discard, nil)
+func reviewSubmit(db *store.DB, args []string, w, stderr io.Writer) error {
+	return gateRun(db, "review-submit", args, w, stderr, nil)
 }
