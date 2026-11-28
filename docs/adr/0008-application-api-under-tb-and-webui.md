@@ -331,6 +331,7 @@ ADR 0004 の依存の検査に次を足す。今ある違反は許容リスト�
 - 改善提案を `app/proposal` の操作に(`proposal.add`・`proposal.list`・`proposal.show`・`proposal.resolve`、`/v1/proposals`)。提案者と「閉じられるのは設定役か人だけ」は呼び手の主体で決める。tb は報告者の確かめ(`resolve_label`、失敗は 3)と `--text-file` の読み込みだけをする。
 - 代行依頼を `app/proxy` の操作に(`proxy.request`・`proxy.list`・`proxy.resolve`・`proxy.check`、`/v1/proxy`・`POST /v1/tickets/{task}/proxy`)。許可リストの場所(`TB_ALLOWLIST`・`TB_CONFIG_DIR`)も操作の側で決める。
 - ジョブの読み取りと取り込みを `app/job` の操作に(`job.list`・`job.show`・`job.history`・`job.import`)。`tb job edit` も今の本文を `job.show` で読む。取り込みの各行は結果の `lines` で返し、scheduler が読めない理由は Env の警告(tb の標準エラー)に書く。
+- リマインダーの残り(`reminder.list`(何も書かない。tb reminder list / check)・`reminder.nudge`)を `app/reminder` の操作に。nudge の送信は人だけ、`dry_run` は誰でも。herdr を読めないときは `herdr-unavailable` で tb は 11 で終わる。
 
 ## 検討した代替案
 

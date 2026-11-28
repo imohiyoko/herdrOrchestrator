@@ -1,5 +1,5 @@
 // Package reminder はリマインダーの書き込みのアプリケーション API(ADR 0008。tb reminder publish / scan)。
-// 材料集めと差分は internal/reminder、期限のイベントは internal/tickets。list / check(書かない)と nudge は tb に残る。
+// 材料集めと差分は internal/reminder、期限のイベントは internal/tickets。list / check(書かない)と nudge もここ(list.go)。
 package reminder
 
 import (
@@ -65,7 +65,7 @@ func Ops(env *app.Env) []app.Op {
 		define.Expose(define.Internal, define.REST),
 		define.HTTP("POST /v1/reminders/scan"),
 	)
-	return []app.Op{publish, scan, deadlinesOp(env)}
+	return append([]app.Op{publish, scan, deadlinesOp(env)}, listOps(env)...)
 }
 
 func withDB[T any](env *app.Env, f func(*store.DB) (T, error)) (T, error) {

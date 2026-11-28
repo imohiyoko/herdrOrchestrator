@@ -1,20 +1,16 @@
 package tbcli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	appreminder "github.com/imohiyoko/herdrorchestrator/internal/app/reminder"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/capv"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/util"
-	"github.com/imohiyoko/herdrorchestrator/internal/message"
-	"github.com/imohiyoko/herdrorchestrator/internal/notify"
-	"github.com/imohiyoko/herdrorchestrator/internal/reminder"
 )
 
 const reminderUsage = `tb reminder list [--json]          人が忘れているかもしれないものを優先度順に出す(何も書かない)
@@ -85,7 +81,7 @@ func reminders(args []string, w, stderr io.Writer) error {
 			return usage("reminders: 不明な引数 %s(--check | --publish [--json] | --json)", a)
 		}
 	}
-	db, st, err := openCmd(stderr)
+	db, _, err := openCmd(stderr)
 	if err != nil {
 		return err
 	}
@@ -93,46 +89,30 @@ func reminders(args []string, w, stderr io.Writer) error {
 	if mode == "publish" {
 		return remindersPublish(db, js, w, stderr)
 	}
-	env := reminder.LoadEnv()
-	if !env.Valid() {
-		return usage("TB_REMINDERS_STALE_HOURS / TB_REMINDERS_DUE_DAYS / TB_DIGEST_QUEUED_SEC は数字")
-	}
 	td, err := today() // TB_TODAY が日付でなければ、ここで使い方の誤り
 	if err != nil {
 		return err
 	}
-	r := &reminder.R{DB: db.DB, Session: db.Session, St: st, Env: env, Today: td}
-	items, err := r.Collect(reminder.Now())
-	if err != nil {
-		return die("reminders: 材料を読めませんでした")
+	var r appreminder.ListResult
+	if err := callAppW(db, app.Human(), stderr, "reminder.list", appreminder.ListReq{Today: td}, &r); err != nil {
+		return err
 	}
-	q := notify.New(db.DB, db.Session)
-	prev := reminder.ParseState(q.SeenGet("reminders:state"))
-	fullDay := q.SeenGet("reminders:full-day")
-	full := mode == "publish" && fullDay != td && len(items) > 0
-	d := reminder.MakeDiff(items, prev, td, fullDay, full)
 	if mode == "check" { // 何も書かない・何も出さない
-		if d.Changed {
+		if r.Changed {
 			return nil
 		}
-		return &exit{reminder.NoChange, ""}
+		return &exit{appreminder.NoChange, ""}
 	}
-	text := d.Text(reminder.Now())
-	// 秘密らしい値: 題に紛れ込んだものを伏せる(継続の項目は本文に出ないが、--json と Web UI の行には出るので全項目の題も調べる)
-	text = d.Redact(text)
 	if js {
-		fmt.Fprintln(w, `{"full":`+strconv.FormatBool(d.Full)+`,"removed":`+d.RemovedJSON()+`,"items":`+d.ItemsJSON()+"}")
+		fmt.Fprintln(w, `{"full":`+strconv.FormatBool(r.Full)+`,"removed":`+r.Removed+`,"items":`+r.Items+"}")
 	} else {
-		fmt.Fprintln(w, text)
+		fmt.Fprintln(w, r.Text)
 	}
 	return nil
 }
 
 // remindersPublish は reminders --publish(reminder.publish)。
 func remindersPublish(db *store.DB, js bool, w, stderr io.Writer) error {
-	if !reminder.LoadEnv().Valid() {
-		return usage("TB_REMINDERS_STALE_HOURS / TB_REMINDERS_DUE_DAYS / TB_DIGEST_QUEUED_SEC は数字")
-	}
 	td, err := today() // TB_TODAY が日付でなければ、ここで使い方の誤り
 	if err != nil {
 		return err
@@ -198,84 +178,76 @@ func dueScan(args []string, w, stderr io.Writer) error {
 	return nil
 }
 
-var reDigitsOnly = regexp.MustCompile(`^[0-9]+$`)
-
 // nudge は cmd_nudge。
 func nudge(args []string, w, stderr io.Writer) error {
-	n := &reminder.Nudge{Stderr: stderr}
-	idle, mx := reminder.NudgeIdleMin(), reminder.NudgeMax()
+	var in appreminder.NudgeReq
 	js := false
-	var wake []string
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "--dry-run":
-			n.Dry = true
+			in.DryRun = true
 		case a == "--wake":
 			if i+1 >= len(args) {
 				return usage("%s に値が必要です", a)
 			}
-			wake = append(wake, args[i+1])
+			in.Wake = append(in.Wake, args[i+1])
 			i++
 		case a == "--json":
 			js = true
 		case a == "--pool":
-			n.Pool = true
+			in.Pool = true
 		case a == "--idle-min" || a == "--max":
 			if i+1 >= len(args) {
 				return usage("%s に値が必要です", a)
 			}
 			if a == "--max" {
-				mx = args[i+1]
+				in.Max = args[i+1]
 			} else {
-				idle = args[i+1]
+				in.IdleMin = args[i+1]
 			}
 			i++
 		case strings.HasPrefix(a, "-"):
 			return usage("nudge [<宛先> ...] [--pool] [--dry-run] [--wake <分類|状態>[,...]] [--idle-min N] [--max N] [--json]")
 		default: // 宛先(agent 名の glob か @役割の glob)。明示したら ignore は適用しない
-			n.Targets = append(n.Targets, a)
+			in.Targets = append(in.Targets, a)
 		}
 	}
-	if !reDigitsOnly.MatchString(idle) || !reDigitsOnly.MatchString(mx) && !capv.IsUnlimited(mx) {
+	idle, mx := appreminder.NudgeLimits()
+	if in.IdleMin != "" || hasArg(args, "--idle-min") {
+		idle = in.IdleMin
+	}
+	if in.Max != "" || hasArg(args, "--max") {
+		mx = in.Max
+	}
+	if !appreminder.ValidLimits(idle, mx) { // 人だけの確かめより先に(使い方の誤りは 2)
 		return usage("nudge: --idle-min / --max(TB_NUDGE_IDLE_MIN / TB_NUDGE_MAX)は数字(--max は unlimited も可)")
 	}
-	n.SetLimits(idle, mx)
-	if !n.Dry {
+	in.IdleMin, in.Max = idle, mx
+	if !in.DryRun {
 		if err := requireHuman("tb nudge"); err != nil {
 			return err
 		}
 	}
-	db, st, err := openCmd(stderr)
+	db, _, err := openCmd(stderr)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	n.DB, n.Session, n.St = db.DB, db.Session, st
-	if wake != nil {
-		var bad string
-		if n.Wake, bad = message.ParseWakeArg(st, wake); bad != "" {
-			fmt.Fprint(stderr, bad)
-			return usage("nudge: --wake の値が正しくありません")
-		}
-	}
-	rows, err := n.Run()
-	if err != nil {
-		var le reminder.ErrLive
-		var ce reminder.ErrConfig
-		switch {
-		case errors.As(err, &le):
-			return &exit{11, err.Error()}
-		case errors.As(err, &ce):
-			return die("%s", err.Error())
-		}
+	var r appreminder.NudgeResult
+	if err := callAppW(db, app.Human(), stderr, "reminder.nudge", in, &r); err != nil {
 		return err
 	}
-	for _, r := range rows {
+	for _, x := range r.Rows {
 		if js {
-			fmt.Fprintf(w, `{"agent":%s,"task":%s,"result":%s,"reason":%s}`+"\n", util.JQString(r.Agent), util.JQString(r.Task), util.JQString(r.Result), util.JQString(r.Reason))
+			fmt.Fprintf(w, `{"agent":%s,"task":%s,"result":%s,"reason":%s}`+"\n", jqString(x.Agent), jqString(x.Task), jqString(x.Result), jqString(x.Reason))
 		} else {
-			fmt.Fprintln(w, strings.Join([]string{r.Agent, r.Task, r.Result, r.Reason}, "\t"))
+			fmt.Fprintln(w, strings.Join([]string{x.Agent, x.Task, x.Result, x.Reason}, "\t"))
 		}
 	}
 	return nil
 }
+
+var reDigitsOnly = regexp.MustCompile(`^[0-9]+$`)
+
+// hasArg は args に name があるか。
+func hasArg(args []string, name string) bool { return slices.Contains(args, name) }
