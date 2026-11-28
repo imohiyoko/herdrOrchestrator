@@ -20,7 +20,7 @@ import (
 )
 
 // LimitKeys は制限のキー(tb の使い方の文面にも使う)。
-var LimitKeys = limits.Keys
+var LimitKeys = slices.Clone(limits.Keys)
 
 var reWatcher = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
@@ -88,23 +88,13 @@ func failed(f string, a ...any) error {
 	return define.Errorf(define.CodeFailedPrecondition, f, a...)
 }
 
-func withLimitsDB[T any](env *app.Env, f func(*store.DB) (T, error)) (T, error) {
-	var zero T
-	db, done, err := env.DB()
-	if err != nil {
-		return zero, define.Errorf(define.CodeInternal, "%s", err.Error())
-	}
-	defer done()
-	return f(db)
-}
-
 func limitsEditOps(env *app.Env) []app.Op {
 	get := app.Query(env, "agent.limits.get", app.Entry("cmd:agent:limits-get", "tb limits get"),
 		func(_ context.Context, in LimitKeyReq) (LimitKV, error) {
 			if err := keyOK(in.Key); err != nil {
 				return LimitKV{}, err
 			}
-			return withLimitsDB(env, func(db *store.DB) (LimitKV, error) {
+			return withDB(env, func(db *store.DB) (LimitKV, error) {
 				return LimitKV{Key: in.Key, Value: limits.Load(db.DB, db.Session).Get(in.Key)}, nil
 			})
 		},
@@ -114,13 +104,13 @@ func limitsEditOps(env *app.Env) []app.Op {
 		define.HTTP("GET /v1/limits/{key}"),
 	)
 	set := app.Command(env, "agent.limits.set", app.Cmd("cmd:agent:limits-set", "tb limits set"),
-		func(_ context.Context, in LimitSetReq) (LimitKV, error) {
+		func(ctx context.Context, in LimitSetReq) (LimitKV, error) {
 			v, err := limits.Norm(in.Key, in.Value)
 			if err != nil {
 				return LimitKV{}, define.Errorf(define.CodeInvalidArgument, "limits set: %s", err.Error())
 			}
-			return withLimitsDB(env, func(db *store.DB) (LimitKV, error) {
-				return LimitKV{Key: in.Key, Value: v}, editLimits(db, []limits.KV{{K: in.Key, V: v}, {K: "mode", V: "custom"}})
+			return withDB(env, func(db *store.DB) (LimitKV, error) {
+				return LimitKV{Key: in.Key, Value: v}, editLimits(db, by(ctx), []limits.KV{{K: in.Key, V: v}, {K: "mode", V: "custom"}})
 			})
 		},
 		define.Doc("制限を書く(tb limits set。人だけ。mode は custom になる)"),
@@ -129,12 +119,12 @@ func limitsEditOps(env *app.Env) []app.Op {
 		define.HTTP("PUT /v1/limits/{key}"),
 	)
 	unset := app.Command(env, "agent.limits.unset", app.Cmd("cmd:agent:limits-unset", "tb limits unset"),
-		func(_ context.Context, in LimitKeyReq) (LimitKV, error) {
+		func(ctx context.Context, in LimitKeyReq) (LimitKV, error) {
 			if err := keyOK(in.Key); err != nil {
 				return LimitKV{}, err
 			}
-			return withLimitsDB(env, func(db *store.DB) (LimitKV, error) {
-				return LimitKV{Key: in.Key, Unset: true}, editLimits(db, []limits.KV{{K: in.Key, V: limits.Unset}, {K: "mode", V: "custom"}})
+			return withDB(env, func(db *store.DB) (LimitKV, error) {
+				return LimitKV{Key: in.Key, Unset: true}, editLimits(db, by(ctx), []limits.KV{{K: in.Key, V: limits.Unset}, {K: "mode", V: "custom"}})
 			})
 		},
 		define.Doc("制限を既定に戻す(tb limits unset。人だけ)"),
@@ -143,7 +133,7 @@ func limitsEditOps(env *app.Env) []app.Op {
 		define.HTTP("DELETE /v1/limits/{key}"),
 	)
 	mode := app.Command(env, "agent.limits.mode", app.Cmd("cmd:agent:limits-mode", "tb limits mode"),
-		func(_ context.Context, in LimitModeReq) (LimitModeResult, error) {
+		func(ctx context.Context, in LimitModeReq) (LimitModeResult, error) {
 			t, ok := limits.ModeTable(in.Mode)
 			if !ok {
 				return LimitModeResult{}, define.Errorf(define.CodeInvalidArgument, "limits mode: normal|lean|minimal のどれか: %s", in.Mode)
@@ -162,8 +152,8 @@ func limitsEditOps(env *app.Env) []app.Op {
 				kvs = append(kvs, limits.KV{K: k, V: v})
 				r.Values = append(r.Values, LimitKV{Key: k, Value: v, Unset: v == limits.Unset})
 			}
-			return withLimitsDB(env, func(db *store.DB) (LimitModeResult, error) {
-				return r, editLimits(db, append(kvs, limits.KV{K: "mode", V: in.Mode}))
+			return withDB(env, func(db *store.DB) (LimitModeResult, error) {
+				return r, editLimits(db, by(ctx), append(kvs, limits.KV{K: "mode", V: in.Mode}))
 			})
 		},
 		define.Doc("制限をモード(normal / lean / minimal)の表の値にする(tb limits mode。人だけ)"),
@@ -176,7 +166,7 @@ func limitsEditOps(env *app.Env) []app.Op {
 			if !reWatcher.MatchString(in.Name) {
 				return WatcherResult{}, define.Errorf(define.CodeInvalidArgument, "limits watcher-enabled <見張りの名前>")
 			}
-			return withLimitsDB(env, func(db *store.DB) (WatcherResult, error) {
+			return withDB(env, func(db *store.DB) (WatcherResult, error) {
 				return WatcherResult{Enabled: strings.Contains(" "+limits.Load(db.DB, db.Session).Get("watchers")+" ", " "+in.Name+" ")}, nil
 			})
 		},
@@ -192,7 +182,7 @@ func limitsEditOps(env *app.Env) []app.Op {
 			default:
 				return LimitCheckResult{}, define.Errorf(define.CodeInvalidArgument, "limits check: incident-open|running のどれか: %s", in.What)
 			}
-			return withLimitsDB(env, func(db *store.DB) (LimitCheckResult, error) { return checkLimits(db, in.What) })
+			return withDB(env, func(db *store.DB) (LimitCheckResult, error) { return checkLimits(db, in.What) })
 		},
 		define.Doc("agent を起こす前に上限を確かめる(running: 1 つ足せるか、incident-open: 障害 workspace を開けるか。超えるなら limit-exceeded)"),
 		define.Authz("cmd:agent:limits-check"),
@@ -203,7 +193,7 @@ func limitsEditOps(env *app.Env) []app.Op {
 }
 
 // editLimits は limits_edit: 設定 limits を書き換える(TB_LIMITS でファイルを明示していればそのファイル、無ければこのセッションの行)。
-func editLimits(db *store.DB, kvs []limits.KV) error {
+func editLimits(db *store.DB, who string, kvs []limits.KV) error {
 	cur, src, has, readErr := config.LookupStrict(db.DB, db.Session, "limits")
 	if readErr != "" { // 読めなかった本文を空とみなして書くと、今の設定が消える
 		return failed("設定 limits を読めないため書き換えません(%s)", readErr)
@@ -224,7 +214,7 @@ func editLimits(db *store.DB, kvs []limits.KV) error {
 		}
 		return nil
 	}
-	if err := config.DBPut(db.DB, db.Session, "limits", body, "limits", false, ""); err != nil {
+	if err := config.DBPut(db.DB, db.Session, "limits", body, "limits", false, who); err != nil {
 		return define.Errorf(define.CodeInternal, "%s", err.Error())
 	}
 	return nil
