@@ -70,25 +70,23 @@ type ImportResult struct {
 	Failed string   `api:"failed,optional" json:"failed,omitempty"`
 }
 
-func pass(context.Context, *app.Env, string, any) app.Decision { return app.Decision{} }
-
 func readOps(env *app.Env) []app.Op {
 	return []app.Op{
-		app.Query(env, "job.list", pass,
+		app.Query(env, "job.list", app.Entry("cmd:job:list", "tb job list"),
 			func(context.Context, struct{}) (ListResult, error) { return listJobs(env) },
 			define.Doc("ジョブの一覧と、定義・上書き設定の出どころ(db:<セッション> / db:* / file:<パス> / none)"),
 			define.Authz("cmd:job:list"),
 			define.Expose(define.Internal, define.REST),
 			define.HTTP("GET /v1/jobs"),
 		),
-		app.Query(env, "job.show", pass,
+		app.Query(env, "job.show", app.Entry("cmd:job:show", "tb job show"),
 			func(_ context.Context, in ShowReq) (ShowResult, error) { return showJob(env, in) },
 			define.Doc("ジョブ定義か上書き設定の今の本文と出どころ"),
 			define.Authz("cmd:job:show", define.Resource("job", "name")),
 			define.Expose(define.Internal, define.REST),
 			define.HTTP("GET /v1/jobs/{name}"),
 		),
-		app.Query(env, "job.history", pass,
+		app.Query(env, "job.history", app.Entry("cmd:job:history", "tb job history"),
 			func(_ context.Context, in ShowReq) (TextResult, error) { return historyJob(env, in) },
 			define.Doc("ジョブ定義か上書き設定の変更の履歴(tb job history と同じ TSV)"),
 			define.Authz("cmd:job:history", define.Resource("job", "name")),
@@ -97,7 +95,7 @@ func readOps(env *app.Env) []app.Op {
 		),
 		app.Command(env, "job.import", app.Cmd("cmd:job:import", "tb job import"),
 			func(_ context.Context, in ImportReq) (ImportResult, error) { return importJobs(env, in) },
-			define.Doc("jobs/*.conf(と settings/*.settings)を DB に取り込み、ファイルを退かす(tb job import。人だけ)"),
+			define.Doc("jobs/*.conf(と settings/*.settings)を DB に取り込み、ファイルを退かす(tb job import。人だけ)。途中で止まっても成功で返り、failed に理由が入る(それまでの行は取り込み済み)"),
 			define.Authz("cmd:job:import"),
 			define.Expose(define.Internal, define.REST),
 			define.HTTP("POST /v1/jobs/import"),
@@ -167,8 +165,10 @@ func historyJob(env *app.Env, in ShowReq) (TextResult, error) {
 // importJobs は tb job import。行ごとの出力を Lines に積み、途中で止まったら Failed に理由を入れる。
 func importJobs(env *app.Env, in ImportReq) (ImportResult, error) {
 	var want []string
-	if in.Names != "" {
-		want = strings.Split(in.Names, ",")
+	for _, j := range strings.Split(in.Names, ",") {
+		if j = strings.TrimSpace(j); j != "" {
+			want = append(want, j)
+		}
 	}
 	for _, j := range want {
 		if !jobs.ValidName(j) {
@@ -199,7 +199,7 @@ func importJobs(env *app.Env, in ImportReq) (ImportResult, error) {
 			continue
 		}
 		if ok, err := config.HasRow(db.DB, db.Session, "sched-job:"+j, in.Shared); err != nil {
-			return r, ierr(err)
+			return fail("%s", err.Error())
 		} else if ok {
 			say("%s: DB に行が既にあるので飛ばします(jobs/%s.conf はそのまま)", j, j)
 			continue
@@ -243,11 +243,11 @@ func importJobs(env *app.Env, in ImportReq) (ImportResult, error) {
 			}
 		}
 		if err := config.DBPut(db.DB, db.Session, "sched-job:"+j, conf, "import", in.Shared, ""); err != nil {
-			return r, ierr(err)
+			return fail("%s", err.Error())
 		}
 		if settings != "" || sfExists {
 			if err := config.DBPut(db.DB, db.Session, "sched-settings:"+j, settings, "import", in.Shared, ""); err != nil {
-				return r, ierr(err)
+				return fail("%s(sched-job:%s は取り込み済み)", err.Error(), j)
 			}
 		}
 		if moveFile(f, filepath.Join(dest, "jobs")) != nil {

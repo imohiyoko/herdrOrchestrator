@@ -55,8 +55,8 @@ type Result struct {
 	LogRemoved string   `api:"log_removed,optional" json:"log_removed,omitempty"`
 	LogFailed  string   `api:"log_failed,optional" json:"log_failed,omitempty"`
 	// FileKept は rm のあと、どの行にも定義が無く jobs/<名前>.conf が残っているとき(SCHED_FILE_FALLBACK=1 のときだけ読まれる)。
-	FileKept bool `api:"file_kept,optional" json:"file_kept,omitempty"`
-	Rejected   string   `api:"rejected,optional" json:"rejected,omitempty"`
+	FileKept bool   `api:"file_kept,optional" json:"file_kept,omitempty"`
+	Rejected string `api:"rejected,optional" json:"rejected,omitempty"`
 	// Pending は承認待ちに積んだとき(agent の呼び出しで policy が ask のとき)。
 	Pending *app.Pending `api:"pending,optional" json:"pending,omitempty"`
 }
