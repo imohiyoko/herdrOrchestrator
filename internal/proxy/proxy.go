@@ -80,9 +80,17 @@ func Resolve(db *sql.DB, session, id, status, result, now string) (cur string, e
 	if cur != "open" && cur != "pending-human" {
 		return cur, ErrFinal
 	}
-	_, err = db.Exec("UPDATE main.proxy_requests SET status=?, result=NULLIF(?,''), updated_at=? WHERE herdr_session=? AND id="+id,
+	res, err := db.Exec("UPDATE main.proxy_requests SET status=?, result=NULLIF(?,''), updated_at=? WHERE herdr_session=? AND status IN ('open','pending-human') AND id="+id,
 		status, result, now, session)
-	return cur, err
+	if err != nil {
+		return cur, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return cur, err
+	} else if n == 0 { // この session の行でないか、確かめた後に解決された
+		return cur, ErrNotFound
+	}
+	return cur, nil
 }
 
 // Row は proxy-check に要る 1 件。

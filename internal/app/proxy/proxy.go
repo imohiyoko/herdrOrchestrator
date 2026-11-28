@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/imohiyoko/API/define"
 
@@ -32,7 +31,6 @@ var (
 // Trim・Blank は --cmd・--why の空白の扱い。
 func Trim(s string) string     { return proxy.Trim(s) }
 func Blank(s string) bool      { return proxy.Blank(s) }
-func now() string              { return time.Now().UTC().Format("2006-01-02T15:04:05Z") }
 func internal(err error) error { return define.Errorf(define.CodeInternal, "%s", err.Error()) }
 
 func pass(context.Context, *app.Env, string, any) app.Decision { return app.Decision{} }
@@ -157,7 +155,7 @@ func request(env *app.Env, in RequestReq) (RequestResult, error) {
 	} else if !ok {
 		return RequestResult{}, define.Errorf(define.CodeNotFound, "タスクが見つかりません: %s", in.Task)
 	}
-	id, status, result, err := proxy.Request(db.DB, db.Session, in.Task, c, in.Why, in.Effect, in.Expect, now())
+	id, status, result, err := proxy.Request(db.DB, db.Session, in.Task, c, in.Why, in.Effect, in.Expect, env.NowString())
 	if err != nil {
 		return RequestResult{}, internal(err)
 	}
@@ -194,7 +192,7 @@ func resolve(env *app.Env, in ResolveReq) (ResolveResult, error) {
 		return ResolveResult{}, internal(err)
 	}
 	defer done()
-	cur, err := proxy.Resolve(db.DB, db.Session, in.ID, in.Status, in.Result, now())
+	cur, err := proxy.Resolve(db.DB, db.Session, in.ID, in.Status, in.Result, env.NowString())
 	switch {
 	case errors.Is(err, proxy.ErrNotFound):
 		return ResolveResult{}, define.Errorf(define.CodeNotFound, "代行依頼が見つかりません: %s", in.ID)

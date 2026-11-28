@@ -64,7 +64,7 @@ func cmdProxyRequest(args []string, w, stderr io.Writer) error {
 	}
 	var r appproxy.RequestResult
 	in := appproxy.RequestReq{Task: tid, Cmd: f["--cmd"], Why: f["--why"], Effect: f["--effect"], Expect: f["--expect"]}
-	if err := callAppWarn(db, "tb proxy request", stderr, "proxy.request", in, &r); err != nil {
+	if err := callAppW(db, app.Human(), stderr, "proxy.request", in, &r); err != nil {
 		return err
 	}
 	if r.Status == "denied" {
@@ -110,7 +110,7 @@ func cmdProxyResolve(args []string, w, stderr io.Writer) error {
 		return err
 	}
 	var r appproxy.ResolveResult
-	if err := callAppWarn(db, "tb proxy resolve", stderr, "proxy.resolve", appproxy.ResolveReq{ID: id, Status: f["--status"], Result: f["--result"]}, &r); err != nil {
+	if err := callAppW(db, app.Human(), stderr, "proxy.resolve", appproxy.ResolveReq{ID: id, Status: f["--status"], Result: f["--result"]}, &r); err != nil {
 		return err
 	}
 	fmt.Fprintf(w, "%s %s\n", r.ID, r.Status)
