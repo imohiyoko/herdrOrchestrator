@@ -8,14 +8,13 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	apprecipe "github.com/imohiyoko/herdrorchestrator/internal/app/recipe"
-	"github.com/imohiyoko/herdrorchestrator/internal/recipe"
 )
 
 // レシピの登録・一覧・中身・履歴(taskboard/lib/recipes.sh の cmd_recipe-set / rm / list / show / history)。
 // 実行(recipe-run / runner)と取り消しはアプリケーション API(internal/app/recipe)。一覧の recipe-queue は reciperun.go。
 
 func validRecipeName(n string) error {
-	if !recipe.NameRE.MatchString(n) {
+	if !apprecipe.ValidName(n) {
 		return usage("レシピ名は英小文字で始まる英小文字・数字・- の 32 字以内(: は使えない): %s", n)
 	}
 	return nil
@@ -60,7 +59,7 @@ func cmdRecipeSet(args []string, w, stderr io.Writer) error {
 	} else if body, err = readStdin(); err != nil {
 		return err
 	}
-	if _, why := recipe.Parse(body); why != "" { // 誤りは行ごとに出す(API の中でも同じ確かめをする)
+	if why := apprecipe.ParseError(body); why != "" { // 誤りは行ごとに出す(API の中でも同じ確かめをする)
 		for _, l := range strings.Split(why, "\n") {
 			fmt.Fprintf(stderr, "tb: recipe-set: %s\n", l)
 		}

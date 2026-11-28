@@ -196,3 +196,8 @@ func appErr(err error) error {
 	}
 	return &exit{exitErr, msg}
 }
+
+// callAppRead は DB を使わない読み取りの操作 op を人として呼ぶ(部品の表など。誰が読んでも同じ中身で、入口の段は Run で判定済み)。
+func callAppRead(op string, in, out any) error {
+	return callAppW(nil, app.Human(), io.Discard, op, in, out)
+}

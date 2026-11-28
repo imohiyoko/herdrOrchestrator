@@ -334,6 +334,7 @@ ADR 0004 の依存の検査に次を足す。今ある違反は許容リスト�
 - リマインダーの残り(`reminder.list`(何も書かない。tb reminder list / check)・`reminder.nudge`)を `app/reminder` の操作に。nudge の送信は人だけ、`dry_run` は誰でも。herdr を読めないときは `herdr-unavailable` で tb は 11 で終わる。
 - レビュー材料を `app/review` の操作に(`review.pack`、`POST /v1/review/pack`。`mark` で記録を書くので Command)。scheduler のログが読めないときは `log_unreadable` を立てて、そこまでの本文を返す(tb は今までどおり 5)。
 - scheduler からのプロンプト(`tb system-send`)を `message.system.send`(`POST /v1/messages/system`。人だけ)に。結果の `code` は herdr_send と同じで、tb はそのまま終了コードにする。送れなかった理由は `out` で返す(tb は標準エラーに出す)。
+- レシピの部品の表を `app/recipe` の操作に(`recipe.part.list`・`recipe.part.check`・`recipe.part.risk`、`/v1/recipe-parts`)。DB は使わないので tb は DB を開かずに呼ぶ。`part.check` は引数が配列なので POST の Command(何も書かない)。
 
 ## 検討した代替案
 
