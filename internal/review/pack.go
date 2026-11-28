@@ -82,12 +82,15 @@ func tsv(db *sql.DB, w io.Writer, query string) error {
 }
 
 // Pack は cmd_review-pack: 会計役に渡すレビュー材料(集計と上位だけ)。since が空なら前回 --mark 以降(初回は 24 時間)。
-func Pack(db *sql.DB, session, since string, mark bool, heldSQL string, w io.Writer) error {
+// logs は scheduler のログの置き場(空なら TB_SCHED_LOGS、それも無ければ <TB_ROOT>/../scheduler/logs)。
+func Pack(db *sql.DB, session, since string, mark bool, heldSQL, logs string, w io.Writer) error {
 	lim := os.Getenv("TB_REVIEW_TOP")
-	if lim == "" {
+	if _, err := strconv.Atoi(lim); err != nil { // SQL に埋めるので数字だけ
 		lim = "8"
 	}
-	logs := os.Getenv("TB_SCHED_LOGS")
+	if logs == "" {
+		logs = os.Getenv("TB_SCHED_LOGS")
+	}
 	if logs == "" {
 		logs = os.Getenv("TB_ROOT") + "/../scheduler/logs"
 	}
