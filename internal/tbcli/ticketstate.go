@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"io"
 
+	appnotify "github.com/imohiyoko/herdrorchestrator/internal/app/notify"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/notify"
 	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
@@ -37,7 +37,7 @@ func ticketErr(err error) error {
 }
 
 // taskDoneHook は notify_hook notify_hook_task_done: 完了の通知を積む(失敗しても止めない)。
-func taskDoneHook(db *store.DB, id string) { notify.TaskDone(db.DB, db.Session, id) }
+func taskDoneHook(db *store.DB, id string) { appnotify.TaskDone(db.DB, db.Session, id) }
 
 // cmdClaim は tb claim <id> --owner <name> [--session <sid>] [--account <acct>]。
 func cmdClaim(args []string, w, stderr io.Writer) error {
