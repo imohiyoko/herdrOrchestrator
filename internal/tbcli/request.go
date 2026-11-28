@@ -16,7 +16,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
@@ -298,10 +297,11 @@ func approvedRun(args []string) (bool, error) {
 		}
 		os.Setenv("HERDR_PANE_ID", pane)
 	}
-	perms.Approved = true
+	deny := ""
 	if r.Tier == "deny" {
-		perms.ApprovedDeny = r.Op // 人が例外として承認した deny の操作だけ通す
+		deny = r.Op // 人が例外として承認した deny の操作だけ通す
 	}
+	appapproval.RunApprovedAs(deny)
 	return true, nil
 }
 

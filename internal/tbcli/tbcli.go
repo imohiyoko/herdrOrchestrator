@@ -19,7 +19,6 @@ import (
 	appticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
@@ -71,9 +70,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		w.Flush()
 		return finish(err, stderr)
 	}
-	perms.OpenDB = permDB
-	perms.Queue = queueCmd
-	perms.Record = recordCmd
+	appapproval.InstallGate(permDB, queueCmd, recordCmd)
 	runArgs = args
 	appapproval.InstallHooks(stderr)
 	approved := false
@@ -93,7 +90,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	if args[0] != "touch" {
 		// 権限段階の入口(ADR 0006。bash の main → perm_gate と同じ)
-		if err := permErr(perms.Gate(args, permDB)); err != nil {
+		if err := permErr(appapproval.Gate(args, permDB)); err != nil {
 			return finish(err, stderr)
 		}
 	}

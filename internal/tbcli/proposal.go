@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
+	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	appproposal "github.com/imohiyoko/herdrorchestrator/internal/app/proposal"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
@@ -29,11 +29,11 @@ var (
 )
 
 // blank は core.sh の blank(ASCII の空白だけなら真)。
-func blank(s string) bool { return strings.TrimFunc(s, config.IsSpace) == "" }
+func blank(s string) bool { return strings.TrimFunc(s, appconfig.IsSpace) == "" }
 
 // label は resolve_label。失敗したら理由を stderr に出して 3。
 func label(db *store.DB, stderr io.Writer) (identity.Label, error) {
-	l, msg, ok := identity.ResolveLabel(func(code, def string) string { return config.Msg(db.DB, db.Session, code, def) })
+	l, msg, ok := identity.ResolveLabel(func(code, def string) string { return appconfig.Msg(db.DB, db.Session, code, def) })
 	if !ok {
 		fmt.Fprintln(stderr, msg)
 		return l, &exit{exitLbl, ""}

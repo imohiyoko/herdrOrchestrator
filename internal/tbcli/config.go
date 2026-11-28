@@ -12,11 +12,10 @@ import (
 	"time"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
+	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	ticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
@@ -38,8 +37,8 @@ func cmdConfig(args []string, w, stderr io.Writer) error {
 			return usage("config list")
 		}
 		fmt.Fprintf(w, "セッション: %s\n", db.Session)
-		for _, k := range config.Keys {
-			_, src, _ := config.Lookup(db.DB, db.Session, k)
+		for _, k := range appconfig.Keys {
+			_, src, _ := appconfig.Lookup(db.DB, db.Session, k)
 			fmt.Fprintf(w, "%-13s %s\n", k, src)
 		}
 		return nil
@@ -51,7 +50,7 @@ func cmdConfig(args []string, w, stderr io.Writer) error {
 		if err := keyOK(k); err != nil {
 			return err
 		}
-		body, src, ok := config.Lookup(db.DB, db.Session, k)
+		body, src, ok := appconfig.Lookup(db.DB, db.Session, k)
 		if !ok {
 			return die("%s の設定はありません(DB にもファイルにも無い。tb config set %s で作る)", k, k)
 		}
@@ -82,8 +81,8 @@ func cmdConfig(args []string, w, stderr io.Writer) error {
 }
 
 func keyOK(k string) error {
-	if _, ok := config.Info(k); !ok {
-		return usage("不明な設定のキー: %s(使えるのは: %s)", k, strings.Join(config.Keys, " "))
+	if _, ok := appconfig.Info(k); !ok {
+		return usage("不明な設定のキー: %s(使えるのは: %s)", k, strings.Join(appconfig.Keys, " "))
 	}
 	return nil
 }
@@ -140,7 +139,7 @@ func configChange(db *store.DB, st ticket.StatusSet, sub string, args []string, 
 		if err := configPrecheck(key, shared); err != nil {
 			return err
 		}
-		cur, _, has := config.Lookup(db.DB, db.Session, key)
+		cur, _, has := appconfig.Lookup(db.DB, db.Session, key)
 		var err error
 		if body, err = editBody(cur, has && cur != ""); err != nil {
 			return err
@@ -164,13 +163,13 @@ func configPrecheck(key string, shared bool) error { return appErr(appconfig.Pre
 // 読めなければ誤り(空として扱うと、消える行を確かめずに済んでしまう)。
 func policyBefore(db *store.DB, shared bool) (string, error) {
 	if shared {
-		b, err := config.DBRowAt(db.DB, db.Session, "policy", true)
+		b, err := appconfig.DBRowAt(db.DB, db.Session, "policy", true)
 		if err != nil {
 			return "", die("設定 policy を読めないため書きません(db:%v)", err)
 		}
 		return b, nil
 	}
-	cur, _, _, re := config.LookupStrict(db.DB, db.Session, "policy")
+	cur, _, _, re := appconfig.LookupStrict(db.DB, db.Session, "policy")
 	if re != "" {
 		return "", die("設定 policy を読めないため書きません(%s)", re)
 	}
@@ -179,8 +178,8 @@ func policyBefore(db *store.DB, shared bool) (string, error) {
 
 // writeConfigFile は config_put のファイルの書き方: 同じディレクトリの一時ファイルに書いて置き換える(今のファイルの権限を保つ)。
 func writeConfigFile(f, body string) error {
-	err := config.WriteFile(f, body)
-	var sl *config.ErrSymlink
+	err := appconfig.WriteFile(f, body)
+	var sl *appconfig.ErrSymlink
 	if errors.As(err, &sl) {
 		return die("%s", sl.Error())
 	}
@@ -215,13 +214,13 @@ func configImport(db *store.DB, args []string, w io.Writer) error {
 		}
 		return nil
 	}
-	for _, k := range config.Keys {
-		info, _ := config.Info(k)
-		f := filepath.Join(config.Dir(), info.File)
+	for _, k := range appconfig.Keys {
+		info, _ := appconfig.Info(k)
+		f := filepath.Join(appconfig.Dir(), info.File)
 		if !isRegularNoLink(f) {
 			continue
 		}
-		if ok, err := config.HasRow(db.DB, db.Session, k, true); err != nil {
+		if ok, err := appconfig.HasRowAt(db.DB, db.Session, k, true); err != nil {
 			return err
 		} else if ok {
 			fmt.Fprintf(w, "%s: 共通の行が既にあるので飛ばします(%s はそのまま)\n", k, f)
@@ -233,7 +232,7 @@ func configImport(db *store.DB, args []string, w io.Writer) error {
 			continue
 		}
 		body := readBodyFile(f) // 確かめた本文をそのまま書く(読み直さない)
-		if k == "policy" && !perms.HumanPane() {
+		if k == "policy" && !appapproval.HumanPane() {
 			before, err := policyBefore(db, true)
 			if err != nil {
 				return err
@@ -245,7 +244,7 @@ func configImport(db *store.DB, args []string, w io.Writer) error {
 		if err := mkdest(); err != nil {
 			return err
 		}
-		if err := config.DBPut(db.DB, db.Session, k, body, "import", true, ""); err != nil {
+		if err := appconfig.DBPut(db.DB, db.Session, k, body, "import", true, ""); err != nil {
 			return err
 		}
 		if moveFile(f, dest) != nil {
@@ -338,7 +337,7 @@ func putOtherSession(sname, key, body string) error {
 		return err
 	}
 	defer db.Close()
-	return config.DBPut(db.DB, sname, key, body, "import", false, "")
+	return appconfig.DBPut(db.DB, sname, key, body, "import", false, "")
 }
 
 func isRegularNoLink(p string) bool {
