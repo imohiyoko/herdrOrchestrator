@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/imohiyoko/herdrorchestrator/internal/agents"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/herdr"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
@@ -48,7 +47,7 @@ type herdrAgent struct {
 
 // herdrLive は herdr agent list を読んで台帳と同期する。読めなければ閉じない(fail-closed)。
 func herdrLive(db *store.DB) ([]herdrAgent, error) {
-	if _, err := agents.SyncLive(db.DB, db.Session); err != nil {
+	if err := agent.SyncLive(db); err != nil {
 		return nil, &exit{11, "herdr agent list に失敗しました(agent が居るか確かめられないので閉じません)"}
 	}
 	out, err := herdr.Call("agent", "list")

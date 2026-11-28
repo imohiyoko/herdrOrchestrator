@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/imohiyoko/herdrorchestrator/internal/agents"
 	app "github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
@@ -40,7 +39,7 @@ func requester() (string, error) {
 
 // validAgentName は valid_agent_name。
 func validAgentName(n string) error {
-	if n == "human" || !agents.NameRE.MatchString(n) {
+	if n == "human" || !agent.NameRE.MatchString(n) {
 		return usage("agent 名は英小文字で始まり、英小文字・数字・_・- の 32 字以内(human は予約名): %s", n)
 	}
 	return nil

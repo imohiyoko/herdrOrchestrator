@@ -9,14 +9,11 @@ import (
 
 	"github.com/imohiyoko/API/port"
 
-	"github.com/imohiyoko/herdrorchestrator/internal/agents"
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/herdr"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/jv"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/transport"
 )
 
 // 役割の配布と定義(taskboard/lib/roles.sh の role-context / role-broadcast / role-show / role-list / role-write / role-edit /
@@ -29,22 +26,6 @@ var (
 
 // paneAgent は agent_name_by_pane(無ければ空。herdr に聞けなければ err)。
 func paneAgent(pane string) (string, error) { return identity.PaneOwnerName(pane) }
-
-// liveAgent は roles / role-broadcast が読む herdr agent list の 1 件。
-type liveAgent struct{ pane, name, sess string }
-
-func liveAgents() ([]liveAgent, error) {
-	as, err := herdr.Agents()
-	if err != nil {
-		return nil, die("herdr agent list に失敗しました")
-	}
-	clean := strings.NewReplacer("\x1f", " ", "\n", " ")
-	var out []liveAgent
-	for _, a := range as {
-		out = append(out, liveAgent{clean.Replace(a.PaneID), clean.Replace(a.Name), clean.Replace(a.AgentSession.Value)})
-	}
-	return out, nil
-}
 
 // cmdRoleContext は tb role-context --source S --session-id ID: SessionStart hook から呼ぶ。常に終了コード 0。
 // 渡すときだけ stdout に hook の JSON を出す。
@@ -76,15 +57,11 @@ func cmdRoleContext(args []string, w, stderr io.Writer) error {
 		return nil
 	}
 	defer db.Close()
-	ro, ok := agents.NewRoles(db.DB, db.Session).LoadRole(name)
-	if !ok {
+	var r agent.RoleContextResult
+	if err := callAppW(db, app.Human(), io.Discard, "agent.role.context", agent.RoleContextReq{Name: name, Source: src, SessionID: sid}, &r); err != nil || r.Context == "" {
 		return nil
 	}
-	if h, _ := agents.LastBriefedHash(db.DB, sid); src == "resume" && h == ro.Hash { // 同じ会話の再開で同じ版は渡し済み
-		return nil
-	}
-	_ = agents.RecordBriefing(db.DB, db.Session, sid, name, ro.Label, ro.Hash, src, "hook")
-	fmt.Fprintln(w, jv.Compact(jv.Obj{{K: "hookSpecificOutput", V: jv.Obj{{K: "hookEventName", V: "SessionStart"}, {K: "additionalContext", V: ro.Text}}}}))
+	fmt.Fprintln(w, jv.Compact(jv.Obj{{K: "hookSpecificOutput", V: jv.Obj{{K: "hookEventName", V: "SessionStart"}, {K: "additionalContext", V: r.Context}}}}))
 	return nil
 }
 
@@ -96,42 +73,16 @@ func cmdRoleBroadcast(args []string, w, stderr io.Writer) error {
 		return err
 	}
 	defer db.Close()
-	live, err := liveAgents()
-	if err != nil {
+	var r agent.RoleTextResult
+	if err := callAppW(db, app.Human(), stderr, "agent.role.broadcast", agent.RoleBroadcastReq{Names: args}, &r); err != nil {
 		return err
 	}
-	only := " " + strings.Join(args, " ") + " "
-	rc := 0
-	for _, a := range live {
-		if a.name == "" || (len(args) > 0 && !strings.Contains(only, " "+a.name+" ")) {
-			continue
-		}
-		ro, ok := agents.NewRoles(db.DB, db.Session).LoadRole(a.name)
-		if !ok {
-			fmt.Fprintf(w, "skip %s (役割ファイルなし)\n", a.name)
-			continue
-		}
-		if a.sess != "" {
-			if h, _ := agents.LastBriefedHash(db.DB, a.sess); h == ro.Hash {
-				fmt.Fprintf(w, "skip %s (渡し済み %s)\n", a.name, ro.Hash[:12])
-				continue
-			}
-		}
-		msg := fmt.Sprintf("[role-update / tb] あなた(%s)の役割が更新されました(版 %s、%s)。tb role-show で読み直し、以後はこれに従ってください", a.name, ro.Hash[:12], ro.Label)
-		if r := transport.Send(db.DB, db.Session, a.name, msg, "role:"+a.name, "role", io.Discard); r != transport.Sent {
-			fmt.Fprintf(w, "pending %s (宛先が使用中か送信失敗。あとで再実行)\n", a.name)
-			if r > rc {
-				rc = r
-			}
-			continue
-		}
-		if a.sess != "" {
-			_ = agents.RecordBriefing(db.DB, db.Session, a.sess, a.name, ro.Label, ro.Hash, "broadcast", "broadcast")
-		}
-		fmt.Fprintf(w, "sent %s (%s)\n", a.name, ro.Hash[:12])
+	if r.Pending != nil {
+		return pendingExit(w, r.Pending)
 	}
-	if rc != 0 {
-		return &exit{rc, ""}
+	fmt.Fprint(w, r.Text)
+	if r.Code != 0 {
+		return &exit{r.Code, ""}
 	}
 	return nil
 }
@@ -163,11 +114,16 @@ func cmdRoleShow(args []string, w, stderr io.Writer) error {
 		return err
 	}
 	defer db.Close()
-	ro, ok := agents.NewRoles(db.DB, db.Session).LoadRole(name)
-	if !ok {
-		return die("%s に渡す役割がありません", name)
+	return roleText(db, "agent.role.show", agent.RoleShowReq{Name: name}, w)
+}
+
+// roleText は役割の読み出しの操作を呼んで、Text をそのまま出す(人として呼ぶ)。
+func roleText(db *store.DB, op string, in any, w io.Writer) error {
+	var r agent.RoleTextResult
+	if err := callAppW(db, app.Human(), io.Discard, op, in, &r); err != nil {
+		return err
 	}
-	fmt.Fprintln(w, ro.Text)
+	fmt.Fprint(w, r.Text)
 	return nil
 }
 
@@ -181,13 +137,7 @@ func cmdRoleList(args []string, w, stderr io.Writer) error {
 		return err
 	}
 	defer db.Close()
-	r := agents.NewRoles(db.DB, db.Session)
-	for _, n := range append([]string{"_common", "@map"}, r.List()...) {
-		if _, src, ok := r.LookupSrc(n); ok {
-			fmt.Fprintf(w, "%s\t%s\n", n, src)
-		}
-	}
-	return nil
+	return roleText(db, "agent.role.list", struct{}{}, w)
 }
 
 // roleWriteArgs は role_write_args: 役割名と --shared。
@@ -208,7 +158,7 @@ func roleWriteArgs(args []string) (name string, shared bool, err error) {
 	if name == "" {
 		return "", false, usage("role-write|role-edit <役割名|@map> [--shared]")
 	}
-	if _, ok := agents.KeyOf(name); !ok {
+	if !agent.ValidRoleKey(name) {
 		return "", false, usage("役割名は英数字・_ で始まり、英数字と . _ - の 64 字以内(または @map): %s", name)
 	}
 	return name, shared, nil
@@ -275,7 +225,7 @@ func cmdRoleEdit(args []string, w, stderr io.Writer) error {
 		return err
 	}
 	defer db.Close()
-	cur, ok := agents.NewRoles(db.DB, db.Session).Lookup(name)
+	cur, ok := agent.RoleBody(db, name)
 	body, err := editBody(cur, ok)
 	if err != nil {
 		return err
@@ -334,7 +284,7 @@ func cmdRoleSet(args []string, w, stderr io.Writer) error {
 			return usage("role-set: 不明な引数 %s", args[i])
 		}
 	}
-	if !agents.NameRE.MatchString(name) {
+	if !agent.NameRE.MatchString(name) {
 		return usage("agent 名は英小文字で始まり、英小文字・数字・_・- の 32 字以内: %s", name)
 	}
 	if _, err := agent.RoleItems(role); err != nil {
@@ -387,46 +337,5 @@ func cmdRoles(args []string, w, stderr io.Writer) error {
 		return err
 	}
 	defer db.Close()
-	live, err := liveAgents()
-	if err != nil {
-		return err
-	}
-	for _, a := range live {
-		if a.name == "" {
-			continue
-		}
-		last, at, state := "", "", "no-role"
-		ro, ok := agents.NewRoles(db.DB, db.Session).LoadRole(a.name)
-		if ok {
-			if a.sess != "" {
-				last, at = agents.LastBriefedHash(db.DB, a.sess)
-			}
-			switch {
-			case last == "":
-				state = "never"
-			case last == ro.Hash:
-				state = "current"
-			default:
-				state = "outdated"
-			}
-		}
-		h := ro.Hash
-		if len(h) > 12 {
-			h = h[:12]
-		}
-		if json {
-			var b any
-			if at != "" {
-				b = at
-			}
-			fmt.Fprintln(w, jv.Compact(jv.Obj{{K: "name", V: a.name}, {K: "pane", V: a.pane}, {K: "role_file", V: ro.Label},
-				{K: "version", V: h}, {K: "state", V: state}, {K: "briefed_at", V: b}}))
-		} else {
-			if at == "" {
-				at = "-"
-			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", a.name, ro.Label, h, state, at)
-		}
-	}
-	return nil
+	return roleText(db, "agent.roles", agent.RolesReq{JSON: json}, w)
 }
