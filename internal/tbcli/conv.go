@@ -41,5 +41,8 @@ func cmdConv(args []string, w, stderr io.Writer, legacy string) error {
 	if err := callAppCLI(db, w, stderr, os.Stdin, "conv.run", appconv.RunReq{Sub: sub, Args: args, StdinTTY: stdinIsTTY()}, &r); err != nil {
 		return err
 	}
+	if r.Pending != nil {
+		return pendingExit(w, r.Pending)
+	}
 	return cliExit(r.Code, r.Message)
 }

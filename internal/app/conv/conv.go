@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"sort"
 	"strings"
 
 	"github.com/imohiyoko/API/define"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/conv"
+	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 )
 
 // subs は tb conv のサブコマンド(古い名前は conv-<サブコマンド>)。
@@ -26,16 +26,6 @@ var subs = map[string]func(*conv.Env, []string) error{
 	"stage-log": (*conv.Env).StageLogCmd, "incident": (*conv.Env).Incident, "gate": (*conv.Env).Gate,
 }
 
-// Subs はサブコマンドの名前(並べたもの)。
-func Subs() []string {
-	out := make([]string, 0, len(subs))
-	for k := range subs {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // HasSub は tb conv のサブコマンドか。
 func HasSub(sub string) bool { _, ok := subs[sub]; return ok }
 
@@ -47,18 +37,30 @@ type RunReq struct {
 }
 
 // RunResult はサブコマンドの結果。Code は tb の終了コード(0 は成功)、Message は tb が「tb: …」で出す文言(空なら出さない)。
+// Pending は承認待ちに積んだとき(policy が ask のとき。動かしていない)。
 type RunResult struct {
-	Code    int    `api:"code" json:"code"`
-	Message string `api:"message,optional" json:"message,omitempty"`
-	Stdout  string `api:"stdout,optional" json:"stdout,omitempty"`
+	Code    int          `api:"code" json:"code"`
+	Message string       `api:"message,optional" json:"message,omitempty"`
+	Stdout  string       `api:"stdout,optional" json:"stdout,omitempty"`
+	Pending *app.Pending `api:"pending,optional" json:"pending,omitempty"`
 }
+
+// SetPending は app.PendingSetter。
+func (r *RunResult) SetPending(p *app.Pending) { r.Pending = p }
 
 // Ops は会話チームの操作。
 func Ops(env *app.Env) []app.Op {
-	// サブコマンドごとの入口の行(cmd:conv:<サブコマンド>)で判定する
+	// サブコマンドごとの行(cmd:conv:<サブコマンド>)で判定する。場所が inner の行(人だけの書き込み)は app.Cmd、entry の行は app.Entry
 	gate := func(ctx context.Context, env *app.Env, who string, in any) app.Decision {
 		r, _ := in.(RunReq)
-		return app.Entry("cmd:conv:"+r.Sub, "tb conv "+r.Sub)(ctx, env, who, in)
+		if !HasSub(r.Sub) {
+			return app.Decision{Err: define.Errorf(define.CodeInvalidArgument, "conv: 不明なサブコマンド %s(tb conv で一覧)", r.Sub)}
+		}
+		op, what := "cmd:conv:"+r.Sub, "tb conv "+r.Sub
+		if row, ok := perms.RowOf(op); ok && row.Where == "inner" {
+			return app.Cmd(op, what)(ctx, env, who, in)
+		}
+		return app.Entry(op, what)(ctx, env, who, in)
 	}
 	return []app.Op{app.Command(env, "conv.run", gate,
 		func(_ context.Context, in RunReq) (RunResult, error) { return run(env, in) },
