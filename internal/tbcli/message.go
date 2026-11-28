@@ -10,10 +10,10 @@ import (
 	"github.com/imohiyoko/API/port"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
+	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	appmessage "github.com/imohiyoko/herdrorchestrator/internal/app/message"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/message"
-	"github.com/imohiyoko/herdrorchestrator/internal/requests"
 )
 
 // tb message(taskboard/lib/send.sh の send / flush / outbox / inbox / inbox-read)。
@@ -132,7 +132,7 @@ func send(db *store.DB, args []string, w, stderr io.Writer) error {
 	if r.Pending != nil {
 		return pendingExit(w, r.Pending)
 	}
-	oid := requests.Num(r.ID)
+	oid := appapproval.Num(r.ID)
 	rc, held, blocked := r.Code, r.Held, r.Blocked
 	switch {
 	case js:

@@ -16,7 +16,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/message"
-	"github.com/imohiyoko/herdrorchestrator/internal/requests"
 )
 
 // tb approval(taskboard/lib/approvals.sh)。古い名前 tb approval <操作> / allow / ask / approve / reject も同じに動かす。
@@ -124,7 +123,7 @@ func approvalDecide(sub string, args []string, w, stderr io.Writer) error {
 	case reQID.MatchString(id):
 	case strings.HasPrefix(id, "Q-"):
 		return usage("%s Q-<n>", sub)
-	case requests.ReOID.MatchString(id): // 前の名前(tb approve O-<n>)
+	case appapproval.ReOID.MatchString(id): // 前の名前(tb approve O-<n>)
 		if sub == "reject" && len(rest) > 0 {
 			return usage("reject O-<n>")
 		}
@@ -167,7 +166,7 @@ func setApproval(db *store.DB, val, pat string, w, stderr io.Writer) error {
 	return callAppIO(db, "tb "+val, w, stderr, "approval."+val, appapproval.PatternReq{Pattern: pat}, &r)
 }
 
-func cutHash(s string) string { return requests.CutHash(s) }
+func cutHash(s string) string { return appapproval.CutHash(s) }
 
 func approvalCheck(db *store.DB, args []string, w, stderr io.Writer) error {
 	if len(args) < 1 {
