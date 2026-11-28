@@ -4,7 +4,9 @@ import (
 	"io"
 	"os"
 
+	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	appgh "github.com/imohiyoko/herdrorchestrator/internal/app/gh"
+	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // cmdGh は tb gh <対象> <動詞>(GitHub の PR のコメント・レビューと、ほかの gh のコマンド。API の gh.run)。
@@ -17,14 +19,22 @@ func ghRun(sub string, args []string, w, stderr io.Writer) error {
 	if f, ok := w.(interface{ Flush() error }); ok {
 		defer f.Flush()
 	}
-	db, err := openDB()
-	if err != nil {
+	// DB は判定のときだけ開いて閉じる(使い方の誤りや help では開かない。長い git clone などの間は持たない)
+	env := appEnv(nil, stderr)
+	env.Out, env.In = w, os.Stdin
+	env.DB = func() (*store.DB, func(), error) {
+		db, err := openDB()
+		if err != nil {
+			return nil, func() {}, err
+		}
+		return db, func() { db.Close() }, nil
+	}
+	var r appgh.RunResult
+	if err := callAppEnv(env, app.Human(), "gh.run", appgh.RunReq{Sub: sub, Args: args}, &r); err != nil {
 		return err
 	}
-	defer db.Close()
-	var r appgh.RunResult
-	if err := callAppCLI(db, w, stderr, os.Stdin, "gh.run", appgh.RunReq{Sub: sub, Args: args}, &r); err != nil {
-		return err
+	if r.Pending != nil {
+		return pendingExit(w, r.Pending)
 	}
 	return cliExit(r.Code, r.Message)
 }

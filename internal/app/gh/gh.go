@@ -32,11 +32,16 @@ type RunReq struct {
 
 // RunResult は結果。Code は tb の終了コード(0 は成功。20 は承認待ちに積んだ、4 は deny)、Message は tb が「tb: …」で出す文言。
 // 出力は Env.Out(無ければ Stdout)、警告は Env の警告、標準入力は Env.In。
+// Pending は入口の門が承認待ちに積んだとき(動かしていない)。
 type RunResult struct {
-	Code    int    `api:"code" json:"code"`
-	Message string `api:"message,optional" json:"message,omitempty"`
-	Stdout  string `api:"stdout,optional" json:"stdout,omitempty"`
+	Code    int          `api:"code" json:"code"`
+	Message string       `api:"message,optional" json:"message,omitempty"`
+	Stdout  string       `api:"stdout,optional" json:"stdout,omitempty"`
+	Pending *app.Pending `api:"pending,optional" json:"pending,omitempty"`
 }
+
+// SetPending は app.PendingSetter。
+func (r *RunResult) SetPending(p *app.Pending) { r.Pending = p }
 
 // exitErr は判定で止めたときの終了コードと文言。
 type exitErr struct {
@@ -55,11 +60,16 @@ func Ops(env *app.Env) []app.Op {
 		default:
 			return app.Decision{Err: define.Errorf(define.CodeInvalidArgument, "gh.run: sub は gh か git: %s", in.Sub)}
 		}
+		// 操作ごとの判定は、このプロセスの呼び出し元(pane の agent / TB_SYSTEM)で行う(tb の入口から人として呼ぶ前提)。
+		// ほかの主体として呼ばれたら、その主体では判定できないので断る
+		if who != "human" {
+			return app.Decision{Err: &define.Error{Code: define.CodePermissionDenied, Message: "gh.run は tb の入口からだけ呼べます(呼び出し元は pane で決めるため)", Reasons: []string{"principal_not_allowed"}}}
+		}
 		return app.Entry("cmd:"+in.Sub+":run", "tb "+in.Sub)(ctx, env, who, v)
 	}
 	return []app.Op{app.Command(env, "gh.run", gate,
 		func(_ context.Context, in RunReq) (RunResult, error) { return run(env, in) },
-		define.Doc("tb gh / tb git を引数ごと動かす(引数と文面は tb help。操作ごとの判定は gh:<操作> <owner/repo>)"),
+		define.Doc("tb gh / tb git を引数ごと動かす(引数と文面は tb help。入口の門は cmd:<sub>:run、操作ごとの判定は gh:<操作> <owner/repo>)"),
 		define.Authz("cmd:gh:run"),
 		define.Expose(define.Internal, define.REST), // 実行できるプロトコルが REST だけなので宣言する(外へ出す口は無い)
 		define.HTTP("POST /v1/gh/run"),
@@ -149,6 +159,9 @@ func authorize(env *app.Env, op, repo, what string) (string, error) {
 	}
 	if by == "human" && identity.System != "" {
 		by = identity.System
+	}
+	if env.DB == nil {
+		return by, &exitErr{1, "DB を開けないため、" + what + " を判定できません"}
 	}
 	db, done, err := env.DB()
 	if err != nil {
