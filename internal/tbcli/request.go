@@ -5,8 +5,6 @@ package tbcli
 // ask で止まったコマンドは、ここに中身(引数と標準入力)ごと積み、承認されたら依頼者の権限で機械的に実行する(承認した側の権限は使わない)。
 
 import (
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,17 +19,11 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/perms"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/requests"
 )
 
-var reQID = requests.ReQID
+var reQID = appapproval.ReQID
 
-// request は承認待ちの 1 行(requests.Request)。
-type request = requests.Request
-
-func loadRequest(db *sql.DB, id int64) (request, bool, error) { return requests.Load(db, id) }
-
-func qidNum(s string) int64 { return requests.Num(s) }
+func qidNum(s string) int64 { return appapproval.Num(s) }
 
 // runArgs は今の tb の引数(承認待ちに積むコマンド)。
 var runArgs []string
@@ -126,37 +118,8 @@ func insertCmd(tier, op, target, rule string, withStdin bool) (string, error) {
 		return "", err
 	}
 	defer done()
-	status, decidedBy, decidedAt := "pending", sql.NullString{}, sql.NullString{}
-	switch tier {
-	case "allow":
-		status = "allowed"
-	case "deny":
-		status = "denied"
-	}
-	if tier != "ask" {
-		decidedBy = sql.NullString{String: "policy", Valid: true}
-		decidedAt = sql.NullString{String: nowTS(), Valid: true}
-	}
-	pl := map[string]any{"args": runArgs}
-	if withStdin {
-		pl["stdin"] = string(stdin)
-	}
-	detail := "tb " + strings.Join(runArgs, " ")
-	if words, ok := requests.ConvWords(runArgs); ok {
-		// 会話(tb conv)の文面は DB・記録に書かない約束(README)。引数と標準入力は残さず、コマンドの語だけ残す(承認しても実行できない)
-		pl = map[string]any{"args": []string{}, "redacted": true}
-		detail = "tb " + strings.Join(words, " ") + "(会話の文面を含みうるため、引数と標準入力は残していません)"
-	}
-	payload, _ := json.Marshal(pl)
-	id, err := requests.InsertCmd(db, requests.CmdRow{Session: session, Requester: who, Op: op, Target: target, Priority: p, Detail: detail,
-		Payload: string(payload), Status: status, Tier: tier, Rule: rule, DecidedBy: decidedBy, DecidedAt: decidedAt, CreatedAt: nowTS()})
-	if err != nil {
-		return "", err
-	}
-	if tier == "ask" {
-		appapproval.NotifyApprovers(db, session, id)
-	}
-	return "Q-" + strconv.FormatInt(id, 10), nil
+	return appapproval.InsertCmd(db, session, appapproval.Cmd{Tier: tier, Op: op, Target: target, Rule: rule, Who: who, Priority: p,
+		Args: runArgs, Stdin: stdin, WithStdin: withStdin, Now: nowTS()})
 }
 
 // callerRead は読むだけの操作を呼び、Text を出す。asCaller なら呼び手の名前(callerName)の主体で、でなければ人として(herdr に聞かない)。
@@ -243,33 +206,11 @@ func approvalRun(db *store.DB, args []string, w, stderr io.Writer) error {
 	if len(args) != 1 || !reQID.MatchString(args[0]) {
 		return usage("approval run Q-<n>")
 	}
-	r, ok, err := loadRequest(db.DB, qidNum(args[0]))
-	if err != nil {
-		return err
-	}
 	who, err := callerName()
 	if err != nil {
 		return die("herdr agent list に失敗したため、実行者を特定できません")
 	}
-	if !ok || r.Source != "cmd" || who != r.Requester {
-		return die("%s を実行できるのは、依頼した agent だけです", args[0])
-	}
-	switch r.Status {
-	case "approved":
-	case "pending":
-		return die("%s はまだ承認されていません", r.QID())
-	case "running", "done", "failed":
-		return die("%s はもう実行しました(%s。ワンタイムのため 2 回目は実行しません。もう一度要るなら、もう一度依頼してください)", r.QID(), r.Status)
-	default:
-		return die("%s は承認されていません(%s)", r.QID(), r.Status)
-	}
-	pl, err := r.Cmd()
-	if err != nil {
-		return reqErr(err)
-	}
-	fmt.Fprintf(w, "%s を実行します(%s が承認): tb %s\n", r.QID(), r.DecidedBy.String, strings.Join(pl.Args, " "))
-	flush(w)
-	code, err := requests.RunApproved(db, requests.IO{Out: w, Err: stderr}, r, pl)
+	code, err := appapproval.RunOwn(db, appapproval.IO{Out: w, Err: stderr}, args[0], who)
 	if err != nil {
 		return reqErr(err)
 	}
@@ -281,7 +222,7 @@ func approvalRun(db *store.DB, args []string, w, stderr io.Writer) error {
 
 // reqErr は requests の断りを tb の終了コードにする(使い方の誤りは 2、ほかは 1)。
 func reqErr(err error) error {
-	var r *requests.Refused
+	var r *appapproval.Refused
 	if errors.As(err, &r) {
 		if r.Usage {
 			return usage("%s", r.Msg)
@@ -337,23 +278,9 @@ func approvedRun(args []string) (bool, error) {
 		return false, err
 	}
 	defer done()
-	r, ok, err := loadRequest(db, qidNum(q))
-	if err != nil || !ok || r.Source != "cmd" || r.Status != "approved" || key == "" {
-		return false, die("承認済みの依頼ではありません: %s", q)
-	}
-	var pl struct {
-		Args []string `json:"args"`
-	}
-	_ = json.Unmarshal([]byte(r.Payload.String), &pl)
-	if strings.Join(pl.Args, "\x00") != strings.Join(args, "\x00") {
-		return false, die("承認済みの依頼とコマンドが違います: %s", q)
-	}
-	claimed, err := requests.ClaimRun(db, r.ID, key)
+	r, err := appapproval.Claim(db, q, key, args)
 	if err != nil {
-		return false, err
-	}
-	if !claimed {
-		return false, die("承認済みの依頼の鍵が合わないか、もう実行しました: %s", q)
+		return false, reqErr(err)
 	}
 	// 依頼者として動く
 	identity.System = ""
