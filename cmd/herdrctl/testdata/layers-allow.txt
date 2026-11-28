@@ -12,7 +12,6 @@ import internal/tbcli internal/kernel/perms
 import internal/tbcli internal/kernel/store
 import internal/tbcli internal/kernel/transport
 import internal/tbcli internal/kernel/util
-import internal/tbcli internal/limits
 import internal/tbcli internal/message
 import internal/tbcli internal/notify
 import internal/tbcli internal/pr

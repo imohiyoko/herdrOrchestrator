@@ -21,15 +21,13 @@ const (
 	restartDefaultPrompt = agent.RestartDefaultPrompt
 )
 
-func kindValid(k string) bool                                   { return agent.KindValid(k) }
-func kindSupports(kind, item string) bool                       { return agent.KindSupports(kind, item) }
-func kindRequire(kind, item, note string) (string, bool)        { return agent.KindRequire(kind, item, note) }
-func kindLaunchArgs(kind, sess, model string) []string          { return agent.LaunchArgs(kind, sess, model) }
-func roleModelFor(db *store.DB, name, reg string) string        { return agent.RoleModelFor(db, name, reg) }
-func agentCwd() string                                          { return agent.DefaultCwd() }
-func isDir(d string) bool                                       { return agent.IsDir(d) }
-func limitsCounts(db *store.DB) (running, working int, ok bool) { return agent.Counts(db) }
-
+func kindValid(k string) bool                            { return agent.KindValid(k) }
+func kindSupports(kind, item string) bool                { return agent.KindSupports(kind, item) }
+func kindRequire(kind, item, note string) (string, bool) { return agent.KindRequire(kind, item, note) }
+func kindLaunchArgs(kind, sess, model string) []string   { return agent.LaunchArgs(kind, sess, model) }
+func roleModelFor(db *store.DB, name, reg string) string { return agent.RoleModelFor(db, name, reg) }
+func agentCwd() string                                   { return agent.DefaultCwd() }
+func isDir(d string) bool                                { return agent.IsDir(d) }
 func modelWithRoleDefault(db *store.DB, model, kind, name, role string) string {
 	return agent.ModelWithRoleDefault(db, model, kind, name, role)
 }
