@@ -45,13 +45,14 @@ type PartCheckReq struct {
 	Args []string `api:"args,optional"`
 }
 
-// PartCheckResult は部品と引数で決まる判定の操作。
+// PartCheckResult は部品と引数で決まる判定の操作。Failed は判定の操作を作れなかった理由(Part は入っている。tb は見出しを出してから 1 で終わる)。
 type PartCheckResult struct {
 	Part      Part     `api:"part" json:"part"`
 	CheckedOp []string `api:"checked_ops" json:"checked_ops"`
+	Failed    string   `api:"failed,optional" json:"failed,omitempty"`
 }
 
-// PartRiskReq は recipe.part.risk の入力(, 区切りの部品の並び)。
+// PartRiskReq は recipe.part.risk の入力(, 区切りの部品の並び。部品の名前に , は無い)。
 type PartRiskReq struct {
 	Parts string `api:"parts"`
 }
@@ -104,7 +105,10 @@ func partOps(env *app.Env) []app.Op {
 				}
 				ops, err := recipe.Ops(p, val)
 				if err != nil {
-					return PartCheckResult{}, define.Errorf(define.CodeFailedPrecondition, "%s", err.Error())
+					return PartCheckResult{Part: part(p), CheckedOp: []string{}, Failed: err.Error()}, nil
+				}
+				if ops == nil {
+					ops = []string{}
 				}
 				return PartCheckResult{Part: part(p), CheckedOp: ops}, nil
 			},
@@ -117,6 +121,9 @@ func partOps(env *app.Env) []app.Op {
 			func(_ context.Context, in PartRiskReq) (PartRiskResult, error) {
 				names := strings.Split(in.Parts, ",")
 				for _, a := range names {
+					if a == "" {
+						return PartRiskResult{}, define.Errorf(define.CodeInvalidArgument, "part-risk <部品>,...(空の部品があります)")
+					}
 					if _, ok := recipe.Lookup(a); !ok {
 						return PartRiskResult{}, notPart(a)
 					}

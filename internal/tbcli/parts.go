@@ -58,6 +58,9 @@ func cmdPartCheck(args []string, w, stderr io.Writer) error {
 	}
 	p := r.Part
 	fmt.Fprintf(w, "part: %s\nrisk: %s\nhuman_only: %s\nrunner: %s\n", p.Name, p.Risk, yesNo(p.HumanOnly), p.Runner)
+	if r.Failed != "" {
+		return die("%s", r.Failed)
+	}
 	for _, o := range r.CheckedOp {
 		fmt.Fprintf(w, "op: %s\n", o)
 	}
@@ -67,6 +70,11 @@ func cmdPartCheck(args []string, w, stderr io.Writer) error {
 func cmdPartRisk(args []string, w, stderr io.Writer) error {
 	if len(args) < 1 {
 		return usage("part-risk <部品> ...(部品の並びのリスク階層 = 最大)")
+	}
+	for _, a := range args {
+		if a == "" || strings.Contains(a, ",") { // 操作には , 区切りで渡すので、ここで断る(部品の名前に , は無い)
+			return die("部品の一覧にありません: %s(tb parts)", a)
+		}
 	}
 	var r apprecipe.PartRiskResult
 	if err := callAppRead("recipe.part.risk", apprecipe.PartRiskReq{Parts: strings.Join(args, ",")}, &r); err != nil {
