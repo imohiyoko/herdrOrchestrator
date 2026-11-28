@@ -329,6 +329,7 @@ ADR 0004 の依存の検査に次を足す。今ある違反は許容リスト�
 - Web UI の残り(approvals / docs / docspage / notify / tasks)の SQL も query.go に移した(`app/approval`・`app/ticket` の querypage.go・`app/alert`・`app/notify`・`app/agent`)。承認待ちの条件は `app/approval` の `reqPending` 1 つだけになった。layers の allow list から `sql` の行が無くなった。Web UI の SQL を空の DB で EXPLAIN するテスト(`TestQueriesExplain`)は `app/*/query*.go` も見る。
 - 段 5 に向けて、tb に残った import を小さいサービスから外していく。`handoff.write`(`POST /v1/tickets/{task}/handoff`、断るときは `op-denied` で tb は 4 で終わる)と `activity.list`(`GET /v1/activity`)を足した。`tb touch` は hook から毎回呼ばれるので操作にせず、`app/activity` の関数 `Touch` を直に呼ぶ。
 - 改善提案を `app/proposal` の操作に(`proposal.add`・`proposal.list`・`proposal.show`・`proposal.resolve`、`/v1/proposals`)。提案者と「閉じられるのは設定役か人だけ」は呼び手の主体で決める。tb は報告者の確かめ(`resolve_label`、失敗は 3)と `--text-file` の読み込みだけをする。
+- 代行依頼を `app/proxy` の操作に(`proxy.request`・`proxy.list`・`proxy.resolve`・`proxy.check`、`/v1/proxy`・`POST /v1/tickets/{task}/proxy`)。許可リストの場所(`TB_ALLOWLIST`・`TB_CONFIG_DIR`)も操作の側で決める。
 
 ## 検討した代替案
 

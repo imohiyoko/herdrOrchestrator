@@ -1,19 +1,15 @@
 package tbcli
 
 import (
-	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
+	"github.com/imohiyoko/herdrorchestrator/internal/app"
+	appproxy "github.com/imohiyoko/herdrorchestrator/internal/app/proxy"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/rowfmt"
-	"github.com/imohiyoko/herdrorchestrator/internal/proxy"
-	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
 var reNum = regexp.MustCompile(`^[0-9]+$`)
@@ -26,17 +22,6 @@ func validPID(s string) error {
 		return usage("代行依頼の ID は数字: %s", s)
 	}
 	return nil
-}
-
-// allowlist は proxy.sh の ALLOWLIST: TB_ALLOWLIST > 設定の置き場(bin/tb が渡す TB_CONFIG_DIR)の proxy-allowlist.txt。
-func allowlist() string {
-	if p := os.Getenv("TB_ALLOWLIST"); p != "" {
-		return p
-	}
-	if d := os.Getenv("TB_CONFIG_DIR"); d != "" {
-		return filepath.Join(d, "proxy-allowlist.txt")
-	}
-	return "proxy-allowlist.txt"
 }
 
 // flags は「--名前 値」だけの引数を読む(bash の need_arg と同じ文面)。bools は値を取らない名前。
@@ -77,30 +62,15 @@ func cmdProxyRequest(args []string, w, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	c, why, effect := proxy.Trim(f["--cmd"]), f["--why"], f["--effect"]
-	switch {
-	case proxy.Blank(c):
-		return usage("proxy-request: --cmd が必要です")
-	case proxy.Blank(why):
-		return usage("proxy-request: --why が必要です")
-	case effect == "":
-		return usage("proxy-request: --effect が必須です(read-only|write|external。迷ったら write)")
-	case !slices.Contains(proxy.Effects, effect):
-		return usage("proxy-request: --effect は %s のどれか: %s", strings.Join(proxy.Effects, " "), effect)
-	}
-	if ok, err := tickets.Exists(db.DB, tid); err != nil {
-		return err
-	} else if !ok {
-		return die("タスクが見つかりません: %s", tid)
-	}
-	id, status, result, err := proxy.Request(db.DB, db.Session, tid, c, why, effect, f["--expect"], now())
-	if err != nil {
+	var r appproxy.RequestResult
+	in := appproxy.RequestReq{Task: tid, Cmd: f["--cmd"], Why: f["--why"], Effect: f["--effect"], Expect: f["--expect"]}
+	if err := callAppWarn(db, "tb proxy request", stderr, "proxy.request", in, &r); err != nil {
 		return err
 	}
-	if status == "denied" {
-		fmt.Fprintf(stderr, "tb: %s\n", result)
+	if r.Status == "denied" {
+		fmt.Fprintf(stderr, "tb: %s\n", r.Result)
 	}
-	fmt.Fprintf(w, "%d %s\n", id, status)
+	fmt.Fprintf(w, "%d %s\n", r.ID, r.Status)
 	return nil
 }
 
@@ -114,14 +84,12 @@ func cmdProxyList(args []string, w, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	status := f["--status"]
-	if status != "" && !slices.Contains(proxy.Statuses, status) {
-		return usage("proxy-list: status は open|done|pending-human|denied: %s", status)
+	var r appproxy.TextResult
+	if err := callAppW(db, app.Human(), io.Discard, "proxy.list", appproxy.ListReq{Status: f["--status"], JSON: f["--json"] != ""}, &r); err != nil {
+		return err
 	}
-	js := f["--json"] != ""
-	return proxy.List(db.DB, status, js, func(cols []string, vals []any) error {
-		return emitRow(w, js, cols, vals, "")
-	})
+	fmt.Fprint(w, r.Text)
+	return nil
 }
 
 func cmdProxyResolve(args []string, w, stderr io.Writer) error {
@@ -141,20 +109,11 @@ func cmdProxyResolve(args []string, w, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	status := f["--status"]
-	if status != "done" && status != "pending-human" && status != "denied" {
-		return usage("proxy-resolve: --status は done|pending-human|denied のどれか")
-	}
-	cur, err := proxy.Resolve(db.DB, db.Session, id, status, f["--result"], now())
-	switch {
-	case errors.Is(err, proxy.ErrNotFound):
-		return die("代行依頼が見つかりません: %s", id)
-	case errors.Is(err, proxy.ErrFinal):
-		return die("解決済み(%s)の依頼は変更できません: %s", cur, id)
-	case err != nil:
+	var r appproxy.ResolveResult
+	if err := callAppWarn(db, "tb proxy resolve", stderr, "proxy.resolve", appproxy.ResolveReq{ID: id, Status: f["--status"], Result: f["--result"]}, &r); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "%s %s\n", id, status)
+	fmt.Fprintf(w, "%s %s\n", r.ID, r.Status)
 	return nil
 }
 
@@ -170,13 +129,11 @@ func cmdProxyCheck(args []string, w, stderr io.Writer) error {
 	if err := validPID(args[0]); err != nil {
 		return err
 	}
-	r, err := proxy.Get(db.DB, args[0])
-	if errors.Is(err, proxy.ErrNotFound) {
-		return die("代行依頼が見つかりません: %s", args[0])
-	} else if err != nil {
+	var r appproxy.CheckResult
+	if err := callAppW(db, app.Human(), io.Discard, "proxy.check", appproxy.CheckReq{ID: args[0]}, &r); err != nil {
 		return err
 	}
-	for _, l := range proxy.Check(r, allowlist()) {
+	for _, l := range r.Lines {
 		fmt.Fprintln(w, l)
 	}
 	return nil

@@ -18,7 +18,6 @@ import internal/tbcli internal/limits
 import internal/tbcli internal/message
 import internal/tbcli internal/notify
 import internal/tbcli internal/pr
-import internal/tbcli internal/proxy
 import internal/tbcli internal/recipe
 import internal/tbcli internal/reminder
 import internal/tbcli internal/requests
