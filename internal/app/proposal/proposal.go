@@ -214,8 +214,12 @@ func resolve(ctx context.Context, env *app.Env, in ResolveReq) (ResolveResult, e
 	if cur != "open" {
 		return ResolveResult{}, define.Errorf(define.CodeFailedPrecondition, "%s は open ではありません", in.ID)
 	}
-	if err := proposal.Resolve(db.DB, db.Session, n, in.Status, in.Note); err != nil {
+	ok, err := proposal.Resolve(db.DB, db.Session, n, in.Status, in.Note)
+	if err != nil {
 		return ResolveResult{}, internal(err)
+	}
+	if !ok { // 確かめた後に閉じられた
+		return ResolveResult{}, define.Errorf(define.CodeFailedPrecondition, "%s は open ではありません", in.ID)
 	}
 	return ResolveResult{ID: in.ID, Status: in.Status}, nil
 }

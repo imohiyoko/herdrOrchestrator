@@ -203,6 +203,9 @@ func proposalResolve(db *store.DB, args []string, w, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if st := f["--status"]; st != "applied" && st != "rejected" { // 報告者の確かめ(herdr)より先に
+		return usage("proposal-resolve: --status は applied|rejected")
+	}
 	by := app.Human()
 	if os.Getenv("HERDR_PANE_ID") != "" {
 		l, err := label(db, stderr)

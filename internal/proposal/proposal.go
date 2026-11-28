@@ -182,8 +182,25 @@ func Status(db *sql.DB, id int64) (string, error) {
 	return s.String, err
 }
 
-// Resolve は提案を applied / rejected にする(チケットは done になる。トリガー)。
-func Resolve(db *sql.DB, session string, id int64, status, note string) error {
-	_, err := db.Exec(`UPDATE main.proposals SET status=?, note=NULLIF(?,''), resolved_at=? WHERE herdr_session=? AND id=?`, status, note, now(), session, id)
-	return err
+// Resolve は open の提案を applied / rejected にする(チケットは done になる。トリガー)。
+// 閉じたら真。open の提案がこの session に無ければ(同時に閉じられた場合も)偽。
+// proposals はビュー(INSTEAD OF のトリガー)で変えた行数が取れないので、確かめと更新を 1 つのトランザクションで行う。
+func Resolve(db *sql.DB, session string, id int64, status, note string) (bool, error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var cur sql.NullString
+	err = tx.QueryRow(`SELECT status FROM main.proposals WHERE herdr_session=? AND id=?`, session, id).Scan(&cur)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && cur.String != "open" {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(`UPDATE main.proposals SET status=?, note=NULLIF(?,''), resolved_at=? WHERE herdr_session=? AND id=? AND status='open'`, status, note, now(), session, id); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
