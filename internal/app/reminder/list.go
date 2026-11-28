@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strings"
 
 	"github.com/imohiyoko/API/define"
 
@@ -34,16 +33,24 @@ type ListResult struct {
 	Removed string `api:"removed" json:"removed"`
 }
 
-// NudgeReq は reminder.nudge の入力。Targets は宛先(agent 名の glob か @役割の glob。, 区切り)、
-// Wake は起こす分類か状態(, 区切り。空なら設定 nudge の wake)。IdleMin・Max は空なら TB_NUDGE_IDLE_MIN・TB_NUDGE_MAX。
+// NudgeReq は reminder.nudge の入力。Targets は宛先(agent 名の glob か @役割の glob。明示したら ignore は適用しない)、
+// Wake は起こす分類か状態(--wake の値ごと。値は , 区切りでもよい。空なら設定 nudge の wake)。IdleMin・Max は空なら TB_NUDGE_IDLE_MIN・TB_NUDGE_MAX。
 type NudgeReq struct {
-	Targets string `api:"targets,optional"`
-	Pool    bool   `api:"pool,optional"`
-	DryRun  bool   `api:"dry_run,optional"`
-	Wake    string `api:"wake,optional"`
-	IdleMin string `api:"idle_min,optional"`
-	Max     string `api:"max,optional"`
+	Targets []string `api:"targets,optional"`
+	Pool    bool     `api:"pool,optional"`
+	DryRun  bool     `api:"dry_run,optional"`
+	Wake    []string `api:"wake,optional"`
+	IdleMin string   `api:"idle_min,optional"`
+	Max     string   `api:"max,optional"`
 }
+
+// ValidLimits は --idle-min・--max(TB_NUDGE_IDLE_MIN・TB_NUDGE_MAX)が数字か(--max は unlimited も可)。
+func ValidLimits(idle, max string) bool {
+	return reDigits.MatchString(idle) && (reDigits.MatchString(max) || capv.IsUnlimited(max))
+}
+
+// NudgeLimits は既定の --idle-min・--max(TB_NUDGE_IDLE_MIN・TB_NUDGE_MAX)。
+func NudgeLimits() (idle, max string) { return reminder.NudgeIdleMin(), reminder.NudgeMax() }
 
 // NudgeRow は催促の 1 件。
 type NudgeRow struct {
@@ -61,10 +68,10 @@ type NudgeResult struct {
 var reDigits = regexp.MustCompile(`^[0-9]+$`)
 
 func listOps(env *app.Env) []app.Op {
-	// 試すだけ(--dry-run)なら誰でも。送るときは tb nudge の中の確かめ(人だけ)と同じ
+	// 試すだけ(--dry-run)なら一覧を読めれば誰でも。送るときは tb nudge の中の確かめ(人だけ)と同じ
 	nudgeGate := func(ctx context.Context, env *app.Env, who string, in any) app.Decision {
 		if r, ok := in.(NudgeReq); ok && r.DryRun {
-			return app.Decision{}
+			return app.Entry("cmd:reminder:list", "tb nudge --dry-run")(ctx, env, who, in)
 		}
 		return app.Cmd("cmd:reminder:nudge", "tb nudge")(ctx, env, who, in)
 	}
@@ -114,16 +121,6 @@ func List(db *store.DB, in ListReq) (ListResult, error) {
 	return ListResult{Changed: d.Changed, Full: d.Full, Text: text, Items: d.ItemsJSON(), Removed: d.RemovedJSON()}, nil
 }
 
-func split(s string) []string {
-	var out []string
-	for _, v := range strings.Split(s, ",") {
-		if v = strings.TrimSpace(v); v != "" {
-			out = append(out, v)
-		}
-	}
-	return out
-}
-
 func runNudge(env *app.Env, db *store.DB, in NudgeReq) (NudgeResult, error) {
 	idle, mx := in.IdleMin, in.Max
 	if idle == "" {
@@ -132,15 +129,15 @@ func runNudge(env *app.Env, db *store.DB, in NudgeReq) (NudgeResult, error) {
 	if mx == "" {
 		mx = reminder.NudgeMax()
 	}
-	if !reDigits.MatchString(idle) || !reDigits.MatchString(mx) && !capv.IsUnlimited(mx) {
+	if !ValidLimits(idle, mx) {
 		return NudgeResult{}, define.Errorf(define.CodeInvalidArgument, "nudge: --idle-min / --max(TB_NUDGE_IDLE_MIN / TB_NUDGE_MAX)は数字(--max は unlimited も可)")
 	}
 	st := tickets.LoadStatuses(db.DB, db.Session)
-	n := &reminder.Nudge{DB: db.DB, Session: db.Session, St: st, Stderr: env.Warner(), Targets: split(in.Targets), Pool: in.Pool, Dry: in.DryRun}
+	n := &reminder.Nudge{DB: db.DB, Session: db.Session, St: st, Stderr: env.Warner(), Targets: in.Targets, Pool: in.Pool, Dry: in.DryRun}
 	n.SetLimits(idle, mx)
-	if in.Wake != "" {
+	if in.Wake != nil {
 		var bad string
-		if n.Wake, bad = message.ParseWakeArg(st, []string{in.Wake}); bad != "" {
+		if n.Wake, bad = message.ParseWakeArg(st, in.Wake); bad != "" {
 			fmt.Fprint(env.Warner(), bad)
 			return NudgeResult{}, define.Errorf(define.CodeInvalidArgument, "nudge: --wake の値が正しくありません")
 		}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -181,7 +182,6 @@ func dueScan(args []string, w, stderr io.Writer) error {
 func nudge(args []string, w, stderr io.Writer) error {
 	var in appreminder.NudgeReq
 	js := false
-	var targets, wake []string
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "--dry-run":
@@ -190,11 +190,7 @@ func nudge(args []string, w, stderr io.Writer) error {
 			if i+1 >= len(args) {
 				return usage("%s に値が必要です", a)
 			}
-			if strings.Trim(args[i+1], ", \t\n\v\f\r") == "" {
-				fmt.Fprintln(stderr, "--wake に分類か状態の名前が必要です")
-				return usage("nudge: --wake の値が正しくありません")
-			}
-			wake = append(wake, args[i+1])
+			in.Wake = append(in.Wake, args[i+1])
 			i++
 		case a == "--json":
 			js = true
@@ -203,9 +199,6 @@ func nudge(args []string, w, stderr io.Writer) error {
 		case a == "--idle-min" || a == "--max":
 			if i+1 >= len(args) {
 				return usage("%s に値が必要です", a)
-			}
-			if args[i+1] == "" { // 操作は空を既定とみなすので、空の指定はここで断る
-				return usage("nudge: --idle-min / --max(TB_NUDGE_IDLE_MIN / TB_NUDGE_MAX)は数字(--max は unlimited も可)")
 			}
 			if a == "--max" {
 				in.Max = args[i+1]
@@ -216,10 +209,20 @@ func nudge(args []string, w, stderr io.Writer) error {
 		case strings.HasPrefix(a, "-"):
 			return usage("nudge [<宛先> ...] [--pool] [--dry-run] [--wake <分類|状態>[,...]] [--idle-min N] [--max N] [--json]")
 		default: // 宛先(agent 名の glob か @役割の glob)。明示したら ignore は適用しない
-			targets = append(targets, a)
+			in.Targets = append(in.Targets, a)
 		}
 	}
-	in.Targets, in.Wake = strings.Join(targets, ","), strings.Join(wake, ",")
+	idle, mx := appreminder.NudgeLimits()
+	if in.IdleMin != "" || hasArg(args, "--idle-min") {
+		idle = in.IdleMin
+	}
+	if in.Max != "" || hasArg(args, "--max") {
+		mx = in.Max
+	}
+	if !appreminder.ValidLimits(idle, mx) { // 人だけの確かめより先に(使い方の誤りは 2)
+		return usage("nudge: --idle-min / --max(TB_NUDGE_IDLE_MIN / TB_NUDGE_MAX)は数字(--max は unlimited も可)")
+	}
+	in.IdleMin, in.Max = idle, mx
 	if !in.DryRun {
 		if err := requireHuman("tb nudge"); err != nil {
 			return err
@@ -245,3 +248,6 @@ func nudge(args []string, w, stderr io.Writer) error {
 }
 
 var reDigitsOnly = regexp.MustCompile(`^[0-9]+$`)
+
+// hasArg は args に name があるか。
+func hasArg(args []string, name string) bool { return slices.Contains(args, name) }
