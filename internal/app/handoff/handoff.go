@@ -3,6 +3,7 @@ package handoff
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,13 +74,22 @@ func write(env *app.Env, tid string) (WriteResult, error) {
 		dir = filepath.Join(os.Getenv("TB_ROOT"), "data", "handoff")
 	}
 	f := filepath.Join(dir, tid+".md")
-	if _, err := os.Lstat(f); err == nil {
-		return WriteResult{}, define.Errorf(define.CodeFailedPrecondition, "もう あります: %s(人が編集している可能性があるので上書きしません。消してからやり直してください)", f)
-	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return WriteResult{}, define.Errorf(define.CodeInternal, "%s", err.Error())
 	}
-	if err := os.WriteFile(f, []byte(text+"\n"), 0o644); err != nil {
+	// O_EXCL で作る: 同時に呼ばれても、人が編集中のファイルやリンクを上書きしない
+	fh, err := os.OpenFile(f, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, os.ErrExist) {
+		return WriteResult{}, define.Errorf(define.CodeFailedPrecondition, "もう あります: %s(人が編集している可能性があるので上書きしません。消してからやり直してください)", f)
+	}
+	if err != nil {
+		return WriteResult{}, define.Errorf(define.CodeInternal, "%s", err.Error())
+	}
+	_, err = fh.WriteString(text + "\n")
+	if cerr := fh.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
 		return WriteResult{}, define.Errorf(define.CodeInternal, "%s", err.Error())
 	}
 	return WriteResult{Path: f}, nil

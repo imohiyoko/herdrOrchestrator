@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	apphandoff "github.com/imohiyoko/herdrorchestrator/internal/app/handoff"
 )
 
@@ -38,7 +37,7 @@ func cmdHandoff(args []string, w, stderr io.Writer) error {
 	}
 	tid := args[0]
 	var r apphandoff.WriteResult
-	if err := callAppW(db, app.Human(), io.Discard, "handoff.write", apphandoff.WriteReq{Task: tid}, &r); err != nil {
+	if err := callAppWarn(db, "tb handoff", stderr, "handoff.write", apphandoff.WriteReq{Task: tid}, &r); err != nil {
 		return err
 	}
 	f := r.Path

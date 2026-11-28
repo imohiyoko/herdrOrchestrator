@@ -327,6 +327,7 @@ ADR 0004 の依存の検査に次を足す。今ある違反は許容リスト�
 - tb に残っていた SQL を全部移した: チケットの一覧 `ticket.list`(`GET /v1/tickets`。同じ条件を繰り返すときはカンマ区切り)、制限の今の値 `agent.limits.show`(`GET /v1/limits`)、期限ファイルの行と取り込み済みか `reminder.deadlines`(`GET /v1/deadlines`)。review-submit は作者を `ticket.get` で、herdr pane close は台帳の pane を `agent.RunningAt` で、config import は既にある行を `config.HasRow` で確かめる。layers の allow list から tbcli の SQL の行が無くなった。
 - Web UI の読み取りは「人が決めること」の案どおり、`app/<サービス>` の query.go(画面向けの読み取り)に寄せる。接続は呼び手が渡す `rowfmt.Q`(Web UI はセッションの一時ビューの付いた読み取り専用の接続 `rowfmt.OpenSessionRO` で、`__<分類>_STATUSES__` を埋めて流す)。行の値は DB の値のまま(`rowfmt.Row`)。まず agents / data / edits / inbox / jobs / jobview / ledger / overview / pages / perms / permspage / roles / sessions の SQL を移した。
 - Web UI の残り(approvals / docs / docspage / notify / tasks)の SQL も query.go に移した(`app/approval`・`app/ticket` の querypage.go・`app/alert`・`app/notify`・`app/agent`)。承認待ちの条件は `app/approval` の `reqPending` 1 つだけになった。layers の allow list から `sql` の行が無くなった。Web UI の SQL を空の DB で EXPLAIN するテスト(`TestQueriesExplain`)は `app/*/query*.go` も見る。
+- 段 5 に向けて、tb に残った import を小さいサービスから外していく。`handoff.write`(`POST /v1/tickets/{task}/handoff`、断るときは `op-denied` で tb は 4 で終わる)と `activity.list`(`GET /v1/activity`)を足した。`tb touch` は hook から毎回呼ばれるので操作にせず、`app/activity` の関数 `Touch` を直に呼ぶ。
 
 ## 検討した代替案
 
