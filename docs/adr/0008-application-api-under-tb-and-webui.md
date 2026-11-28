@@ -333,6 +333,7 @@ ADR 0004 の依存の検査に次を足す。今ある違反は許容リスト�
 - ジョブの読み取りと取り込みを `app/job` の操作に(`job.list`・`job.show`・`job.history`・`job.import`)。`tb job edit` も今の本文を `job.show` で読む。取り込みの各行は結果の `lines` で返し、scheduler が読めない理由は Env の警告(tb の標準エラー)に書く。
 - リマインダーの残り(`reminder.list`(何も書かない。tb reminder list / check)・`reminder.nudge`)を `app/reminder` の操作に。nudge の送信は人だけ、`dry_run` は誰でも。herdr を読めないときは `herdr-unavailable` で tb は 11 で終わる。
 - レビュー材料を `app/review` の操作に(`review.pack`、`POST /v1/review/pack`。`mark` で記録を書くので Command)。scheduler のログが読めないときは `log_unreadable` を立てて、そこまでの本文を返す(tb は今までどおり 5)。
+- scheduler からのプロンプト(`tb system-send`)を `message.system_send`(`POST /v1/messages/system`。人だけ)に。結果の `code` は herdr_send と同じで、tb はそのまま終了コードにする。
 
 ## 検討した代替案
 
