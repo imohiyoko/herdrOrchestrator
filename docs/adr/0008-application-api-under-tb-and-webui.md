@@ -248,7 +248,7 @@ ADR 0004 の依存の検査に次を足す。今ある違反は許容リスト�
 - `internal/app`: 主体の写し(`human` → user / `human`、agent → service_account / `agent:<名前>`、system → service_account / `system:<名前>`)、プロセス内の短命のトークン(`Tokens`。Authenticator)、`Authorizer`、`Guard`(`app.Command` / `app.Query` だけが操作を作り、`app.Registry` は Guard を通さない操作を断る)、`Pending`。
 - `internal/kernel/perms`: 主体を引数で受け取る `TierFor` と `EnforceAs`(pane や `identity.System` を見ない)。今の `EnforceTarget` は pane から主体を決めて同じ中身を呼ぶ。
 - 最初の操作 `ticket.resolve`(`internal/app/ticket`)。`tb resolve` は引数を読み、呼び出し元を主体にして `Invoke` で呼び、結果を今の文言と終了コードにする。Web UI の「対応済みにする」は `runTB` をやめ、同じ操作を同じプロセスで人として呼ぶ。
-- 依存と層の検査(`cmd/herdrctl/layers_test.go`): herdrctl の依存に grpc・protobuf・YAML・imohiyoko/API の `cli` が無いこと、入口(tbcli・webui)の内部 import と SQL の数を許容リスト(`cmd/herdrctl/testdata/layers-allow.txt`)と比べる。増えても減っても落ち、減ったら `-update` で許容リストを減らす。
+- 依存と層の検査(`cmd/herdrctl/layers_test.go`): herdrctl の依存に grpc・protobuf・YAML・imohiyoko/API の `cli` が無いこと、入口(tbcli・webui)の内部 import と SQL の数を許容リスト(`cmd/herdrctl/testdata/layers-allow.txt`)と比べる。増えても減っても落ち、減ったら `-update` で許容リストを減らす。段 5 で許容リストを空にしたあとは、許容リストと `-update` を消し、違反が 1 つでもあれば落ちる。
 
 ## 段 1 で入れたもの(2026-11-27)
 
@@ -348,6 +348,8 @@ ADR 0004 の依存の検査に次を足す。今ある違反は許容リスト�
 - `tb herdr workspace list / close`・`tb herdr pane close` は `app/herdr` の `herdr.workspace.list`・`herdr.workspace.close`・`herdr.pane.close` に。閉じる先に agent やプロセスが居ないかの確かめは API がする(tb は引数を読むだけ)。承認された子が依頼者の pane を引くのは `approval.PaneOf`。
 - 入口の門(`perms.Gate` と、門が使う関数を入れる所・人だけの確かめ・policy の変更の確かめ・承認された子の印)は `app/approval/gate.go` から使う。設定を読む・書く部品は `app/config/entry.go` から使う。どちらも中身は kernel のままで、入口が kernel を直接 import しないための口。
 - DB の型と開き方は `app.DB`・`app.OpenDB`、JSON の行や表示を組む部品は `app/rowfmt/jv.go` から使う。これで tb(`internal/tbcli`)の許容リストは空になった。
+- Web UI が DB を読むだけで開く・行を読む部品は `app.OpenRO`・`app.Each`・`app.QuoteSQL`、ジョブの実際に効く設定と時刻の読み方は `app/job/sched.go`、herdr の実体の場所は `app/herdr.Bin` から使う。
+- 段 5: 許容リストが空になったので、`testdata/layers-allow.txt` と `-update` を消し、層の検査を違反 0 で固定した。tb の入口の `perms.Gate` は、移した動詞では API の Authorizer と二重のまま残している(結果は同じ。外すのは、tb のすべての動詞が API の操作になってから)。
 
 ## 検討した代替案
 

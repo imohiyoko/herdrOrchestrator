@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bufio"
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,14 +8,11 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 )
 
-// 層の検査(ADR 0008 の決定 4)。今ある違反は testdata/layers-allow.txt に載せ、減る方向にだけ動かす。
-// 違反を減らしたら go test ./cmd/herdrctl -run TestLayers -update で書き直し、差分が減っているだけか確かめる。
-var updateLayers = flag.Bool("update", false, "testdata/layers-allow.txt を今の違反で書き直す")
+// 層の検査(ADR 0008 の決定 4)。段 5 で許容リストを空にしたので、違反は 1 つでも落ちる(許容リストは持たない)。
 
 const mod = "github.com/imohiyoko/herdrorchestrator/"
 
@@ -114,60 +109,7 @@ func sqlCounts(t *testing.T) []string {
 }
 
 func TestLayers(t *testing.T) {
-	path := filepath.Join("testdata", "layers-allow.txt")
-	got := layerViolations(t)
-	if *updateLayers {
-		body := "# ADR 0008 の層の検査の許容リスト(cmd/herdrctl/layers_test.go)。減る方向にだけ動かす。\n" +
-			"# 書き直し: go test ./cmd/herdrctl -run TestLayers -update\n" + strings.Join(got, "\n") + "\n"
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
+	for _, l := range layerViolations(t) {
+		t.Errorf("違反: %s(ADR 0008 の決定 4。入口は internal/app を通し、SQL は API に置く)", l)
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	allowed := map[string]int{} // import の行は 1、sql の行は数
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		l := strings.TrimSpace(sc.Text())
-		if l == "" || strings.HasPrefix(l, "#") {
-			continue
-		}
-		k, n := sqlKey(l)
-		allowed[k] = n
-	}
-	seen := map[string]bool{}
-	for _, l := range got {
-		k, n := sqlKey(l)
-		seen[k] = true
-		lim, ok := allowed[k]
-		switch {
-		case !ok:
-			t.Errorf("新しい違反: %s(ADR 0008 の決定 4。入口は internal/app を通す)", l)
-		case n > lim:
-			t.Errorf("違反が増えました: %s(許容 %d)", l, lim)
-		case n < lim:
-			t.Errorf("違反が減りました: %s(許容 %d)。go test ./cmd/herdrctl -run TestLayers -update で許容リストを減らす", l, lim)
-		}
-	}
-	for k := range allowed {
-		if !seen[k] {
-			t.Errorf("もう無い違反が許容リストに残っています: %s(-update で消す)", k)
-		}
-	}
-}
-
-// sqlKey は許容リストの行を、比べる鍵と数にする(import の行は数 1)。
-func sqlKey(l string) (string, int) {
-	if rest, ok := strings.CutPrefix(l, "sql "); ok {
-		if i := strings.LastIndexByte(rest, ' '); i > 0 {
-			if n, err := strconv.Atoi(rest[i+1:]); err == nil {
-				return "sql " + rest[:i], n
-			}
-		}
-	}
-	return l, 1
 }

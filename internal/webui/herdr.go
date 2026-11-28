@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/herdr"
+	appherdr "github.com/imohiyoko/herdrorchestrator/internal/app/herdr"
 )
 
 // herdr.go は herdr CLI の呼び出し(読むだけ)と短いキャッシュ。
@@ -89,7 +89,7 @@ func childEnv(sess string) []string {
 func runHerdr(sess string, args ...string) (string, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	c := exec.CommandContext(ctx, herdr.Bin(), args...) // 実体の場所は herdr アダプタ(kernel/herdr)の Bin と同じ
+	c := exec.CommandContext(ctx, appherdr.Bin(), args...) // 実体の場所は herdr アダプタ(kernel/herdr)の Bin と同じ
 	c.Env = childEnv(sess)
 	var out, errb bytes.Buffer
 	c.Stdout, c.Stderr = &out, &errb

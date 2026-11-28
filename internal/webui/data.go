@@ -15,9 +15,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	app "github.com/imohiyoko/herdrorchestrator/internal/app"
 	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/rowfmt"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // data.go は tasks.db とログの読み取り(読み取り専用)。
@@ -74,7 +74,7 @@ func (v *sv) qChecked(q string, args ...any) ([]row, bool) {
 		}
 	}
 	var out []row
-	err := store.Each(db, q, args, func(cols []string, vals []any) error {
+	err := app.Each(db, q, args, func(cols []string, vals []any) error {
 		r := row{}
 		for i, c := range cols {
 			r[c] = vals[i]
@@ -497,7 +497,7 @@ func (v *sv) stNames(cats ...string) []string {
 func (v *sv) stSQL(cats ...string) string {
 	var q []string
 	for _, k := range v.stNames(cats...) {
-		q = append(q, store.Quote(k))
+		q = append(q, app.QuoteSQL(k))
 	}
 	if len(q) == 0 {
 		return rowfmt.EmptyIn
