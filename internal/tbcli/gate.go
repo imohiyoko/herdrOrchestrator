@@ -11,11 +11,11 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/agents"
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
+	appreview "github.com/imohiyoko/herdrorchestrator/internal/app/review"
 	appticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/gate"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/review"
 	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
@@ -353,13 +353,13 @@ func cmdReview(args []string, w, stderr io.Writer, legacy string) error {
 			return usage("review: 不明なサブコマンド %s(pack / submit)", sub)
 		}
 	}
-	db, st, err := openCmd(stderr)
+	db, _, err := openCmd(stderr)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	if sub == "review-pack" {
-		return reviewPack(db, st, args, w)
+		return reviewPack(db, args, w)
 	}
 	return reviewSubmit(db, args, w)
 }
@@ -369,7 +369,7 @@ tb review submit <task-id> --lineage L --sha S --blocker N --should N --verdict 
 (古い名前 tb review-pack / tb review-submit も同じに使える)
 `
 
-func reviewPack(db *store.DB, st tickets.StatusSet, args []string, w io.Writer) error {
+func reviewPack(db *store.DB, args []string, w io.Writer) error {
 	since, mark := "", false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -385,14 +385,13 @@ func reviewPack(db *store.DB, st tickets.StatusSet, args []string, w io.Writer) 
 			return usage("review-pack: 不明な引数 %s", args[i])
 		}
 	}
-	if err := review.Pack(db.DB, db.Session, since, mark, st.SQLList("active", "review", "blocked"), w); err != nil {
-		if err == review.ErrSince {
-			return usage("%s", err.Error())
-		}
-		if err == review.ErrJq {
-			return &exit{code: 5}
-		}
-		return die("%s", err.Error())
+	var r appreview.PackResult
+	if err := callAppW(db, app.Human(), io.Discard, "review.pack", appreview.PackReq{Since: since, Mark: mark}, &r); err != nil {
+		return err
+	}
+	fmt.Fprint(w, r.Text)
+	if r.LogUnreadable { // bash は pipefail と set -e でその場で終わる(終了コード 5、何も言わない)
+		return &exit{code: 5}
 	}
 	return nil
 }
