@@ -5,7 +5,6 @@ import internal/tbcli internal/approval
 import internal/tbcli internal/conv
 import internal/tbcli internal/gate
 import internal/tbcli internal/gh
-import internal/tbcli internal/jobs
 import internal/tbcli internal/kernel/capv
 import internal/tbcli internal/kernel/config
 import internal/tbcli internal/kernel/herdr
