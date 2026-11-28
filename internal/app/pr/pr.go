@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 
 	"github.com/imohiyoko/API/define"
 
@@ -27,6 +28,7 @@ type RunResult struct {
 	Code    int          `api:"code" json:"code"`
 	Message string       `api:"message,optional" json:"message,omitempty"`
 	Stdout  string       `api:"stdout,optional" json:"stdout,omitempty"`
+	Stderr  string       `api:"stderr,optional" json:"stderr,omitempty"` // 警告と止めた理由(Env の警告にも書く)
 	Pending *app.Pending `api:"pending,optional" json:"pending,omitempty"`
 }
 
@@ -82,13 +84,14 @@ func run(env *app.Env, in RunReq) (RunResult, error) {
 	if w == nil {
 		w = &buf
 	}
-	q := &pr.Q{DB: db.DB, Sess: db.Session, W: w, Err: env.Warner()}
+	var errBuf bytes.Buffer
+	q := &pr.Q{DB: db.DB, Sess: db.Session, W: w, Err: io.MultiWriter(&errBuf, env.Warner())}
 	if in.Sub == "watch" {
 		err = q.Watch()
 	} else {
 		err = q.Cmd(in.Args, rowfmt.RowJSON)
 	}
-	r := RunResult{Stdout: buf.String()}
+	r := RunResult{Stdout: buf.String(), Stderr: errBuf.String()}
 	var pe *pr.Err
 	switch {
 	case errors.As(err, &pe):
