@@ -13,7 +13,6 @@ import (
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	appmessage "github.com/imohiyoko/herdrorchestrator/internal/app/message"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/message"
 )
 
 // tb message(taskboard/lib/send.sh の send / flush / outbox / inbox / inbox-read)。
@@ -104,9 +103,9 @@ func send(db *store.DB, args []string, w, stderr io.Writer) error {
 		}
 	}
 	// 入力の確かめは herdr に問い合わせる前に(使い方の誤りは 2。API の message.send でも同じ確かめをする)
-	spec := message.SendSpec{To: target, Text: text, Task: tid, Kind: kind, ReplyTo: reply}
-	if err := message.CheckSend(db.DB, spec); err != nil {
-		var r *message.SendRefused
+	spec := appmessage.SendSpec{To: target, Text: text, Task: tid, Kind: kind, ReplyTo: reply}
+	if err := appmessage.CheckSend(db.DB, spec); err != nil {
+		var r *appmessage.SendRefused
 		if errors.As(err, &r) {
 			if r.Usage {
 				return usage("%s", r.Msg)

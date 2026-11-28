@@ -10,12 +10,12 @@ import (
 	"strings"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/agents"
+	app "github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
+	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	appgh "github.com/imohiyoko/herdrorchestrator/internal/app/gh"
-	"github.com/imohiyoko/herdrorchestrator/internal/approval"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/jv"
-	"github.com/imohiyoko/herdrorchestrator/internal/message"
 )
 
 // 読むだけの agent のコマンド(taskboard/lib/agents.sh の cmd_peek / cmd_org / cmd_can)。
@@ -87,103 +87,20 @@ func cmdCan(args []string, w, stderr io.Writer) error {
 		return err
 	}
 	defer db.Close()
-	j := approval.NewJudge(db.DB, db.Session)
-	verdict := "allow"
-	out := func(rules ...string) error {
-		fmt.Fprintln(w, verdict)
-		for _, r := range rules {
-			fmt.Fprintf(w, "rule: %s\n", r)
-		}
-		switch verdict {
-		case "allow":
-			return nil
-		case "ask":
-			return &exit{exitAsk, ""}
-		case "hold":
-			return &exit{21, ""}
-		}
-		return &exit{4, ""}
+	var r appapproval.VerdictResult
+	if err := callAppW(db, app.Human(), stderr, "approval.can", appapproval.CanReq{Who: who, Op: op, Target: target}, &r); err != nil {
+		return err
 	}
-	if op == "role:change" && j.Roles.Exists(target) {
-		verdict = "deny"
-		return out("役割 " + target + " の定義があるため、台帳のロールは効かない(tb role-set は止まる)")
+	fmt.Fprint(w, r.Text)
+	switch r.Verdict {
+	case "allow":
+		return nil
+	case "ask":
+		return &exit{exitAsk, ""}
+	case "hold":
+		return &exit{21, ""}
 	}
-	if who == "human" {
-		if strings.HasPrefix(op, "send:") {
-			verdict = "deny"
-			return out("tb send は agent の pane から使う(人の端末には送信者がいない。人は herdr で直接話す)")
-		}
-		if op == "agent:stop" {
-			if p, ok := j.Roles.ProtectReason(target); ok {
-				verdict = "deny"
-				return out("protect: " + p + "(人が設定 protect から外すまで止められない)")
-			}
-		}
-		return out("人の端末からはそのまま実行できる")
-	}
-	if who == target && (strings.HasPrefix(op, "send:") || op == "role:change") {
-		verdict = "deny"
-		return out("自分自身には使えない")
-	}
-	if who == target && op == "agent:read" {
-		return out("本人はそのまま読める(tb peek)")
-	}
-	switch {
-	case op == "send:task" || op == "send:info" || op == "send:answer":
-		d := message.Mode(j, who, target, op[len("send:"):], false)
-		if d.Mode == "block" {
-			verdict = "deny"
-			return out(d.Rule)
-		}
-		v, rule := j.Of(op+":"+target, who)
-		if v != "allow" {
-			verdict = v
-		} else if d.Mode == "hold" {
-			verdict = "hold"
-		}
-		r := d.Rule
-		if d.Mode == "hold" {
-			r += "(届けず宛先の inbox に置く)"
-		}
-		return out(r, "認可: "+rule)
-	case op == "agent:stop":
-		if p, ok := j.Roles.ProtectReason(target); ok {
-			verdict = "deny"
-			return out("protect: " + p)
-		}
-		v, rule := j.Of(op+":"+target, who)
-		verdict = v
-		return out(rule)
-	case op == "agent:flag" || op == "role:change":
-		if r, ok := j.GrantOf(who, op, target); ok {
-			return out(r)
-		}
-		if op == "agent:flag" {
-			verdict = "deny"
-			return out("policy に agent:flag を許す行がない")
-		}
-		v, rule := j.Of("role:change", who)
-		verdict = v
-		return out(rule)
-	case strings.HasPrefix(op, "approve:"):
-		if who == target {
-			verdict = "deny"
-			return out("自分の依頼は承認できない")
-		}
-		if r, ok := j.GrantOf(who, op, target); ok {
-			return out(r + "(--always・--all 系・spawn-freeze 中は人だけ)")
-		}
-		verdict = "deny"
-		return out("policy に " + op + " " + target + " を許す approve の行がない(承認は人だけ)")
-	}
-	if strings.HasPrefix(op, "gh:") { // tb gh と同じ照合(owner/repo は大文字・小文字を区別しない)
-		tier, rule := appgh.Judge(db.DB, db.Session, who, op, target)
-		verdict = approval.Value(tier)
-		return out(rule)
-	}
-	v, rule := j.Of(op+":"+target, who)
-	verdict = v
-	return out(rule)
+	return &exit{4, ""}
 }
 
 // cmdOrg は tb org [<agent 名> | --me] [--json]: 台帳の agent と設定 org の上司を木で出す(読むだけ)。
@@ -239,9 +156,8 @@ func cmdOrg(args []string, w, stderr io.Writer) error {
 		names = append(names, a.Name)
 		st[a.Name], mgr[a.Name] = a.State, a.Manager
 	}
-	j := approval.NewJudge(db.DB, db.Session)
 	if who != "" {
-		chain, ok := j.Chain(who)
+		chain, ok := agent.Chain(db, who)
 		if !ok {
 			chain = []string{"?"}
 		}

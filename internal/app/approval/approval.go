@@ -41,7 +41,7 @@ type PatternReq struct {
 
 // Ops は承認の操作。
 func Ops(env *app.Env) []app.Op {
-	return append([]app.Op{decideOp(env, true), decideOp(env, false), patternOp(env, "allow"), patternOp(env, "ask"), priorityOp(env)}, readOps(env)...)
+	return append(append([]app.Op{decideOp(env, true), decideOp(env, false), patternOp(env, "allow"), patternOp(env, "ask"), priorityOp(env)}, readOps(env)...), canOps(env)...)
 }
 
 func decideOp(env *app.Env, approve bool) app.Op {
