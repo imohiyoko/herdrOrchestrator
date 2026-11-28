@@ -9,11 +9,11 @@ import (
 	"io"
 	"os"
 
+	appnotify "github.com/imohiyoko/herdrorchestrator/internal/app/notify"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/identity"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/notify"
 	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
@@ -50,7 +50,7 @@ func actorName(db *store.DB, stderr io.Writer) (string, error) {
 }
 
 // rulesHook は notify_rules_hook: 通知の規則を流す(失敗しても止めない)。
-func rulesHook(db *store.DB, st tickets.StatusSet) { notify.TicketRules(db.DB, db.Session, st) }
+func rulesHook(db *store.DB, st tickets.StatusSet) { appnotify.TicketRules(db.DB, db.Session, st) }
 
 func openWrite(stderr io.Writer) (*store.DB, tickets.StatusSet, error) {
 	db, st, err := openCmd(stderr)

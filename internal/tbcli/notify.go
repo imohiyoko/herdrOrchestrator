@@ -14,9 +14,7 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	appnotify "github.com/imohiyoko/herdrorchestrator/internal/app/notify"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/notify"
 	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
@@ -31,7 +29,6 @@ var (
 type notifyCmd struct {
 	db     *store.DB
 	st     tickets.StatusSet
-	q      *notify.Q
 	w      io.Writer
 	stderr io.Writer
 }
@@ -42,9 +39,7 @@ func cmdNotify(args []string, w, stderr io.Writer) error {
 		return err
 	}
 	defer db.Close()
-	q := notify.New(db.DB, db.Session)
-	q.ActiveSQL = st.SQLList("active", "review")
-	n := &notifyCmd{db, st, q, w, stderr}
+	n := &notifyCmd{db, st, w, stderr}
 	sub := "status"
 	if len(args) > 0 {
 		sub, args = args[0], args[1:]
@@ -119,7 +114,7 @@ func cmdNotify(args []string, w, stderr io.Writer) error {
 		if len(args) != 1 {
 			return usage("notify hash <本文>")
 		}
-		fmt.Fprintln(w, notify.Hash(args[0]))
+		fmt.Fprintln(w, appnotify.Hash(args[0]))
 		return nil
 	case "event":
 		return n.event(args)
@@ -169,7 +164,7 @@ func (n *notifyCmd) tail(args []string) error {
 			return usage("notify tail [-n N] [-f]")
 		}
 	}
-	d := notify.Dir()
+	d := appnotify.LogDir()
 	if os.MkdirAll(d, 0o755) == nil {
 		_ = os.Chmod(d, 0o700)
 	}
@@ -305,28 +300,7 @@ func (n *notifyCmd) rules(args []string) error {
 		if len(args) != 0 {
 			return usage("notify rules [show]")
 		}
-		body, src, _ := config.Lookup(n.db.DB, n.db.Session, "notify-rules")
-		fmt.Fprintf(w, "# notify-rules(出どころ: %s)。書くのは人だけ: tb config set notify-rules < 規則のファイル\n", src)
-		rules, bad := notify.ParseRules(body)
-		if bad != "" {
-			var b strings.Builder
-			for _, l := range strings.Split(bad, "\n") { // sed 's/^/#   /' <<<"$NRULE_ERR"(最後の空行にも付く)
-				b.WriteString("#   " + l + "\n")
-			}
-			fmt.Fprintf(w, "# 誤りのある行(飛ばしています):\n%s\n", strings.TrimRight(b.String(), "\n"))
-		}
-		if len(rules) == 0 {
-			fmt.Fprintln(w, "(規則なし。今の決め打ちの通知だけが動きます)")
-			return nil
-		}
-		for _, r := range rules {
-			conds := ""
-			if len(r.Conds) > 0 {
-				conds = strings.Join(r.Conds, " ") + " "
-			}
-			fmt.Fprintf(w, "%d 行目\t%s %s-> %s\n", r.Line, r.Kind, conds, strings.Join(r.Sinks, " "))
-		}
-		return nil
+		return n.readText("notify.rules.show", appnotify.RulesShowReq{})
 	case "test":
 		var m []string
 		if len(args) == 1 {
@@ -340,8 +314,14 @@ func (n *notifyCmd) rules(args []string) error {
 		if len(args) != 0 {
 			return usage("notify rules run")
 		}
-		_ = n.q.RunRules()
-		fmt.Fprintf(w, "notify rules: 読み位置 E-%s\n", n.q.SeenGet("rules:last"))
+		var r appnotify.RulesRunResult
+		if err := callAppW(n.db, app.Human(), n.stderr, "notify.rules.run", appnotify.RulesRunReq{}, &r); err != nil {
+			return err
+		}
+		if r.Pending != nil {
+			return pendingExit(w, r.Pending)
+		}
+		fmt.Fprintf(w, "notify rules: 読み位置 E-%s\n", r.Seen)
 		return nil
 	}
 	return usage("notify rules [show | test E-<n> | run]")
