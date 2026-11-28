@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	appagent "github.com/imohiyoko/herdrorchestrator/internal/app/agent"
-	"github.com/imohiyoko/herdrorchestrator/internal/sched"
+	appjob "github.com/imohiyoko/herdrorchestrator/internal/app/job"
 )
 
 // jobview.go は定期実行ジョブの「何が・誰に・いつ・承認は」を読み取りで見せる。
@@ -663,7 +663,7 @@ func nextRuns(info *jobInfo, n int) ([]string, string) {
 		return nil, "呼ばれたときだけ動くジョブです(tb job run / POST /v1/jobs/{name}/run)"
 	}
 	if info.at != "" {
-		at, err := sched.ParseAt(info.at, loc)
+		at, err := appjob.ParseAt(info.at, loc)
 		if err != nil {
 			return nil, unknown
 		}

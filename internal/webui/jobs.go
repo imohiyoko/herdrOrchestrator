@@ -16,7 +16,6 @@ import (
 
 	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/job"
-	"github.com/imohiyoko/herdrorchestrator/internal/sched"
 )
 
 // jobs.go は scheduler のジョブ定義と、Web UI から書く上書き設定(DB の sched-settings:<job>)。
@@ -127,15 +126,15 @@ type jobInfo struct {
 }
 
 func (v *sv) jobInfo(name string) (*jobInfo, string) {
-	e := sched.Env{Root: schedRoot(), JobsDir: schedJobs(), SettingsDir: schedSettings(), DB: TBDB(), Session: v.sess,
+	e := job.SchedEnv{Root: schedRoot(), JobsDir: schedJobs(), SettingsDir: schedSettings(), DB: TBDB(), Session: v.sess,
 		FilesOK: filesOK(), NoEnvOverride: true}
 	j, err := e.Load(name)
 	if err == nil {
-		_, err = sched.DaysToNums(j.Name, j.Days)
+		_, err = job.DaysToNums(j.Name, j.Days)
 	}
 	if err != nil {
 		msg := err.Error()
-		var d *sched.Die
+		var d *job.SchedDie
 		if errors.As(err, &d) {
 			msg = d.Msg
 		}
@@ -260,8 +259,8 @@ func settingsBody(f form) (string, string) {
 	if !reHM.MatchString(start) || !reHM.MatchString(end) {
 		return "", "開始・終了は HH:MM か HH:MM:SS で入力してください"
 	}
-	s, _ := sched.HMS(start, false)
-	e, _ := sched.HMS(end, true)
+	s, _ := job.HMS(start, false)
+	e, _ := job.HMS(end, true)
 	if s > e {
 		return "", "開始は終了より前にしてください(日またぎは未対応)"
 	}

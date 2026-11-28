@@ -373,3 +373,6 @@ func workspaceClose(db *store.DB, id, self string, w io.Writer) error {
 	fmt.Fprintf(w, "workspace %s closed\n", id)
 	return nil
 }
+
+// Bin は herdr の実体の場所(Web UI が herdr を子として動かすときも同じものを使う)。
+func Bin() string { return kherdr.Bin() }

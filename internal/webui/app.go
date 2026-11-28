@@ -10,7 +10,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/agent"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/server"
-	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // appClient はセッション sess の DB(TBDB)でアプリケーション API を呼ぶ口(ADR 0008。runTB の置き換え)。
@@ -21,9 +20,9 @@ func appClient(sess string) (*server.Client, error) {
 
 // appEnv はセッション sess の Web UI の操作の環境(appClient が使う。操作によって足して使う)。
 func appEnv(sess string) *app.Env {
-	var opt *store.Options
+	var opt *app.StoreOptions
 	if d := os.Getenv("TB_SCHEMA_DIR"); d != "" {
-		opt = &store.Options{Schema: os.DirFS(d)}
+		opt = &app.StoreOptions{Schema: os.DirFS(d)}
 	}
 	env := &app.Env{DB: app.OpenStore(TBDB(), sess, opt)}
 	env.SchedDir, env.SchedShow, env.SchedLogs = schedPaths()
