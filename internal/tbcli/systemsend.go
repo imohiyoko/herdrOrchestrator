@@ -30,7 +30,7 @@ func cmdSystemSend(args []string, w, stderr io.Writer) error {
 	}
 	defer db.Close()
 	var r appmessage.SystemSendResult
-	if err := callAppW(db, app.Human(), stderr, "message.system_send", appmessage.SystemSendReq{To: target, Text: text, Job: job}, &r); err != nil {
+	if err := callAppW(db, app.Human(), stderr, "message.system.send", appmessage.SystemSendReq{To: target, Text: text, Job: job}, &r); err != nil {
 		return err
 	}
 	if r.Code != 0 {
