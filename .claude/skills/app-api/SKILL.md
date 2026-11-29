@@ -57,7 +57,8 @@ tb(`internal/tbcli`)、Web UI(`internal/webui`)、agent セット(`internal/agen
 3. **門(第 3 引数)と `define.Authz`**:
    - `define.Authz` には、`taskboard/perms/commands.tbl` のそのコマンドの操作名(`cmd:<サービス>:<動詞>`)をそのまま書く。表に無い名前は Authorizer が拒否する(fail-closed)
    - 表の場所が `entry` の行は `app.Entry(op, "tb <語...>")`。ask は承認待ち(Q-n)、deny は tb と同じ文言と記録になる
-   - 場所が `inner` の行(中で人だけにする)は `app.Cmd(op, "tb <語...>")`
+   - 場所が `inner` の行(中で人だけにする)で、分かれ道が無いものは `app.Cmd(op, "tb <語...>")`
+   - 入力によって人だけにする範囲が変わる `inner` の操作(`--dry-run` は agent も可、など)は、一律に `app.Cmd` で包まない(ハンドラーより前に人だけになり、agent の dry-run まで断る)。門の関数で入力を見て `app.Entry` と `app.Cmd` を選ぶ。例は `internal/app/reminder/list.go` の `nudgeGate`(`DryRun` なら `app.Entry("cmd:reminder:list", ...)`、それ以外は `app.Cmd("cmd:reminder:nudge", ...)`)と、`internal/app/job/job.go` の `job.set`(`How` が `edit` のときだけ `cmd:job:edit` で判定)
    - 読むだけで誰が呼んでもよいものは、何もしない門 `pass := func(context.Context, *app.Env, string, any) app.Decision { return app.Decision{} }`
    - 中で別の権限(`agent:<op>:<名前>` など)を見るなら、ハンドラーの中で判定する
    - 主体は門に渡る `who`(`app.Who(principal)`)だけで決める。`HERDR_PANE_ID` や `perms.HumanPane()` を API の中で見ない(Web UI は pane の外から agent として呼ぶことがある)
