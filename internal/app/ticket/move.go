@@ -147,6 +147,11 @@ func move(env *app.Env, who string, in MoveReq) (MoveResult, error) {
 	if len(dels) > 0 && !st.Is(in.Status, "done") {
 		return MoveResult{}, define.Errorf(define.CodeInvalidArgument, "ticket move: -d(成果物)は done の分類へ動かすときだけ使えます: %s", in.Status)
 	}
+	if st.Is(in.Status, "done") {
+		if err := doneGuard(db, st, who, in.ID); err != nil {
+			return MoveResult{}, refused(err)
+		}
+	}
 	if err := events(env, db, who); err != nil {
 		return MoveResult{}, internal(err)
 	}

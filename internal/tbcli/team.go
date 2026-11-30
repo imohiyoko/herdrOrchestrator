@@ -12,6 +12,8 @@ const teamUsage = `tb team list [--json]   チームの一覧(指揮役・受付
 tb team show <名前> [--json]   チームの設定・メンバー(台帳の team か members で決まる)・チケットの数
 tb team set <名前> [--shared] < 本文   チームの設定 team:<名前> を書く(人だけ。検査を通らない本文は書かない)
 tb team rm <名前> [--shared]   チームの設定の行を消す(人だけ。台帳とチケットの team の値は残す)
+tb team ask <名前> --title T [-p P] [--type T] [--priority P] [--desc D] [--label L ...] [--parent T-..]   チームの受付にチケットを作って頼む
+tb team assign <T-..> <agent>   チームのチケットの担当を決める(人とそのチームの lead だけ)
 本文は 1 行 1 つ <キー> = <値>: intake lead members model limits spawn routes notify roles(書き方は docs/adr/0004-teams-and-ticket-handoff.md)
 `
 
@@ -29,8 +31,12 @@ func cmdTeam(args []string, w, stderr io.Writer) error {
 		}
 		return nil
 	case "list", "show", "set", "rm":
+	case "ask":
+		return cmdTeamAsk(args[1:], w, stderr)
+	case "assign":
+		return cmdTeamAssign(args[1:], w, stderr)
 	default:
-		return usage("team: 不明なサブコマンド %s(list show set rm)", sub)
+		return usage("team: 不明なサブコマンド %s(list show set rm ask assign)", sub)
 	}
 	var name string
 	var js, shared bool
@@ -91,5 +97,91 @@ func cmdTeam(args []string, w, stderr io.Writer) error {
 		return pendingExit(w, r.Pending)
 	}
 	fmt.Fprintf(w, "team:%s: %s\n", r.Name, r.Source)
+	return nil
+}
+
+// cmdTeamAsk は tb team ask <チーム> --title T ...(ADR 0004 の段 4)。
+func cmdTeamAsk(args []string, w, stderr io.Writer) error {
+	const use = "team ask <名前> --title T [-p P] [--type T] [--priority P] [--desc D] [--label L ...] [--parent T-..]"
+	if len(args) < 1 || strings.HasPrefix(args[0], "-") {
+		return usage(use)
+	}
+	in := team.AskReq{Team: args[0]}
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		var dst *string
+		switch a {
+		case "--title", "-t":
+			dst = &in.Title
+		case "-p", "--project":
+			dst = &in.Project
+		case "--type":
+			dst = &in.Type
+		case "--priority":
+			dst = &in.Priority
+		case "--desc":
+			dst = &in.Desc
+		case "--parent":
+			dst = &in.Parent
+		case "--label":
+			if i+1 >= len(args) {
+				return usage("%s に値が必要です", a)
+			}
+			in.Labels = append(in.Labels, args[i+1])
+			i++
+			continue
+		default:
+			return usage("team ask: 不明な引数 %s", a)
+		}
+		if i+1 >= len(args) {
+			return usage("%s に値が必要です", a)
+		}
+		*dst = args[i+1]
+		i++
+	}
+	if in.Title == "" {
+		return usage(use)
+	}
+	db, _, err := openWrite(stderr) // 履歴(task_events)のトリガー。変えた者は pane から引いた agent 名
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := eventActorResolve(db); err != nil {
+		return err
+	}
+	var r team.AskResult
+	if err := callApp(db, "tb team ask", "team.ask", in, &r); err != nil {
+		return err
+	}
+	if r.Pending != nil {
+		return pendingExit(w, r.Pending)
+	}
+	fmt.Fprintln(w, r.ID)
+	fmt.Fprintln(stderr, "tb: "+r.Text)
+	return nil
+}
+
+// cmdTeamAssign は tb team assign <T-..> <agent>。
+func cmdTeamAssign(args []string, w, stderr io.Writer) error {
+	if len(args) != 2 || strings.HasPrefix(args[0], "-") || strings.HasPrefix(args[1], "-") {
+		return usage("team assign <T-..> <agent>")
+	}
+	db, _, err := openWrite(stderr)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := eventActorResolve(db); err != nil {
+		return err
+	}
+	var r team.AskResult
+	if err := callApp(db, "tb team assign", "team.assign", team.AssignReq{ID: args[0], Agent: args[1]}, &r); err != nil {
+		return err
+	}
+	if r.Pending != nil {
+		return pendingExit(w, r.Pending)
+	}
+	fmt.Fprintln(w, r.Text)
 	return nil
 }

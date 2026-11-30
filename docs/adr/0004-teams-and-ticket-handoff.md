@@ -13,6 +13,11 @@
 - **進み具合(段 3)**: 2026-11-30、段 3 の 1 つ目として、チームの設定 `team:<名前>`(`tb team set/show/list/rm`)、`agents.team` と `tasks.team`(スキーマ 031)、`tb agent open --team`、受付(`intake`)でのチケットのチームの決定を入れた。`model` / `limits` / `spawn` / `routes` / `notify` / `roles` の上書きは本文に書けて表示もされるが、まだ効かない(`tb team show` に「まだ効きません」と出る)。続く PR で 1 つずつ効かせる。
   - 2 つ目: `model`(role-models より先)、`limits`(`max_running_agents`・`max_working_agents`。チームのメンバーだけ数える)、`spawn`(親のチームで決まり、子も同じチームに入る。`max_children_total` は全体のまま)、`roles`(個別の役割の指定が無い agent の、対応表から決まる役割を置き換える。役割を決めるときのメンバーは台帳の team か名前の glob だけで決め、`@役割` は使わない)を効かせた。残りは `routes` と `notify`。
   - 3 つ目: `routes`(送り手のチームの行を全体の delivery より先に見る。書き方は delivery と同じ)と `notify`(notify を書いたチームのチケットには全体の notify-rules でなくチームの規則が当たる)を効かせた。agent のパターン(delivery・grants・org など)に `team:<名前>` と書けるようにし、notify-rules の条件に `team=` を足した。これで段 3 の上書きはすべて効く。
+- **進み具合(段 4)**: 2026-11-30、`tb team ask` / `tb team assign` を入れた(コマンドの名前は `tb <サービス> <動詞>` の決まりに合わせ、`tb ask` / `tb assign` ではなく team サービスの動詞にした。`tb ask` は承認の古い名前で使われている)。
+  - 頼めるのは人・各チームの lead と、自分のチームの `routes` に `<自分> -> team:<相手>` がある agent(`!` の行に先に当たれば断る)。
+  - `--parent` の子は親を `blocks` で止め、agent は子が全部終わるまで親を done にできない(`tb done` / `tb ticket move` / `tb update --status`。人は通る)。
+  - 知らせは通知の規則の既定の行ではなく、まとめ(`tb digest`)が task_events から作る(通知が off でも届くようにするため): 受付に入った → lead、担当が決まった → 担当、頼んだ子が done / blocked / 質問 → 親の担当(いなければ親のチームの lead、それも無ければ親を作った agent)。チームごとに変えたいときは notify の上書きで足す。
+  - `intake` の `auto_assign` と、指揮役の役割の文面の書き換え(`tb send` で仕事を頼んでいる所を `tb team ask` に)は、まだ。
 - **ADR 0002 との関係**: 層とモジュールの境界は、そのまま Go のパッケージの境界にする(`internal/kernel/...`、`internal/tickets`、`internal/teams`、`internal/agents` ...)。bash のうちに境界を直してから移すと、移す単位が小さく、テストもそのまま使える。
 
 ## 状況(Context)

@@ -26,6 +26,7 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/transport"
 	"github.com/imohiyoko/herdrorchestrator/internal/message"
 	"github.com/imohiyoko/herdrorchestrator/internal/proposal"
+	"github.com/imohiyoko/herdrorchestrator/internal/teams"
 	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
@@ -160,6 +161,8 @@ func (d *run) collect() error {
 		}
 		d.add(d.target(r[2]), "obs", "N-"+r[0], key, r[1], "rule", r[1]+" 通知の規則", strings.TrimPrefix(r[3], "[チケット] "))
 	}
+	// 2e. チームへの依頼(ADR 0004 の段 4)
+	d.teamNotices()
 	// 3. 観測: turn が終わって idle_min 分たつのに in_progress のまま
 	for _, r := range strRows(db, `SELECT t.id, t.project, COALESCE(t.owner_agent,'-'), 'idle:'||t.id||':'||a.last_stop_at,
              CAST((julianday('now') - julianday(a.last_stop_at)) * 1440 AS INTEGER)
@@ -503,4 +506,72 @@ func markDelivered(db *store.DB, st tickets.StatusSet, sel []item, didN int64) e
 		}
 	}
 	return first
+}
+
+// teamNotices はチームへの依頼の知らせ(ADR 0004 の段 4)。どれもチームのあるチケットだけ。同じイベントは二度送らない。
+//   - 受付に入った(担当なしで作られた)→ そのチームの lead
+//   - 担当が決まった(本人以外が決めた)→ 新しい担当
+//   - 頼んだ子(blocks で親を止めている)が done / blocked になった・質問を出した → 親の担当(いなければ親のチームの lead、
+//     それも無ければ親を作った agent)。あとで担当が決まっても送り直さない
+func (d *run) teamNotices() {
+	db, st := d.db, d.st
+	lead := func(team string) string {
+		if t, ok := teams.Load(db.DB, db.Session, team); ok {
+			return t.Lead
+		}
+		return ""
+	}
+	isAgent := func(a string) bool { return a != "" && a != "human" && a != "system" && !strings.HasPrefix(a, "pane:") }
+	for _, r := range strRows(db, `SELECT e.id, e.task_id, t.team, replace(replace(t.title, char(10), ' '), char(9), ' '), e.actor
+             FROM main.task_events e JOIN tasks t ON t.id=e.task_id
+             WHERE e.herdr_session=? AND e.kind='created' AND t.team IS NOT NULL AND t.team!='' AND (t.owner_agent IS NULL OR t.owner_agent='')
+             ORDER BY e.id`, db.Session) {
+		key := "team-intake:E-" + r[0]
+		to := lead(r[2])
+		if to == "" || d.seen(key) {
+			continue
+		}
+		d.add(to, "obs", r[1], key, r[1], "team", r[1]+" チーム "+r[2]+" の受付",
+			"「"+r[3]+"」(依頼: "+r[4]+")。割り振るなら tb team assign "+r[1]+" <agent>")
+	}
+	for _, r := range strRows(db, `SELECT e.id, e.task_id, t.team, e.new, replace(replace(t.title, char(10), ' '), char(9), ' '), e.actor
+             FROM main.task_events e JOIN tasks t ON t.id=e.task_id
+             WHERE e.herdr_session=? AND e.kind='owner' AND e.new IS NOT NULL AND e.new!='' AND e.new!=e.actor
+               AND t.team IS NOT NULL AND t.team!='' ORDER BY e.id`, db.Session) {
+		key := "team-assign:E-" + r[0]
+		if d.seen(key) {
+			continue
+		}
+		d.add(r[3], "obs", r[1], key, r[1], "team", r[1]+" 担当になりました",
+			"チーム "+r[2]+" の「"+r[4]+"」(決めた: "+r[5]+")。tb claim "+r[1]+" で着手してください")
+	}
+	finished := st.SQLList("done", "blocked")
+	for _, r := range strRows(db, `SELECT e.id, e.task_id, e.kind, COALESCE(e.new,''), l.to_id, COALESCE(p.owner_agent,''), COALESCE(p.team,''),
+             (SELECT pe.actor FROM main.task_events pe WHERE pe.herdr_session=e.herdr_session AND pe.task_id=l.to_id AND pe.kind='created' ORDER BY pe.id LIMIT 1),
+             replace(replace(t.title, char(10), ' '), char(9), ' ')
+             FROM main.task_events e JOIN tasks t ON t.id=e.task_id
+             JOIN task_links l ON l.from_id=e.task_id AND l.link_type='blocks' JOIN tasks p ON p.id=l.to_id
+             WHERE e.herdr_session=? AND t.team IS NOT NULL AND t.team!=''
+               AND ((e.kind='status' AND e.new IN (`+finished+`)) OR (e.kind='comment' AND e.new='question'))
+             ORDER BY e.id`, db.Session) {
+		key := "team-child:E-" + r[0] + ":" + r[4]
+		if d.seen(key) {
+			continue
+		}
+		to := r[5]
+		if to == "" {
+			to = lead(r[6])
+		}
+		if to == "" && isAgent(r[7]) {
+			to = r[7]
+		}
+		if to == "" {
+			continue // 人が作った親(Web UI で見える)
+		}
+		what := "状態 " + r[3]
+		if r[2] == "comment" {
+			what = "質問があります(tb comments " + r[1] + ")"
+		}
+		d.add(to, "obs", r[1], key, r[4], "team", r[4]+" の依頼 "+r[1], "「"+r[8]+"」: "+what)
+	}
 }

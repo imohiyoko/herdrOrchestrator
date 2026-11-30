@@ -163,7 +163,7 @@ func Ops(env *app.Env) []app.Op {
 		define.Expose(define.Internal, define.REST),
 		define.HTTP("GET /v1/teams"),
 	)
-	return []app.Op{set, rm, show, list}
+	return append([]app.Op{set, rm, show, list}, askOps(env)...)
 }
 
 func source(db *store.DB, name string) string {

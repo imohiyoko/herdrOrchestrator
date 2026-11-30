@@ -51,6 +51,15 @@ func Claim(db *store.DB, st StatusSet, id, owner, session, account, now string) 
 	return nil
 }
 
+// OpenBlockers は id より先に終わらせるタスク(blocks で id を止めている、done / cancelled でないもの)。無ければ空。
+// tb team ask --parent で頼んだ子は、親を blocks で止める(ADR 0004 の段 4)。
+func OpenBlockers(db RowQuerier, st StatusSet, id string) string {
+	var blockers sql.NullString
+	_ = db.QueryRow(`SELECT group_concat(t.id||'('||t.status||')', ', ') FROM task_links l JOIN tasks t ON t.id=l.from_id
+		WHERE l.to_id=? AND l.link_type='blocks' AND t.status NOT IN (`+st.SQLList("done", "cancelled")+`)`, id).Scan(&blockers)
+	return blockers.String
+}
+
 // Done は成果物と要約を書いて done の分類へ動かす(すでに done の分類なら断る)。
 func Done(db *store.DB, st StatusSet, id string, dels []string, summary, now string) error {
 	cur, err := StatusOf(db.DB, id)
