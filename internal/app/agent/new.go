@@ -16,6 +16,7 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/approval"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/transport"
+	"github.com/imohiyoko/herdrorchestrator/internal/teams"
 )
 
 // NewReq は agent.new の入力(tb agent-new)。
@@ -34,6 +35,8 @@ type NewReq struct {
 	Pane *PanePlacement `api:"pane,optional"`
 	// Task は任せるタスク(台帳の spawn_task。agent セットの job 型が、タスクが終わったら止めるのに使う)。人だけが指定できる
 	Task string `api:"task,optional"`
+	// Team はチーム(設定 team:<名前> のあるもの。台帳の team に書く)
+	Team string `api:"team,optional"`
 }
 
 // PanePlacement は agent の置き場所: 既存の pane を分けて置く(Split)か、名前を付けた新しい workspace(Workspace)。
@@ -168,7 +171,7 @@ func newArgs(in NewReq) string {
 	if k := in.kind(); k != "claude" {
 		kv = append(kv, "kind", k)
 	}
-	for _, p := range [][2]string{{"model", in.Model}, {"role", in.Role}, {"prompt", in.Prompt}} {
+	for _, p := range [][2]string{{"model", in.Model}, {"role", in.Role}, {"team", in.Team}, {"prompt", in.Prompt}} {
 		if p[1] != "" {
 			kv = append(kv, p[0], p[1])
 		}
@@ -232,6 +235,14 @@ func newPre(env *app.Env, who string, in NewReq) error {
 				return struct{}{}, usageErr("agent-new: 役割 %s の定義があるため、この名前の役割は %s に固定です(--role %s は効きません)", in.Name, in.Name, in.Role)
 			}
 		}
+		if in.Team != "" {
+			if !teams.NameRE.MatchString(in.Team) {
+				return struct{}{}, usageErr("agent-new: --team はチーム名(英小文字で始まる 32 字以内): %s", in.Team)
+			}
+			if _, ok := teams.Load(db.DB, db.Session, in.Team); !ok {
+				return struct{}{}, usageErr("agent-new: チーム %s の設定がありません(tb team list。作るのは人: tb team set %s < 本文)", in.Team, in.Team)
+			}
+		}
 		kill := in.kill()
 		if kill != "yes" && kill != "no" && kill != "unknown" {
 			return struct{}{}, usageErr("agent-new: --killable は yes|no")
@@ -266,7 +277,7 @@ func newOp(env *app.Env) app.Op {
 		func(ctx context.Context, in NewReq) (NewResult, error) {
 			who := by(ctx)
 			return withDB(env, func(db *store.DB) (NewResult, error) {
-				r := NewWith(ctx, db, NewSpec{Name: in.Name, Cwd: in.cwd(), Model: in.Model, Role: in.Role, Prompt: in.Prompt, Kill: in.kill(),
+				r := NewWith(ctx, db, NewSpec{Name: in.Name, Cwd: in.cwd(), Model: in.Model, Role: in.Role, Team: in.Team, Prompt: in.Prompt, Kill: in.kill(),
 					By: who, SpawnedBy: in.Parent, SpawnTask: in.Task, Kind: in.kind(), At: in.place()}, env.Warner())
 				agents.RecordOp(db.DB, db.Session, "new", in.Name, newArgs(in), who, r.Code, r.Out)
 				if err := r.Err(); err != nil {

@@ -46,6 +46,7 @@ func NewContext(ctx context.Context, db *store.DB, name, cwd, model, role, promp
 // NewSpec は作る agent の中身。SpawnedBy は親(台帳の spawned_by)、SpawnTask は tb agent-spawn の子のタスク、At は置き場所。
 type NewSpec struct {
 	Name, Cwd, Model, Role, Prompt, Kill, By, SpawnedBy, SpawnTask, Kind string
+	Team                                                                 string // チーム(台帳の team。空なら書かない)
 	At                                                                   transport.Place
 }
 
@@ -83,6 +84,11 @@ func NewWith(ctx context.Context, db *store.DB, spec NewSpec, stderr io.Writer) 
 	if err := Register(db, name, cwd, model, role, by, kill, why, kind); err != nil {
 		return Result{Code: 1, Out: err.Error()}
 	}
+	if spec.Team != "" {
+		if _, err := db.Exec(`UPDATE main.agents SET team=? WHERE herdr_session=? AND name=?`, spec.Team, db.Session, name); err != nil {
+			return Result{Code: 1, Out: err.Error()}
+		}
+	}
 	if ctx.Err() != nil {
 		_, _ = db.Exec(`DELETE FROM main.agents WHERE herdr_session=? AND name=?`, db.Session, name)
 		return Result{Code: 11, Out: name + " を起動する前に時間切れになりました(起動していません)"}
@@ -111,6 +117,9 @@ func NewWith(ctx context.Context, db *store.DB, spec NewSpec, stderr io.Writer) 
 	}
 	if role != "" {
 		out += ", role " + role
+	}
+	if spec.Team != "" {
+		out += ", team " + spec.Team
 	}
 	out += ")"
 	if prompt != "" {

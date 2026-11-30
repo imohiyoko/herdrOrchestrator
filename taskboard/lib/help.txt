@@ -227,9 +227,9 @@ tb agent peek <agent 名> [--lines N]   agent の直近の出力を読む(1〜20
 tb agent list [--json] [--all] [--group role] [--graph]   台帳と判定材料(状態・killable・未完了タスク・未対応の質問・idle 分・役割)。herdr と同期する。
   別名(古い名前): tb agents
          --group role はロールごとにまとめる。--graph は関係グラフ(誰が誰に何をしたか: spawn / lead / send:<kind> / report / analyze。直近 7 日)。--json と併用で {nodes, edges}
-tb agent open <名前> [--cwd D] [--kind K] [--model M] [--role R] [--prompt P] [--killable yes|no]
+tb agent open <名前> [--cwd D] [--kind K] [--model M] [--role R] [--team T] [--prompt P] [--killable yes|no]
   別名(古い名前): tb agent-new
-         専用 workspace で agent(--kind の既定は claude)を起動。kind が対応していない指定(--model など)は終了コード 12。--role は roles/<R>.md(台帳に残り、復活後も同じ役割)
+         専用 workspace で agent(--kind の既定は claude)を起動。kind が対応していない指定(--model など)は終了コード 12。--role は roles/<R>.md(台帳に残り、復活後も同じ役割)。--team は設定のあるチーム(台帳の team。tb team)
 tb agent stop <名前> [--force]   pane を閉じて止める。killable=yes(判定後に新しい入力なし)で未完了タスクが無いときだけ。
   別名(古い名前): tb agent-stop
          --force は人だけ。止める前に session と cwd を台帳に残す。config の protect で保護された agent は --force でも止めない
@@ -296,6 +296,15 @@ tb limits watcher-enabled <名前>   watchers に入っていれば終了コー�
 tb agent shed [--count N] [--json]   絞る(止める)候補を、完了済みで待機中 → 止めてよい判定(stale でない)→ 解析役・親が全員止まったかタスクが終わった子 の順に一覧にする。
   別名(古い名前): tb agent-shed
                                    読み取り専用(何も止めない)。各行に実行する tb agent-stop <名前> を出す(止めてよい判定が無いものは --force 付き。人だけ)
+
+チーム(ADR 0004。受付・指揮役・メンバーと、チームごとの設定の上書きの束。設定 team:<名前> を書くのは人だけ):
+tb team list [--json]                チームの一覧(指揮役・受付の条件・メンバーの数・チケットの数・出どころ)
+tb team show <名前> [--json]         設定・メンバー(台帳の team か members で決まる)・チームのチケットの数
+tb team set <名前> [--shared] < 本文 書く(人だけ。誤りのある本文は書かない)。1 行 1 つ <キー> = <値>:
+                                     intake = project:web type:bug,task label:ui(作ったチケットの team はこの条件で決まる。当たる最初のチーム、名前の順)
+                                     lead = <agent>  members = <glob か @役割 ...>  model limits spawn routes notify roles(上書き。まだ効かない)
+tb team rm <名前> [--shared]         設定の行を消す(人だけ。台帳とチケットの team の値は残す)
+                                     agent をチームに入れるのは tb agent open <名前> --team <チーム>(台帳の team。members より優先)
 
 他の人への調査依頼(human_handoff が on のときだけ。agent は誰にも連絡しない):
 tb handoff write <task-id>   人が貼る依頼文(目的・必要なアクセス・期限・返し先)を data/handoff/<task-id>.md に書くだけ。何も送らない。

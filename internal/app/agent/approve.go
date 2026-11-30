@@ -54,6 +54,7 @@ type OpArgs struct {
 	Cwd      string `json:"cwd"`
 	Model    string `json:"model"`
 	Role     string `json:"role"`
+	Team     string `json:"team"`
 	Prompt   string `json:"prompt"`
 	Killable string `json:"killable"`
 	Kind     string `json:"kind"`
@@ -337,7 +338,8 @@ func runOp(db *store.DB, st tickets.StatusSet, o OpRow, stderr io.Writer) Result
 		if kind == "" {
 			kind = KindDefault
 		}
-		return New(db, o.Target, a.Cwd, a.Model, a.Role, a.Prompt, kill, o.By, a.Spawn.Parent, a.Spawn.Task, kind, stderr)
+		return NewWith(context.Background(), db, NewSpec{Name: o.Target, Cwd: a.Cwd, Model: a.Model, Role: a.Role, Team: a.Team, Prompt: a.Prompt, Kill: kill,
+			By: o.By, SpawnedBy: a.Spawn.Parent, SpawnTask: a.Spawn.Task, Kind: kind}, stderr)
 	case "stop":
 		return Stop(db, st, o.Target, a.Force == 1, o.By)
 	case "revive":

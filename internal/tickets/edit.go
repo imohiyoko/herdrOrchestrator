@@ -16,6 +16,7 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/jv"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
+	"github.com/imohiyoko/herdrorchestrator/internal/teams"
 )
 
 var (
@@ -289,6 +290,8 @@ func NeedDue(v string) error {
 type AddSpec struct {
 	Project, Title, Type, Priority, Desc, Due, Sprint, Points, Parent, Owner, Session, Account string
 	Labels, Refs                                                                               []string
+	// Team はチケットのチーム。空なら、チームの受付(設定 team:<名前> の intake)に当たる最初のチーム(名前の順)。
+	Team string
 }
 
 // Add はチケットを作り、ID を返す。warn は設定 system-labels が不正なときの警告の書き込み先。
@@ -352,6 +355,9 @@ func Add(db *store.DB, st StatusSet, sp AddSpec, warn io.Writer, now string) (st
 	if err := LabelsCheckDefined(db, warn, lj); err != nil {
 		return "", err
 	}
+	if sp.Team == "" {
+		sp.Team = teams.ForTicket(teams.All(db.DB, db.Session), sp.Project, sp.Type, lj)
+	}
 	// ID は DB 全体で一意(採番は全セッションの行を見る。ここだけ herdr_session で絞らない)
 	cond := HierarchyOKSQL(sp.Type, sp.Parent, "")
 	if sid != "" {
@@ -373,13 +379,13 @@ func Add(db *store.DB, st StatusSet, sp AddSpec, warn io.Writer, now string) (st
 			_, _ = conn.ExecContext(ctx, "ROLLBACK")
 		}
 	}()
-	r, err := conn.ExecContext(ctx, `INSERT INTO main.tasks (id, project, title, status, owner_agent, session_id, account, parent_id, type, priority, labels, description, refs, due, sprint_id, points, created_at, updated_at, herdr_session)
+	r, err := conn.ExecContext(ctx, `INSERT INTO main.tasks (id, project, title, status, owner_agent, session_id, account, parent_id, type, priority, labels, description, refs, due, sprint_id, points, created_at, updated_at, herdr_session, team)
 		SELECT 'T-'||?1||'-'||printf('%03d', MAX(COALESCE(MAX(CAST(substr(id, length(?1)+4) AS INTEGER)),0),
 		         COALESCE((SELECT MAX(CAST(value AS INTEGER)) FROM main.tb_flags WHERE key='ticket-rm-max:'||?1),0))+1),
 		       ?1, ?2, ?3, NULLIF(?4,''), NULLIF(?5,''), NULLIF(?6,''), NULLIF(?7,''), ?8, ?9, ?10, NULLIF(?11,''), ?12, NULLIF(?13,''),
-		       CAST(NULLIF(?14,'') AS INTEGER), CAST(NULLIF(?15,'') AS INTEGER), ?16, ?16, ?17
+		       CAST(NULLIF(?14,'') AS INTEGER), CAST(NULLIF(?15,'') AS INTEGER), ?16, ?16, ?17, NULLIF(?18,'')
 		FROM main.tasks WHERE project=?1 HAVING `+cond,
-		sp.Project, sp.Title, st.Main("todo"), sp.Owner, sp.Session, sp.Account, sp.Parent, sp.Type, sp.Priority, StrArray(lj), sp.Desc, rj, sp.Due, sid, sp.Points, now, db.Session)
+		sp.Project, sp.Title, st.Main("todo"), sp.Owner, sp.Session, sp.Account, sp.Parent, sp.Type, sp.Priority, StrArray(lj), sp.Desc, rj, sp.Due, sid, sp.Points, now, db.Session, sp.Team)
 	if err != nil {
 		return "", err
 	}
