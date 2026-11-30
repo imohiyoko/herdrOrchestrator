@@ -187,7 +187,7 @@ label_added label=a#b -> file
 * actor=agent -> conductor  # 後ろのコメント
 created foo=1 -> file
 R
-eq "rules show: errors and rules" "$($TB notify rules show | sed "s|$TMP|TMP|")" $'# notify-rules(出どころ: file:TMP/nc-rules.conf)。書くのは人だけ: tb config set notify-rules < 規則のファイル\n# 誤りのある行(飛ばしています):\n#   4 行目: 不明なイベントの種類 bogus(* か created status title type priority owner due parent description label_added label_removed ref_added ref_removed link unlink comment overdue due_soon pr_opened pr_approved pr_changes pr_merged)\n#   8 行目: 不明な条件 foo(type priority label project owner new old actor)\n#   \n2 行目\tstatus new=done -> file slack conductor\n3 行目\tcreated -> stdout\n5 行目\tcreated priority>=high owner=worker1 -> webui file\n6 行目\tlabel_added label=a#b -> file\n7 行目\t* actor=agent -> conductor'
+eq "rules show: errors and rules" "$($TB notify rules show | sed "s|$TMP|TMP|")" $'# notify-rules(出どころ: file:TMP/nc-rules.conf)。書くのは人だけ: tb config set notify-rules < 規則のファイル\n# 誤りのある行(飛ばしています):\n#   4 行目: 不明なイベントの種類 bogus(* か created status title type priority owner due parent description label_added label_removed ref_added ref_removed link unlink comment overdue due_soon pr_opened pr_approved pr_changes pr_merged)\n#   8 行目: 不明な条件 foo(type priority label project owner new old actor team)\n#   \n2 行目\tstatus new=done -> file slack conductor\n3 行目\tcreated -> stdout\n5 行目\tcreated priority>=high owner=worker1 -> webui file\n6 行目\tlabel_added label=a#b -> file\n7 行目\t* actor=agent -> conductor'
 TB_TODAY=2099-01-01 $TB notify flush >/dev/null
 eq "rules run: baseline cursor" "$($TB notify rules run | sed -E 's/E-[0-9]+/E-x/')" $'notify rules: 読み位置 E-x'
 t=$(HERDR_PANE_ID= $TB add -p nc -t '規則の対象' --priority highest --owner worker1 --due 2098-12-31)

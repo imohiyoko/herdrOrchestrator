@@ -98,7 +98,19 @@ type Delivery struct {
 }
 
 // Mode は delivery_mode <送信者> <宛先> <種別> [確かめた返信]。
+// 送り手のチームが routes を上書きしていれば(設定 team:<名前>)、その行を先に見る(チーム > 全体。ADR 0004)。
+// 行の書き方は delivery と同じ(<送り手> -> <宛先> [: <種別>=now|hold|block ...]、! は block)。当たらなければ全体の設定へ進む。
 func Mode(j *approval.Judge, from, to, kind string, reply bool) Delivery {
+	if t, ok := j.Roles.TeamOf(from); ok && len(t.Routes) > 0 {
+		if reply {
+			if d, ok := deliveryRules(j, t.Routes, from, to, "reply", true); ok {
+				return teamRoute(t.Name, d)
+			}
+		}
+		if d, ok := deliveryRules(j, t.Routes, from, to, kind, false); ok {
+			return teamRoute(t.Name, d)
+		}
+	}
 	_, _, legacy := config.Lookup(j.DB, j.Session, "routes")
 	var routeReason string
 	if legacy {
@@ -128,6 +140,12 @@ func Mode(j *approval.Judge, from, to, kind string, reply bool) Delivery {
 		}
 	}
 	return Delivery{"block", "default: " + config.Msg(j.DB, j.Session, "send.denied.default", "{sender} は指揮官ではない(worker からの報告は tb comment、依頼はチケットを使う)", "sender="+from), true}
+}
+
+// teamRoute はチームの routes の行で決まった届け方(理由の頭をチームの設定にする)。
+func teamRoute(team string, d Delivery) Delivery {
+	d.Rule = "team:" + team + " " + strings.TrimPrefix(d.Rule, "delivery: ")
+	return d
 }
 
 func lines(db *sql.DB, session, key string) []string {
@@ -210,9 +228,11 @@ func deliveryRules(j *approval.Judge, rules []string, from, to, kind string, exa
 			line = config.Trim(line[1:])
 		}
 		pair, spec := line, "*=now reply=now"
-		if i := strings.Index(line, "->"); i >= 0 && strings.Contains(line[i+2:], ":") {
-			p, s, _ := strings.Cut(line, ":")
-			pair, spec = p, config.Trim(s)
+		// 種別の並びは -> のあとの最後の :(宛先の team:<名前> の : と分けるため。並びに : は出てこない)
+		if i := strings.Index(line, "->"); i >= 0 {
+			if k := strings.LastIndex(line[i+2:], ":"); k >= 0 && strings.Contains(line[i+2+k+1:], "=") {
+				pair, spec = line[:i+2+k], config.Trim(line[i+2+k+1:])
+			}
 		}
 		if neg {
 			spec = "*=block reply=block"

@@ -13,12 +13,13 @@ import (
 
 var (
 	Sinks    = []string{"file", "stdout", "slack", "webui", "conductor"}
-	RuleKeys = []string{"type", "priority", "label", "project", "owner", "new", "old", "actor"}
+	RuleKeys = []string{"type", "priority", "label", "project", "owner", "new", "old", "actor", "team"}
 	Kinds    = []string{"created", "status", "title", "type", "priority", "owner", "due", "parent", "description", "label_added", "label_removed", "ref_added", "ref_removed", "link", "unlink", "comment", "overdue", "due_soon", "pr_opened", "pr_approved", "pr_changes", "pr_merged"}
 
 	reCond    = regexp.MustCompile(`^([a-z]+)(=|>=)(.*)$`)
 	reVal     = regexp.MustCompile("^[^[:space:],\"'<>;|&$`\\\\]{1,64}$")
 	reProject = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+	reTeam    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 	// 行頭か空白の後の # からがコメント(値の中の # は残す)
 	reComment = regexp.MustCompile(`[ \t\n\v\f\r]#`)
 )
@@ -29,6 +30,20 @@ type Rule struct {
 	Kind  string   // イベントの種類か *
 	Conds []string // <キー>=<値> / priority>=<値>
 	Sinks []string // 届け先
+	// Team はチームの設定(team:<名前> の notify)の規則のとき、そのチーム。そのチームのチケットにだけ当たる。
+	// TeamLine はチームの本文の中の行の番号(Line は規則どうしで重ならない番号)。
+	Team     string
+	TeamLine int
+	// NotTeams は、全体の規則が当たらないチーム(notify を上書きしたチームのチケットには、そのチームの規則だけが当たる)。
+	NotTeams []string
+}
+
+// Label は規則の出どころ(全体の規則は行の番号、チームの規則は team:<名前>:<行>)。
+func (r Rule) Label() string {
+	if r.Team != "" {
+		return fmt.Sprintf("team:%s:%d", r.Team, r.TeamLine)
+	}
+	return fmt.Sprint(r.Line)
 }
 
 // ValidateRules は nrule_parse の検査(tb config set notify-rules)。誤りの本文は「notify-rules: 」で始まる。
@@ -93,6 +108,8 @@ func ParseRules(body string) (rules []Rule, errs string) {
 				fmt.Fprintf(&bad, "%d 行目: priority は %s のどれか: %s\n", n, strings.Join(tickets.Priorities, " "), v)
 			case k == "project" && !reProject.MatchString(v):
 				fmt.Fprintf(&bad, "%d 行目: project は英数字と _: %s\n", n, v)
+			case k == "team" && !reTeam.MatchString(v):
+				fmt.Fprintf(&bad, "%d 行目: team はチーム名(英小文字で始まる 32 字以内): %s\n", n, v)
 			default:
 				conds = append(conds, tok)
 				continue
@@ -120,7 +137,7 @@ func ParseRules(body string) (rules []Rule, errs string) {
 			fmt.Fprintf(&bad, "%d 行目: 届け先がありません\n", n)
 			continue
 		}
-		rules = append(rules, Rule{n, kind, conds, sinks})
+		rules = append(rules, Rule{Line: n, Kind: kind, Conds: conds, Sinks: sinks})
 	}
 	return rules, bad.String()
 }

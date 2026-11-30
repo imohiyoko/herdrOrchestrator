@@ -62,18 +62,39 @@ func rulesShow(db *store.DB, _ *notify.Q, _ RulesShowReq) (string, error) {
 		}
 		fmt.Fprintf(&w, "# 誤りのある行(飛ばしています):\n%s\n", strings.TrimRight(b.String(), "\n"))
 	}
-	if len(rules) == 0 {
+	trs := notify.TeamRules(db.DB, db.Session, rules)
+	if len(rules) == 0 && len(trs) == 0 {
 		fmt.Fprintln(&w, "(規則なし。今の決め打ちの通知だけが動きます)")
 		return w.String(), nil
 	}
-	for _, r := range rules {
+	line := func(r notify.Rule) string {
 		conds := ""
 		if len(r.Conds) > 0 {
 			conds = strings.Join(r.Conds, " ") + " "
 		}
-		fmt.Fprintf(&w, "%d 行目\t%s %s-> %s\n", r.Line, r.Kind, conds, strings.Join(r.Sinks, " "))
+		return fmt.Sprintf("%s %s-> %s", r.Kind, conds, strings.Join(r.Sinks, " "))
+	}
+	for _, r := range rules {
+		fmt.Fprintf(&w, "%d 行目\t%s\n", r.Line, line(r))
+	}
+	if len(trs) > 0 {
+		fmt.Fprintf(&w, "# チームの規則(tb team set。そのチームのチケットには全体の規則でなくこれが当たる: %s)\n", strings.Join(teamNames(trs), " "))
+		for _, r := range trs {
+			fmt.Fprintf(&w, "team:%s %d 行目\t%s\n", r.Team, r.TeamLine, line(r))
+		}
 	}
 	return w.String(), nil
+}
+
+// teamNames は notify を上書きしたチームの名前(規則の順で重なりなし)。
+func teamNames(trs []notify.Rule) []string {
+	var out []string
+	for _, r := range trs {
+		if len(out) == 0 || out[len(out)-1] != r.Team {
+			out = append(out, r.Team)
+		}
+	}
+	return out
 }
 
 // Hash は通知の本文の hash(tb notify hash。notifier agent が ack に返す)。
