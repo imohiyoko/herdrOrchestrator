@@ -31,8 +31,9 @@ var reSystem = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 type procs struct {
 	ppid map[int]int
-	tty  map[int]string
+	tty  map[int]string // 必要になった pid だけ ps -p で引く(ttyOf)。ps -A に tty を付けると、プロセスが多い機で数秒かかる
 	comm map[int]string
+	ps   string
 }
 
 func snapshot() (*procs, bool) {
@@ -40,14 +41,14 @@ func snapshot() (*procs, bool) {
 	if _, err := os.Stat(ps); err != nil {
 		ps = "/usr/bin/ps"
 	}
-	out, err := exec.Command(ps, "-A", "-o", "pid=,ppid=,tty=,comm=").Output()
+	out, err := exec.Command(ps, "-A", "-o", "pid=,ppid=,comm=").Output()
 	if err != nil {
 		return nil, false
 	}
-	p := &procs{map[int]int{}, map[int]string{}, map[int]string{}}
+	p := &procs{map[int]int{}, map[int]string{}, map[int]string{}, ps}
 	for _, line := range strings.Split(string(out), "\n") {
 		f := strings.Fields(line)
-		if len(f) < 4 {
+		if len(f) < 3 {
 			continue
 		}
 		pid, err1 := strconv.Atoi(f[0])
@@ -55,11 +56,40 @@ func snapshot() (*procs, bool) {
 		if err1 != nil || err2 != nil {
 			continue
 		}
-		p.ppid[pid], p.tty[pid] = pp, f[2]
-		p.comm[pid] = filepath.Base(strings.Join(f[3:], " "))
+		p.ppid[pid] = pp
+		p.comm[pid] = filepath.Base(strings.Join(f[2:], " "))
 	}
 	_, ok := p.ppid[os.Getpid()]
 	return p, ok
+}
+
+// ttyOf は pid の端末名を ps -p で 1 件だけ引く(結果は覚える。引けなければ "")。
+func (p *procs) ttyOf(pid int) string {
+	if t, ok := p.tty[pid]; ok {
+		return t
+	}
+	out, err := exec.Command(p.ps, "-o", "tty=", "-p", strconv.Itoa(pid)).Output()
+	t := ""
+	if err == nil {
+		t = strings.TrimSpace(string(out))
+	}
+	p.tty[pid] = t
+	return t
+}
+
+// onTTY は端末 t を使っているプロセスの pid(ps -t t)。
+func (p *procs) onTTY(t string) []int {
+	out, err := exec.Command(p.ps, "-t", t, "-o", "pid=").Output()
+	if err != nil {
+		return nil
+	}
+	var r []int
+	for _, l := range strings.Fields(string(out)) {
+		if n, e := strconv.Atoi(l); e == nil {
+			r = append(r, n)
+		}
+	}
+	return r
 }
 
 func ttyOK(t string) bool { return t != "" && t != "?" && t != "??" && t != "-" }
@@ -83,12 +113,12 @@ func (p *procs) insideHerdr(me int, anc map[int]bool) bool {
 			return true
 		}
 	}
-	mt := p.tty[me]
+	mt := p.ttyOf(me)
 	if !ttyOK(mt) {
 		return false
 	}
-	for q, t := range p.tty {
-		if t == mt && p.comm[p.ppid[q]] == "herdr" {
+	for _, q := range p.onTTY(mt) {
+		if p.comm[p.ppid[q]] == "herdr" {
 			return true
 		}
 	}
@@ -115,7 +145,7 @@ func (p *procs) inPane(pane string, me int, anc map[int]bool) int {
 	if anc[sp] {
 		return 0
 	}
-	if mt := p.tty[me]; ttyOK(mt) && p.tty[sp] == mt {
+	if mt := p.ttyOf(me); ttyOK(mt) && p.ttyOf(sp) == mt {
 		return 0
 	}
 	return 1
