@@ -10,6 +10,7 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/util"
+	"github.com/imohiyoko/herdrorchestrator/internal/teams"
 )
 
 // 役割(taskboard/lib/roles.sh の role_lookup / role_files_for / role_name_of / name_matches)。
@@ -278,7 +279,14 @@ func (r *Roles) First(name string) string {
 // Match は name_matches: 0 一致 / 1 不一致 / 2 台帳を読めず役割を確かめられない。
 //
 //	@<役割の glob>  その役割を持つ。@a+b は全部を持つ。それ以外は名前の glob
+//	team:<名前>     そのチームに入る(台帳の team か、設定 team:<名前> の members。ADR 0004)
 func (r *Roles) Match(name, pat string) int {
+	if t, ok := strings.CutPrefix(pat, "team:"); ok {
+		if got, _ := teams.Of(r.DB, r.Session, name, r.Match); got == t {
+			return 0
+		}
+		return 1
+	}
 	if !strings.HasPrefix(pat, "@") {
 		if util.Glob(pat, name) {
 			return 0

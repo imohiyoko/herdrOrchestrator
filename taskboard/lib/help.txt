@@ -307,7 +307,9 @@ tb team set <名前> [--shared] < 本文 書く(人だけ。誤りのある本�
                                        limits = max_running_agents=N max_working_agents=N(チームのメンバーだけ数える)
                                        spawn = allowed_roles=a,b max_children_per_parent=N max_depth=N model=M(親のチームで決まり、子も同じチーム)
                                        roles = <役割>=<渡す役割> ...|-(個別の役割の指定が無い agent の、対応表から決まる役割を置き換える。- は渡さない)
-                                     routes notify は書けるがまだ効かない
+                                       routes = <送り手> -> <宛先> [: <種別>=now|hold|block ...](何行でも。送り手のチームの行を全体の delivery より先に見る)
+                                       notify = <イベント> [条件 ...] -> <届け先 ...>(何行でも。このチームのチケットには全体の notify-rules でなくこれが当たる)
+                                     宛先・送り手・delivery・grants などのパターンに team:<名前> と書くと、そのチームのメンバーに当たる
 tb team rm <名前> [--shared]         設定の行を消す(人だけ。台帳とチケットの team の値は残す)
                                      agent をチームに入れるのは tb agent open <名前> --team <チーム>(台帳の team。members より優先)
 

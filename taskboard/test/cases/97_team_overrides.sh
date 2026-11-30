@@ -53,5 +53,34 @@ eq "working: the team is at its cap (1 working) → held in the outbox" "$(grep 
 out=$(HERDR_PANE_ID=wC:p1 $TB send too-3 --kind task --text hi 2>&1)
 eq "working: outside the team, the global value (0 = unlimited) applies" "$(grep -c '上限' <<<"$out") $(tosql "SELECT status FROM outbox WHERE target='too-3';")" "0 sent"
 
+# ---- routes: 送り手のチームの行を全体より先に見る。team:<名前> は宛先のパターンに書ける
+torsn() { tosql "SELECT status || ' ' || reason FROM outbox WHERE id=(SELECT MAX(id) FROM outbox);"; }
+HERDR_PANE_ID=wT:p1 $TB send too-3 --kind task --text x >/dev/null 2>&1
+eq "routes: without team routes, a worker is refused by default" "$(torsn | cut -d' ' -f1-2)" "denied default:"
+printf 'members = tow-*\nroutes = tow-* -> too-*\nroutes = !tow-* -> tocon\n' | $TB team set toweb >/dev/null
+HERDR_PANE_ID=wT:p1 $TB send too-3 --kind task --text x >/dev/null 2>&1
+eq "routes: the team line lets it through (then the policy decides)" "$(torsn | grep -c 'team:toweb tow-\* -> too-\* : task=now')" "1"
+HERDR_PANE_ID=wT:p1 $TB send tocon --kind task --text x >/dev/null 2>&1
+eq "routes: a ! line blocks" "$(torsn | grep -c 'team:toweb !tow-\* -> tocon : task=block')" "1"
+HERDR_PANE_ID=wO:p1 $TB send too-3 --kind task --text x >/dev/null 2>&1
+eq "routes: senders outside the team are not affected" "$(torsn | cut -d' ' -f1-2)" "denied default:"
+printf 'tocon -> team:toweb : task=hold\n' | $TB config set delivery >/dev/null
+HERDR_PANE_ID=wC:p1 $TB send tow-1 --kind task --text x >/dev/null 2>&1
+eq "routes: team:<name> as a target pattern in delivery" "$(torsn | grep -c 'delivery: tocon -> team:toweb : task=hold')" "1"
+HERDR_PANE_ID=wC:p1 $TB send too-3 --kind task --text x >/dev/null 2>&1
+eq "routes: team:<name> does not match others" "$(torsn | grep -c 'team:toweb')" "0"
+$TB config unset delivery >/dev/null
+
+# ---- notify: notify を書いたチームのチケットには、全体の規則でなくチームの規則が当たる
+printf 'created -> stdout\n' | $TB config set notify-rules >/dev/null
+printf 'members = tow-*\nintake = project:tonp\nnotify = created -> webui\n' | $TB team set toweb >/dev/null
+$TB add -p tonp -t team >/dev/null; e1=$(tosql "SELECT MAX(id) FROM task_events;")
+$TB add -p tono -t other >/dev/null; e2=$(tosql "SELECT MAX(id) FROM task_events;")
+eq "notify: the team's ticket gets the team rule only" "$($TB notify rules test E-$e1)" "E-$e1: 届け先 webui(当たった行: team:toweb:1)。試すだけで、何も積みません"
+eq "notify: other tickets get the global rules" "$($TB notify rules test E-$e2)" "E-$e2: 届け先 stdout(当たった行: 1)。試すだけで、何も積みません"
+eq "notify rules show: lists the team rules" "$($TB notify rules show | tail -2)" $'# チームの規則(tb team set。そのチームのチケットには全体の規則でなくこれが当たる: toweb)\nteam:toweb 1 行目\tcreated -> webui'
+eq "notify: team= in a global rule" "$(printf 'created team=toweb -> slack\n' | rc $TB config set notify-rules) $(printf 'created team=Bad -> slack\n' | rc $TB config set notify-rules)" "0 1"
+$TB config unset notify-rules >/dev/null
+
 unset HERDR_PANE_ID TB_DB TB_ROLES TB_ROLE_MODELS TB_CONFIG FAKE_AGENTS FAKE_DYNAMIC
 eval "$_to_saved"

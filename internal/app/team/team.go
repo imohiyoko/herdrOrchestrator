@@ -89,9 +89,6 @@ type TextResult struct {
 	Teams []Info `api:"teams,optional" json:"teams,omitempty"`
 }
 
-// NotYet は、本文に書けるがまだ効かせていないキー(段 3 の続きの PR で効かせる)。
-var NotYet = []string{"routes", "notify"}
-
 func badName(name string) error {
 	return define.Errorf(define.CodeInvalidArgument, "チーム名は英小文字で始まり、英小文字・数字・_・- の 32 字以内: %s", name)
 }
@@ -329,24 +326,17 @@ func showTeam(db *store.DB, in ShowReq) (TextResult, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "team %s (%s)\n", t.Name, t.Src)
-	pending := false
 	for _, k := range teams.Keys {
 		v := value(t, k)
 		if v == "" {
 			continue
-		}
-		note := ""
-		for _, x := range NotYet {
-			if x == k {
-				note, pending = "  (まだ効きません)", true
-			}
 		}
 		for j, line := range strings.Split(v, "\n") {
 			label := k
 			if j > 0 {
 				label = ""
 			}
-			fmt.Fprintf(&b, "  %-8s %s%s\n", label, line, note)
+			fmt.Fprintf(&b, "  %-8s %s\n", label, line)
 		}
 	}
 	if len(i.Members) == 0 {
@@ -370,9 +360,6 @@ func showTeam(db *store.DB, in ShowReq) (TextResult, error) {
 			f = append(f, fmt.Sprintf("%s %d", c.Status, c.N))
 		}
 		b.WriteString("チケット: " + strings.Join(f, " / ") + "\n")
-	}
-	if pending {
-		b.WriteString("(「まだ効きません」の上書きは ADR 0004 の段 3 の続きで効かせます。今は保存と表示だけです)\n")
 	}
 	res.Text = b.String()
 	return res, nil

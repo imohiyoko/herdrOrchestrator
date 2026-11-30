@@ -11,12 +11,36 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
+	"github.com/imohiyoko/herdrorchestrator/internal/teams"
 )
 
 // LoadRules は nrule_load: 効いている規則(誤りのある行は飛ばす)。
+// チームの設定(team:<名前>)に notify を書いたチームのチケットには、全体の規則でなくそのチームの規則が当たる(ADR 0004)。
 func (q *Q) LoadRules() []Rule {
 	body, _, _ := config.Lookup(q.DB, q.Sess, "notify-rules")
 	rules, _ := ParseRules(body)
+	return append(rules, TeamRules(q.DB, q.Sess, rules)...)
+}
+
+// TeamRules はチームの notify の規則。global(全体の規則)には、上書きしたチームを NotTeams に入れる(global を書き換える)。
+// 規則の Line は全体の行と重ならないよう 100000×(チームの順 + 1) + 行 にする。
+func TeamRules(db *sql.DB, session string, global []Rule) []Rule {
+	var over []string
+	var rules []Rule
+	for k, t := range teams.All(db, session) {
+		if len(t.Notify) == 0 {
+			continue
+		}
+		over = append(over, t.Name)
+		rs, _ := ParseRules(strings.Join(t.Notify, "\n"))
+		for _, r := range rs {
+			r.Team, r.TeamLine, r.Line = t.Name, r.Line, 100000*(k+1)+r.Line
+			rules = append(rules, r)
+		}
+	}
+	for i := range global {
+		global[i].NotTeams = over
+	}
 	return rules
 }
 
@@ -54,6 +78,8 @@ func where(kind string, conds []string) string {
 			}
 		case "project":
 			w += " AND t.project=" + v
+		case "team":
+			w += " AND t.team=" + v
 		case "owner":
 			w += " AND t.owner_agent=" + v
 		case "new":
@@ -130,9 +156,22 @@ type Hit struct {
 // Apply は nrule_apply: 範囲 (from, to] のイベントに規則を当てる。dry なら積まずに当たりだけを返す。
 func (q *Q) Apply(rules []Rule, from, to int64, dry bool) ([]Hit, error) {
 	var qs []string
+	label := map[int64]string{}
 	for _, r := range rules {
+		w := where(r.Kind, r.Conds)
+		if r.Team != "" {
+			w += " AND t.team=" + store.Quote(r.Team)
+		}
+		if len(r.NotTeams) > 0 {
+			var qt []string
+			for _, t := range r.NotTeams {
+				qt = append(qt, store.Quote(t))
+			}
+			w += " AND (t.team IS NULL OR t.team NOT IN (" + strings.Join(qt, ",") + "))"
+		}
+		label[int64(r.Line)] = r.Label()
 		qs = append(qs, fmt.Sprintf(`SELECT e.id AS eid, %d AS ln, %s AS sinks FROM main.task_events e JOIN tasks t ON t.id=e.task_id
-           WHERE e.herdr_session=%s AND e.id > %d AND e.id <= %d AND %s`, r.Line, store.Quote(strings.Join(r.Sinks, " ")), store.Quote(q.Sess), from, to, where(r.Kind, r.Conds)))
+           WHERE e.herdr_session=%s AND e.id > %d AND e.id <= %d AND %s`, r.Line, store.Quote(strings.Join(r.Sinks, " ")), store.Quote(q.Sess), from, to, w))
 	}
 	if len(qs) == 0 {
 		return nil, nil
@@ -161,7 +200,11 @@ func (q *Q) Apply(rules []Rule, from, to int64, dry bool) ([]Hit, error) {
 				h.Sinks = strings.TrimPrefix(h.Sinks+" "+s, " ")
 			}
 		}
-		h.Lines = strings.TrimPrefix(h.Lines+","+strconv.FormatInt(ln, 10), ",")
+		l := label[ln]
+		if l == "" {
+			l = strconv.FormatInt(ln, 10)
+		}
+		h.Lines = strings.TrimPrefix(h.Lines+","+l, ",")
 	}
 	rows.Close()
 	if dry {
