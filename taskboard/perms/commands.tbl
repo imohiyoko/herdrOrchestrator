@@ -205,6 +205,13 @@ review.submit            cmd:review:submit            allow       allow       en
 review-submit            cmd:review:submit            allow       allow       entry
 review-pack              cmd:review:pack              allow       allow       entry
 
+# --- team(ADR 0004 の段 3。設定 team:<名前> を書くのは人だけ)
+team                     cmd:team:help                allow       allow       entry
+team.list                cmd:team:list                allow       allow       entry
+team.show                cmd:team:show                allow       allow       entry
+team.set                 cmd:team:set                 deny        allow       inner
+team.rm                  cmd:team:rm                  deny        allow       inner
+
 # --- handoff
 handoff                  cmd:handoff:write            allow       allow       entry
 

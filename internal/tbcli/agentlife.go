@@ -161,10 +161,10 @@ func cmdAgentRestart(args []string, w, stderr io.Writer) error {
 
 func cmdAgentNew(args []string, w, stderr io.Writer) error {
 	if len(args) < 1 || strings.HasPrefix(args[0], "-") {
-		return usage("agent-new <名前> [--cwd D] [--kind K] [--model M] [--role R] [--prompt P] [--killable yes|no]")
+		return usage("agent-new <名前> [--cwd D] [--kind K] [--model M] [--role R] [--team T] [--prompt P] [--killable yes|no]")
 	}
 	name := args[0]
-	cwd, model, role, prompt, kill, kind := "", "", "", "", "unknown", kindDefault
+	cwd, model, role, team, prompt, kill, kind := "", "", "", "", "", "unknown", kindDefault
 	if err := validAgentName(name); err != nil {
 		return err
 	}
@@ -180,6 +180,8 @@ func cmdAgentNew(args []string, w, stderr io.Writer) error {
 			dst = &model
 		case "--role":
 			dst = &role
+		case "--team":
+			dst = &team
 		case "--prompt":
 			dst = &prompt
 		case "--killable":
@@ -203,7 +205,7 @@ func cmdAgentNew(args []string, w, stderr io.Writer) error {
 		return err
 	}
 	// 入力・役割・上限の確かめと承認は agent.new が行う(承認待ちに積む前に、その kind でできない依頼は止める)
-	in := agent.NewReq{Name: name, Cwd: agent.NormalizeCwd(cwd), Kind: kind, Model: model, Role: role, Prompt: prompt, Killable: kill}
+	in := agent.NewReq{Name: name, Cwd: agent.NormalizeCwd(cwd), Kind: kind, Model: model, Role: role, Team: team, Prompt: prompt, Killable: kill}
 	var res agent.NewResult
 	if err := callAppW(db, app.PrincipalOf(by), stderr, "agent.new", in, &res); err != nil {
 		return err

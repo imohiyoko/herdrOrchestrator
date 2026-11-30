@@ -33,6 +33,7 @@ import (
 	apprecipe "github.com/imohiyoko/herdrorchestrator/internal/app/recipe"
 	appreminder "github.com/imohiyoko/herdrorchestrator/internal/app/reminder"
 	appreview "github.com/imohiyoko/herdrorchestrator/internal/app/review"
+	appteam "github.com/imohiyoko/herdrorchestrator/internal/app/team"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 )
 
@@ -60,6 +61,7 @@ func Ops(env *app.Env) []app.Op {
 	ops = append(ops, appproposal.Ops(env)...)
 	ops = append(ops, appproxy.Ops(env)...)
 	ops = append(ops, appreview.Ops(env)...)
+	ops = append(ops, appteam.Ops(env)...)
 	return ops
 }
 
