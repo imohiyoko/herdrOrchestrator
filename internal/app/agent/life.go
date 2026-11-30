@@ -240,22 +240,23 @@ func TeamRunningWhy(db *store.DB, team string, add int) string {
 
 // TeamCount は台帳の agent のうち、cond に当たりチーム team に入る者の数。
 func TeamCount(db *store.DB, team, cond string) int {
-	rows, err := db.Query(`SELECT name FROM agents WHERE ` + cond)
+	rows, err := db.Query(`SELECT name, COALESCE(team,'') FROM agents WHERE ` + cond)
 	if err != nil {
 		return 0
 	}
-	var names []string
+	var names [][2]string
 	for rows.Next() {
-		var n string
-		if rows.Scan(&n) == nil {
-			names = append(names, n)
+		var n, t string
+		if rows.Scan(&n, &t) == nil {
+			names = append(names, [2]string{n, t})
 		}
 	}
 	rows.Close()
 	r := agents.NewRoles(db.DB, db.Session)
+	all := teams.All(db.DB, db.Session) // チームの設定は 1 回だけ読む
 	c := 0
 	for _, n := range names {
-		if t, _ := teams.Of(db.DB, db.Session, n, r.Match); t == team {
+		if t, _ := teams.OfAmong(all, n[1], n[0], r.Match); t == team {
 			c++
 		}
 	}

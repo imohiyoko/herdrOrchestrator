@@ -403,7 +403,16 @@ func Of(db *sql.DB, session, agent string, match Matcher) (team, src string) {
 	if t := Registered(db, agent); t != "" {
 		return t, "ledger"
 	}
-	for _, t := range All(db, session) {
+	return OfAmong(All(db, session), "", agent, match)
+}
+
+// OfAmong は Of と同じ決まり方を、読んであるチーム all(名前の順)と台帳の値 ledger で決める
+// (多くの agent を続けて決めるとき、チームの設定を 1 回だけ読むため)。
+func OfAmong(all []Team, ledger, agent string, match Matcher) (team, src string) {
+	if ledger != "" {
+		return ledger, "ledger"
+	}
+	for _, t := range all {
 		if p, ok := t.MemberPattern(agent, match); ok {
 			return t.Name, "members:" + p
 		}

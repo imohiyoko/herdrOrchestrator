@@ -86,6 +86,8 @@ func NewWith(ctx context.Context, db *store.DB, spec NewSpec, stderr io.Writer) 
 	}
 	if spec.Team != "" {
 		if _, err := db.Exec(`UPDATE main.agents SET team=? WHERE herdr_session=? AND name=?`, spec.Team, db.Session, name); err != nil {
+			// 起動の失敗と同じく登録の行を残さない(残すと次の同期で stopped になり、同じ名前で作り直せなくなる)
+			_, _ = db.Exec(`DELETE FROM main.agents WHERE herdr_session=? AND name=?`, db.Session, name)
 			return Result{Code: 1, Out: err.Error()}
 		}
 	}

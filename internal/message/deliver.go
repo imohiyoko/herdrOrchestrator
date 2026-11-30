@@ -266,13 +266,17 @@ func SendGate(db *sql.DB, session, target string, stderr io.Writer) bool {
 	if err != nil {
 		return true
 	}
+	var all []teams.Team
+	if team != "" {
+		all = teams.All(db, session) // チームの設定は 1 回だけ読む
+	}
 	working, st, found := 0, "", false
 	for _, a := range as {
 		s, _ := a.AgentStatus.(string)
 		if s == "working" && agents.NameRE.MatchString(a.Name) {
 			if team == "" {
 				working++
-			} else if t, _ := teams.Of(db, session, a.Name, roles.Match); t == team {
+			} else if t, _ := teams.OfAmong(all, teams.Registered(db, a.Name), a.Name, roles.Match); t == team {
 				working++
 			}
 		}
