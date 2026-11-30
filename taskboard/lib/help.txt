@@ -312,6 +312,14 @@ tb team set <名前> [--shared] < 本文 書く(人だけ。誤りのある本�
                                      宛先・送り手・delivery・grants などのパターンに team:<名前> と書くと、そのチームのメンバーに当たる
 tb team rm <名前> [--shared]         設定の行を消す(人だけ。台帳とチケットの team の値は残す)
                                      agent をチームに入れるのは tb agent open <名前> --team <チーム>(台帳の team。members より優先)
+tb team ask <名前> --title T [-p P] [--type T] [--priority P] [--desc D] [--label L ...] [--parent T-..]
+                                     チームの受付にチケットを作って仕事を頼む(標準出力に ID)。-p が無ければ受付の最初の project。
+                                     --parent は頼んだ側のチケット: 子が親を blocks で止め、子が全部終わるまで agent は親を done にできない(人は通る)。
+                                     頼めるのは人・各チームの lead と、自分のチームの routes に <自分> -> team:<名前> がある agent
+tb team assign <T-..> <agent>        チームのチケットの担当を決める(人とそのチームの lead だけ)
+                                     知らせは次のまとめ(tb digest)で届く: 受付に入った → lead、担当が決まった → 担当、
+                                     頼んだ子が done / blocked / 質問 → 親の担当(いなければ親のチームの lead、それも無ければ親を作った agent)
+                                     仕事の依頼はチケット(tb team ask / assign)、tb send は指示・確認の連絡に使う
 
 他の人への調査依頼(human_handoff が on のときだけ。agent は誰にも連絡しない):
 tb handoff write <task-id>   人が貼る依頼文(目的・必要なアクセス・期限・返し先)を data/handoff/<task-id>.md に書くだけ。何も送らない。

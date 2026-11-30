@@ -73,7 +73,15 @@ func editOps(env *app.Env) []app.Op {
 	update := app.Command(env, "ticket.update",
 		entryGate("cmd:ticket:update", "tb update", func(v any) error { return needID(v.(UpdateReq).ID) }),
 		func(ctx context.Context, in UpdateReq) (UpdateResult, error) {
-			return withWriter(env, who(ctx), true, func(w *writer) (UpdateResult, error) {
+			by := who(ctx)
+			return withWriter(env, by, true, func(w *writer) (UpdateResult, error) {
+				for _, c := range in.Changes {
+					if c.Field == "status" && w.st.Is(c.Value, "done") {
+						if err := doneGuard(w.db, w.st, by, in.ID); err != nil {
+							return UpdateResult{}, err
+						}
+					}
+				}
 				u, err := tickets.Update(w.db, w.st, in.ID, in.Changes, env.Warner(), w.now)
 				if err == nil && u.Status != "" && w.st.Is(u.Status, "done") && !w.st.Is(u.From, "done") {
 					notify.TaskDone(w.db.DB, w.db.Session, in.ID)

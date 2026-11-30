@@ -84,7 +84,11 @@ func stateOps(env *app.Env) []app.Op {
 			return nil
 		}),
 		func(ctx context.Context, in DoneReq) (StateResult, error) {
-			return change(env, who(ctx), in.ID, func(w *writer) error {
+			by := who(ctx)
+			return change(env, by, in.ID, func(w *writer) error {
+				if err := doneGuard(w.db, w.st, by, in.ID); err != nil {
+					return err
+				}
 				if err := tickets.Done(w.db, w.st, in.ID, nonBlank(in.Deliverables), in.Summary, w.now); err != nil {
 					return err
 				}

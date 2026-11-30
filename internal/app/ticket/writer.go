@@ -32,3 +32,21 @@ func change(env *app.Env, who, id string, f func(*writer) error, cat string) (St
 	notify.TicketRules(db.DB, db.Session, w.st)
 	return StateResult{ID: id, Status: w.st.Main(cat)}, nil
 }
+
+// doneGuard は agent がチケットを done の分類へ動かす前の確かめ: 先に終わらせるタスク(blocks)が残っていれば断る。
+// 人は通す(上書きは人だけ。ADR 0004 の段 4)。
+func doneGuard(db *store.DB, st tickets.StatusSet, who, id string) error {
+	if who == "human" || who == "" {
+		return nil
+	}
+	if b := tickets.OpenBlockers(db.DB, st, id); b != "" {
+		return &tickets.Refused{Msg: "done にできません(先に終わらせるタスクがあります: " + b + "。終わるのを待つか、人が done にする): " + id}
+	}
+	return nil
+}
+
+// Write は DB を開き、履歴の主体を who で作り直して f を呼び、通知の規則を流す。ほかのサービスの操作がチケットを書くときに使う
+// (tb team ask / assign)。f の誤りは tickets の断り(Refused など)なら tb の終了コード 1 / 2 の誤りにする。
+func Write[T any](env *app.Env, who string, f func(db *store.DB, st tickets.StatusSet, now string) (T, error)) (T, error) {
+	return withWriter(env, who, true, func(w *writer) (T, error) { return f(w.db, w.st, w.now) })
+}

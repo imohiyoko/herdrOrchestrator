@@ -211,6 +211,8 @@ team.list                cmd:team:list                allow       allow       en
 team.show                cmd:team:show                allow       allow       entry
 team.set                 cmd:team:set                 deny        allow       inner
 team.rm                  cmd:team:rm                  deny        allow       inner
+team.ask                 cmd:team:ask                 allow       allow       entry
+team.assign              cmd:team:assign              allow       allow       entry
 
 # --- handoff
 handoff                  cmd:handoff:write            allow       allow       entry
