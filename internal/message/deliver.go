@@ -17,6 +17,7 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/transport"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/util"
 	"github.com/imohiyoko/herdrorchestrator/internal/limits"
+	"github.com/imohiyoko/herdrorchestrator/internal/teams"
 )
 
 // 届け方(taskboard/lib/send.sh の delivery_mode / outbox_deliver)。送信のコマンドは internal/tbcli の message.go。
@@ -246,8 +247,18 @@ func deliveryRules(j *approval.Judge, rules []string, from, to, kind string, exa
 }
 
 // SendGate は limits_send_gate: 作業中の agent が上限なら理由を stderr に出して false。
+// 宛先のチームが max_working_agents を上書きしていれば(設定 team:<名前> の limits)、そのチームのメンバーだけを数えて比べる(ADR 0004)。
 func SendGate(db *sql.DB, session, target string, stderr io.Writer) bool {
 	max, lim := limits.Load(db, session).Max("max_working_agents")
+	roles := agents.NewRoles(db, session)
+	team := ""
+	if t, ok := roles.TeamOf(target); ok {
+		if v, ok := t.Limit("max_working_agents"); ok {
+			team = t.Name
+			n, l := limits.Cap(v)
+			max, lim = n, l && n > 0 // 0 は全体と同じく無制限
+		}
+	}
 	if !lim {
 		return true
 	}
@@ -255,18 +266,30 @@ func SendGate(db *sql.DB, session, target string, stderr io.Writer) bool {
 	if err != nil {
 		return true
 	}
+	var all []teams.Team
+	if team != "" {
+		all = teams.All(db, session) // チームの設定は 1 回だけ読む
+	}
 	working, st, found := 0, "", false
 	for _, a := range as {
 		s, _ := a.AgentStatus.(string)
 		if s == "working" && agents.NameRE.MatchString(a.Name) {
-			working++
+			if team == "" {
+				working++
+			} else if t, _ := teams.OfAmong(all, teams.Registered(db, a.Name), a.Name, roles.Match); t == team {
+				working++
+			}
 		}
 		if a.Name == target && !found { // 同じ名前は最初の 1 件で決める
 			st, found = s, true
 		}
 	}
 	if working >= max && st != "working" {
-		fmt.Fprintf(stderr, "tb: 作業中の agent が上限です(作業中 %d、max_working_agents=%d)。'%s' への送信は outbox で待たせます(tb flush で再送)\n", working, max, target)
+		if team != "" {
+			fmt.Fprintf(stderr, "tb: チーム %s の作業中の agent が上限です(作業中 %d、チームの max_working_agents=%d)。'%s' への送信は outbox で待たせます(tb flush で再送)\n", team, working, max, target)
+		} else {
+			fmt.Fprintf(stderr, "tb: 作業中の agent が上限です(作業中 %d、max_working_agents=%d)。'%s' への送信は outbox で待たせます(tb flush で再送)\n", working, max, target)
+		}
 		return false
 	}
 	return true

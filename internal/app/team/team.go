@@ -90,7 +90,7 @@ type TextResult struct {
 }
 
 // NotYet は、本文に書けるがまだ効かせていないキー(段 3 の続きの PR で効かせる)。
-var NotYet = []string{"model", "limits", "spawn", "routes", "notify", "roles"}
+var NotYet = []string{"routes", "notify"}
 
 func badName(name string) error {
 	return define.Errorf(define.CodeInvalidArgument, "チーム名は英小文字で始まり、英小文字・数字・_・- の 32 字以内: %s", name)
@@ -215,26 +215,33 @@ func rm(db *store.DB, who string, in RmReq) (Result, error) {
 	return Result{Name: in.Name, Source: source(db, in.Name)}, nil
 }
 
-// members は台帳の agent のうち、そのチームに入る者(名前の順)。
-func members(db *store.DB, name string) []Member {
-	rows, err := db.Query(`SELECT name, COALESCE(state,'') FROM agents ORDER BY name`)
+// ledgerRow は台帳の 1 行(名前・状態・台帳の team)。
+type ledgerRow struct{ name, state, team string }
+
+// ledger は台帳の agent(名前の順)。
+func ledger(db *store.DB) []ledgerRow {
+	rows, err := db.Query(`SELECT name, COALESCE(state,''), COALESCE(team,'') FROM agents ORDER BY name`)
 	if err != nil {
 		return nil
 	}
-	type row struct{ n, s string }
-	var all []row
+	defer rows.Close()
+	var out []ledgerRow
 	for rows.Next() {
-		var r row
-		if rows.Scan(&r.n, &r.s) == nil {
-			all = append(all, r)
+		var r ledgerRow
+		if rows.Scan(&r.name, &r.state, &r.team) == nil {
+			out = append(out, r)
 		}
 	}
-	rows.Close()
+	return out
+}
+
+// membership は台帳の agent ごとのチーム(チーム名 → メンバー)。チームの設定と台帳は 1 回だけ読む。
+func membership(db *store.DB, all []teams.Team) map[string][]Member {
 	roles := agents.NewRoles(db.DB, db.Session)
-	var out []Member
-	for _, r := range all {
-		if t, by := teams.Of(db.DB, db.Session, r.n, roles.Match); t == name {
-			out = append(out, Member{Name: r.n, State: r.s, By: by})
+	out := map[string][]Member{}
+	for _, r := range ledger(db) {
+		if t, by := teams.OfAmong(all, r.team, r.name, roles.Match); t != "" {
+			out[t] = append(out[t], Member{Name: r.name, State: r.state, By: by})
 		}
 	}
 	return out
@@ -256,9 +263,9 @@ func ticketCounts(db *store.DB, name string) []Count {
 	return out
 }
 
-func info(db *store.DB, t teams.Team) Info {
+func info(db *store.DB, t teams.Team, ms map[string][]Member) Info {
 	i := Info{Name: t.Name, Source: t.Src, Intake: t.Intake.String(), Lead: t.Lead, Values: []Value{},
-		Members: members(db, t.Name), Tickets: ticketCounts(db, t.Name)}
+		Members: ms[t.Name], Tickets: ticketCounts(db, t.Name)}
 	for _, k := range teams.Keys {
 		if v := value(t, k); v != "" {
 			i.Values = append(i.Values, Value{k, v})
@@ -313,7 +320,7 @@ func showTeam(db *store.DB, in ShowReq) (TextResult, error) {
 	if !ok {
 		return TextResult{}, define.Errorf(define.CodeNotFound, "チーム %s の設定がありません(tb team list で一覧、tb team set %s < 本文 で作る)", in.Name, in.Name)
 	}
-	i := info(db, t)
+	i := info(db, t, membership(db, teams.All(db.DB, db.Session)))
 	res := TextResult{Teams: []Info{i}}
 	if in.JSON {
 		b, _ := json.Marshal(i)
@@ -373,8 +380,10 @@ func showTeam(db *store.DB, in ShowReq) (TextResult, error) {
 
 func listTeams(db *store.DB, in ListReq) (TextResult, error) {
 	var res TextResult
-	for _, t := range teams.All(db.DB, db.Session) {
-		res.Teams = append(res.Teams, info(db, t))
+	all := teams.All(db.DB, db.Session)
+	ms := membership(db, all)
+	for _, t := range all {
+		res.Teams = append(res.Teams, info(db, t, ms))
 	}
 	if in.JSON {
 		out := res.Teams

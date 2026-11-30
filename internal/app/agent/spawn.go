@@ -39,6 +39,7 @@ type SpawnPolicy struct {
 	depth       int
 	model       string
 	denyParents []string
+	team        string // 親のチーム(LoadSpawnPolicyFor。子も同じチームに入る)
 }
 
 func LoadSpawnPolicy(db *store.DB) SpawnPolicy {
@@ -72,6 +73,34 @@ func LoadSpawnPolicy(db *store.DB) SpawnPolicy {
 	// max_children_* は limits の spawn_max_per_parent / spawn_max_total が優先(limits_override_spawn)
 	set := limits.Load(db.DB, db.Session)
 	p.per, p.total = spawnCap(set.Get("spawn_max_per_parent")), spawnCap(set.Get("spawn_max_total"))
+	return p
+}
+
+// LoadSpawnPolicyFor は親 parent のチームの spawn(設定 team:<名前>)で上書きした規則(チームの値 > 全体。ADR 0004)。
+// チームで書けるのは allowed_roles / max_children_per_parent / max_depth / model。子の数の全体の上限(max_children_total)は全体のまま。
+func LoadSpawnPolicyFor(db *store.DB, parent string) SpawnPolicy {
+	p := LoadSpawnPolicy(db)
+	t, ok := agents.TeamOf(db.DB, db.Session, parent)
+	if !ok {
+		return p
+	}
+	if v, ok := t.SpawnValue("allowed_roles"); ok {
+		p.roles = strings.Fields(strings.ReplaceAll(v, ",", " "))
+	}
+	if v, ok := t.SpawnValue("max_children_per_parent"); ok {
+		p.per = spawnCap(v)
+	}
+	if v, ok := t.SpawnValue("max_depth"); ok {
+		if limits.IsUnlimited(v) {
+			p.depth = -1
+		} else if reSpawnDigits.MatchString(v) {
+			p.depth, _ = strconv.Atoi(v)
+		}
+	}
+	if v, ok := t.SpawnValue("model"); ok && ModelRE.MatchString(v) {
+		p.model = v
+	}
+	p.team = t.Name
 	return p
 }
 
@@ -237,6 +266,9 @@ func SpawnCheck(db *store.DB, st tickets.StatusSet, p SpawnPolicy, parent, role,
 	if max, lim := limits.Load(db.DB, db.Session).Max("max_running_agents"); lim && running >= max {
 		return fmt.Sprintf("動作中の agent が上限です(動作中 %d、max_running_agents=%d)。人が tb agent-shed の候補を止めるか、tb limits set max_running_agents <数>", running, max), live
 	}
+	if why := TeamRunningWhy(db, p.team, 1); why != "" {
+		return why, live
+	}
 	return "", live
 }
 
@@ -273,7 +305,7 @@ func SpawnRecheck(db *store.DB, st tickets.StatusSet, id int64, parent, role, ta
 	if role == "" {
 		role = "-" // 役割なしで要求した子(args の role は空)
 	}
-	why, _ := SpawnCheck(db, st, LoadSpawnPolicy(db), parent, role, task, id)
+	why, _ := SpawnCheck(db, st, LoadSpawnPolicyFor(db, parent), parent, role, task, id)
 	return why
 }
 
@@ -334,7 +366,7 @@ func spawnOp(env *app.Env) app.Op {
 func spawn(env *app.Env, db *store.DB, parent string, in SpawnReq) (SpawnResult, error) {
 	role, task, brief := in.Role, in.Task, in.Brief
 	st := tickets.LoadStatuses(db.DB, db.Session)
-	p := LoadSpawnPolicy(db)
+	p := LoadSpawnPolicyFor(db, parent)
 	why, live := SpawnCheck(db, st, p, parent, role, task, 0)
 	if why != "" {
 		return SpawnResult{}, spawnDenied("[spawn.denied] " + config.Msg(db.DB, db.Session, "spawn.denied", "agent-spawn を拒否しました: {why}", "why="+why))
@@ -361,8 +393,12 @@ func spawn(env *app.Env, db *store.DB, parent string, in SpawnReq) (SpawnResult,
 	}
 	canSpawn := p.depth < 0 || spawnDepthOf(db, parent)+2 <= p.depth // 子の深さ(親 + 1)のさらに下を立てられるか
 	prompt := spawnPrompt(parent, name, role, task, util.Oneline(brief, BriefMax), canSpawn)
-	opArgs := jsonArgs("cwd", cwd, "model", p.model, "role", arole, "prompt", prompt, "killable", "unknown",
-		"spawn", map[string]string{"parent": parent, "task": task})
+	kv := []any{"cwd", cwd, "model", p.model, "role", arole, "prompt", prompt, "killable", "unknown",
+		"spawn", map[string]string{"parent": parent, "task": task}}
+	if p.team != "" {
+		kv = append(kv, "team", p.team)
+	}
+	opArgs := jsonArgs(kv...)
 	why, rule := "", ""
 	if SpawnFrozen(db) {
 		why = "spawn-freeze 中"
@@ -393,7 +429,8 @@ func spawn(env *app.Env, db *store.DB, parent string, in SpawnReq) (SpawnResult,
 		q := env.QOf(db.DB, "agent_ops", id)
 		return SpawnResult{Name: name, Pending: &app.Pending{Route: "L", ID: lid, Message: lid + " pending " + q + " (承認待ち: tb approval approve " + q + ")"}}, nil
 	}
-	r := New(db, name, cwd, p.model, arole, prompt, "unknown", parent, parent, task, KindDefault, env.Warner())
+	r := NewWith(context.Background(), db, NewSpec{Name: name, Cwd: cwd, Model: p.model, Role: arole, Team: p.team, Prompt: prompt, Kill: "unknown",
+		By: parent, SpawnedBy: parent, SpawnTask: task, Kind: KindDefault}, env.Warner())
 	agents.RecordOp(db.DB, db.Session, "new", name, opArgs, parent, r.Code, r.Out+" / policy: spawn-policy ok, 認可 "+rule)
 	if err := r.Err(); err != nil {
 		return SpawnResult{}, err

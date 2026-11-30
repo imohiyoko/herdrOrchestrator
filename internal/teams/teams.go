@@ -39,7 +39,8 @@ var multi = []string{"routes", "notify"}
 var LimitKeys = []string{"max_running_agents", "max_working_agents"}
 
 // SpawnKeys はチームで上書きできる spawn-policy のキー。
-var SpawnKeys = []string{"allowed_roles", "max_children_per_parent", "max_children_total", "max_depth", "model"}
+// 子の数の全体の上限(max_children_total)は全体のまま(チームでは変えない)。
+var SpawnKeys = []string{"allowed_roles", "max_children_per_parent", "max_depth", "model"}
 
 var (
 	// NameRE はチーム名(agent 名と同じ形)。
@@ -402,7 +403,16 @@ func Of(db *sql.DB, session, agent string, match Matcher) (team, src string) {
 	if t := Registered(db, agent); t != "" {
 		return t, "ledger"
 	}
-	for _, t := range All(db, session) {
+	return OfAmong(All(db, session), "", agent, match)
+}
+
+// OfAmong は Of と同じ決まり方を、読んであるチーム all(名前の順)と台帳の値 ledger で決める
+// (多くの agent を続けて決めるとき、チームの設定を 1 回だけ読むため)。
+func OfAmong(all []Team, ledger, agent string, match Matcher) (team, src string) {
+	if ledger != "" {
+		return ledger, "ledger"
+	}
+	for _, t := range all {
 		if p, ok := t.MemberPattern(agent, match); ok {
 			return t.Name, "members:" + p
 		}

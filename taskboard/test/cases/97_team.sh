@@ -30,7 +30,7 @@ cat >"$TMP/tm-web.conf" <<'EOF'
 intake  = project:tmweb type:bug,task
 lead    = tmlead
 members = tmw-* @tmrole
-model   = sonnet       # まだ効かない
+model   = sonnet       # コメント
 limits  = max_working_agents=3
 routes  = @worker -> team:web
 routes  = tmlead -> tmw-*
@@ -47,7 +47,7 @@ eq "team set: history row" "$(tmsql "SELECT how FROM config_changes WHERE key='t
 eq "team show: not found → 1" "$(rc $TB team show nope)" "1"
 out=$(HERDR_PANE_ID=wW:p1 $TB team show web)
 eq "team show: from an agent pane, header" "$(head -1 <<<"$out")" "team web (db:default)"
-eq "team show: values and the not-yet note" "$(grep -c 'まだ効きません' <<<"$out") $(grep -c '^  routes   @worker -> team:web' <<<"$out") $(grep -c '^           tmlead -> tmw-\*' <<<"$out")" "7 1 1"
+eq "team show: values and the not-yet note" "$(grep -c 'まだ効きません' <<<"$out") $(grep -c '^  routes   @worker -> team:web' <<<"$out") $(grep -c '^           tmlead -> tmw-\*' <<<"$out")" "4 1 1"
 eq "team show --json: intake / lead" "$($TB team show web --json | jq -r '[.intake, .lead, (.values[] | select(.key=="model") | .value)] | join(" ")')" "project:tmweb type:bug,task tmlead sonnet"
 eq "team list: three teams, by name" "$($TB team list | cut -f1,2)" $'api\tlead=-\nweb\tlead=tmlead\nzeta\tlead=-'
 

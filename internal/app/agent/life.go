@@ -22,6 +22,7 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/transport"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/util"
 	"github.com/imohiyoko/herdrorchestrator/internal/limits"
+	"github.com/imohiyoko/herdrorchestrator/internal/teams"
 	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
@@ -98,12 +99,16 @@ func LaunchArgs(kind, sess, model string) []string {
 
 // RoleModelFor は role_model_for: 設定 role-models で、名前(name:<glob>)か役割の glob に当たるモデル。
 // reg が空でなければ台帳の role の代わりに使う(role_name_of の第 2 引数)。
+// チームの model(設定 team:<名前>)は role-models より先に効く(agent の個別の --model > チーム > 全体。ADR 0004)。
 func RoleModelFor(db *store.DB, name, reg string) string {
+	r := agents.NewRoles(db.DB, db.Session)
+	if t, ok := r.TeamOf(name); ok && t.Model != "" {
+		return t.Model
+	}
 	body, _, ok := config.Lookup(db.DB, db.Session, "role-models")
 	if !ok {
 		return ""
 	}
-	r := agents.NewRoles(db.DB, db.Session)
 	var have []string
 	if reg != "" {
 		have = r.FilesForReg(name, reg)
@@ -206,6 +211,67 @@ func RefuseRunning(db *store.DB, add int, stderr io.Writer) bool {
 		return true
 	}
 	return false
+}
+
+// TeamRunningWhy は、チーム team の max_running_agents(設定 team:<名前> の limits)を、動作中のメンバーが add 増えると超えるなら理由。
+// チームが空・上書きが無ければ空(全体の max_running_agents は RefuseRunning が見る)。数えるのは台帳で動作中のメンバーだけ。
+func TeamRunningWhy(db *store.DB, team string, add int) string {
+	if team == "" {
+		return ""
+	}
+	t, ok := teams.Load(db.DB, db.Session, team)
+	if !ok {
+		return ""
+	}
+	v, ok := t.Limit("max_running_agents")
+	if !ok {
+		return ""
+	}
+	max, lim := limits.Cap(v)
+	if !lim {
+		return ""
+	}
+	n := TeamCount(db, team, `state='running'`)
+	if limits.Exceeds(n+add, max, lim) {
+		return fmt.Sprintf("チーム %s の動作中の agent が上限です(動作中 %d、チームの max_running_agents=%d)。何も作りません。止める候補は tb agent-shed、上限を変えるのは人(tb team set %s)", team, n, max, team)
+	}
+	return ""
+}
+
+// TeamCount は台帳の agent のうち、cond に当たりチーム team に入る者の数。
+func TeamCount(db *store.DB, team, cond string) int {
+	rows, err := db.Query(`SELECT name, COALESCE(team,'') FROM agents WHERE ` + cond)
+	if err != nil {
+		return 0
+	}
+	var names [][2]string
+	for rows.Next() {
+		var n, t string
+		if rows.Scan(&n, &t) == nil {
+			names = append(names, [2]string{n, t})
+		}
+	}
+	rows.Close()
+	r := agents.NewRoles(db.DB, db.Session)
+	all := teams.All(db.DB, db.Session) // チームの設定は 1 回だけ読む
+	c := 0
+	for _, n := range names {
+		if t, _ := teams.OfAmong(all, n[1], n[0], r.Match); t == team {
+			c++
+		}
+	}
+	return c
+}
+
+// NewTeam は作る agent のチーム: 指定(--team)> members に当たる最初のチーム(役割は要求された role で比べる)。
+func NewTeam(db *store.DB, name, team, role string) string {
+	if team != "" {
+		return team
+	}
+	r := agents.NewRoles(db.DB, db.Session)
+	r.Hint(name, role)
+	t, _ := teams.Of(db.DB, db.Session, name, r.Match)
+	return t
 }
 
 // DefaultCwd は AGENT_CWD(TB_AGENT_CWD、既定は TB_ROOT/..)。

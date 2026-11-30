@@ -302,7 +302,12 @@ tb team list [--json]                チームの一覧(指揮役・受付の条
 tb team show <名前> [--json]         設定・メンバー(台帳の team か members で決まる)・チームのチケットの数
 tb team set <名前> [--shared] < 本文 書く(人だけ。誤りのある本文は書かない)。1 行 1 つ <キー> = <値>:
                                      intake = project:web type:bug,task label:ui(作ったチケットの team はこの条件で決まる。当たる最初のチーム、名前の順)
-                                     lead = <agent>  members = <glob か @役割 ...>  model limits spawn routes notify roles(上書き。まだ効かない)
+                                     lead = <agent>  members = <glob か @役割 ...>
+                                     上書き(agent の個別の値 > チーム > 全体): model = <モデル>(role-models より先)
+                                       limits = max_running_agents=N max_working_agents=N(チームのメンバーだけ数える)
+                                       spawn = allowed_roles=a,b max_children_per_parent=N max_depth=N model=M(親のチームで決まり、子も同じチーム)
+                                       roles = <役割>=<渡す役割> ...|-(個別の役割の指定が無い agent の、対応表から決まる役割を置き換える。- は渡さない)
+                                     routes notify は書けるがまだ効かない
 tb team rm <名前> [--shared]         設定の行を消す(人だけ。台帳とチケットの team の値は残す)
                                      agent をチームに入れるのは tb agent open <名前> --team <チーム>(台帳の team。members より優先)
 

@@ -222,9 +222,19 @@ func (r *Roles) filesFor(name string, given *string, strict bool) ([]string, boo
 			return found, true
 		}
 	}
+	// ここから先は個別の指定(役割の名前の定義・台帳の role)が無い agent。チームの roles がこの段で効く(ADR 0004)
+	found := r.mapFor(name)
+	if t, ok := r.teamForRoles(name); ok && (t.RolesNone || len(t.Roles) > 0) {
+		return r.teamRoles(t, found), true
+	}
+	return found, true
+}
+
+// mapFor は対応表(role-map / map.conf)で agent 名に当たる最初の行の役割。
+func (r *Roles) mapFor(name string) []string {
 	body, ok := r.Lookup("@map")
 	if !ok {
-		return nil, true
+		return nil
 	}
 	for _, line := range strings.Split(body, "\n") {
 		k, v, _ := strings.Cut(line, "=")
@@ -235,10 +245,10 @@ func (r *Roles) filesFor(name string, given *string, strict bool) ([]string, boo
 			continue
 		}
 		if util.Glob(pat, name) {
-			return r.list(v), true
+			return r.list(v)
 		}
 	}
-	return nil, true
+	return nil
 }
 
 func cutHash(s string) string {
