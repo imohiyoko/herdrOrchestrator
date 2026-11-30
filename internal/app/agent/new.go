@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -262,6 +263,10 @@ func newPre(env *app.Env, who string, in NewReq) error {
 		}
 		var b bytes.Buffer
 		if RefuseRunning(db, 1, &b) { // 動作中が上限なら、承認待ちにも積まず拒否(max_running_agents)
+			return struct{}{}, limitErr(&b)
+		}
+		if why := TeamRunningWhy(db, NewTeam(db, in.Name, in.Team, in.Role), 1); why != "" { // チームの上限(ADR 0004)
+			fmt.Fprintln(&b, "tb: "+why)
 			return struct{}{}, limitErr(&b)
 		}
 		return struct{}{}, nil

@@ -90,7 +90,7 @@ type TextResult struct {
 }
 
 // NotYet は、本文に書けるがまだ効かせていないキー(段 3 の続きの PR で効かせる)。
-var NotYet = []string{"model", "limits", "spawn", "routes", "notify", "roles"}
+var NotYet = []string{"routes", "notify"}
 
 func badName(name string) error {
 	return define.Errorf(define.CodeInvalidArgument, "チーム名は英小文字で始まり、英小文字・数字・_・- の 32 字以内: %s", name)

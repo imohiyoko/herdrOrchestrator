@@ -11,6 +11,7 @@
   2. **「チーム」を設定の単位として足す**: チームは「受け付ける仕事・指揮役・メンバーの役割・モデル・上限・送信のルール・通知の規則」をまとめた束。今は機能ごとの設定ファイルに散っているものを、チームの上書きとして持てるようにする。
   3. **agent 間の仕事の受け渡しはチケットで行う**: 「チーム X に頼む」= チーム X の受付にチケットを作る。頼んだ側は親チケットとして `blocks` でつながり、子が done になると親の担当にイベントが届く。`tb send` は指示の連絡に残し、仕事の受け渡しには使わない。
 - **進み具合(段 3)**: 2026-11-30、段 3 の 1 つ目として、チームの設定 `team:<名前>`(`tb team set/show/list/rm`)、`agents.team` と `tasks.team`(スキーマ 031)、`tb agent open --team`、受付(`intake`)でのチケットのチームの決定を入れた。`model` / `limits` / `spawn` / `routes` / `notify` / `roles` の上書きは本文に書けて表示もされるが、まだ効かない(`tb team show` に「まだ効きません」と出る)。続く PR で 1 つずつ効かせる。
+  - 2 つ目: `model`(role-models より先)、`limits`(`max_running_agents`・`max_working_agents`。チームのメンバーだけ数える)、`spawn`(親のチームで決まり、子も同じチームに入る。`max_children_total` は全体のまま)、`roles`(個別の役割の指定が無い agent の、対応表から決まる役割を置き換える。役割を決めるときのメンバーは台帳の team か名前の glob だけで決め、`@役割` は使わない)を効かせた。残りは `routes` と `notify`。
 - **ADR 0002 との関係**: 層とモジュールの境界は、そのまま Go のパッケージの境界にする(`internal/kernel/...`、`internal/tickets`、`internal/teams`、`internal/agents` ...)。bash のうちに境界を直してから移すと、移す単位が小さく、テストもそのまま使える。
 
 ## 状況(Context)

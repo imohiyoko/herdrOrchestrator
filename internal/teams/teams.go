@@ -39,7 +39,8 @@ var multi = []string{"routes", "notify"}
 var LimitKeys = []string{"max_running_agents", "max_working_agents"}
 
 // SpawnKeys はチームで上書きできる spawn-policy のキー。
-var SpawnKeys = []string{"allowed_roles", "max_children_per_parent", "max_children_total", "max_depth", "model"}
+// 子の数の全体の上限(max_children_total)は全体のまま(チームでは変えない)。
+var SpawnKeys = []string{"allowed_roles", "max_children_per_parent", "max_depth", "model"}
 
 var (
 	// NameRE はチーム名(agent 名と同じ形)。

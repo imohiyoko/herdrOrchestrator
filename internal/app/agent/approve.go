@@ -298,6 +298,12 @@ func approveRow(env *app.Env, db *store.DB, o OpRow, ap Approver, always bool) (
 		if RefuseRunning(db, 1, &b) { // 承認待ちの間に上限へ達していたら、承認待ちのまま残す
 			return DecideResult{}, limitErr(&b)
 		}
+		if o.Op == "new" {
+			if why := TeamRunningWhy(db, NewTeam(db, o.Target, a.Team, a.Role), 1); why != "" {
+				fmt.Fprintln(&b, "tb: "+why)
+				return DecideResult{}, limitErr(&b)
+			}
+		}
 	}
 	if o.Op == "new" {
 		if why, bad := RoleConflict(agents.NewRoles(db.DB, db.Session), o.Target, a.Role); bad {
