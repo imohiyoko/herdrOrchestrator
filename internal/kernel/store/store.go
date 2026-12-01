@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -254,6 +255,36 @@ type Status struct {
 	UserVersion int    `json:"user_version"`
 	Latest      int    `json:"latest"`
 	JournalMode string `json:"journal_mode,omitempty"`
+}
+
+// WriteTx は書き込みトランザクションを 1 つ開き、fn が nil を返せば確定、エラーを返せば取り消す。
+// fn には同じ接続を渡す(一時ビューと見張りは接続ごとなので、トランザクションの中ではこの接続だけを使う)。
+// 接続は 1 本に固定しているので、fn の中で db を直接使うと待ち続ける。確定したあとの読みは WriteTx の外で行う。
+// SQLite では BEGIN IMMEDIATE で始める(読んでから書く途中で鍵の格上げに失敗しないように、最初に書き込みの鍵を取る)。
+// トランザクションの始め方を DB ごとに変えられるよう、書き込みトランザクションはこの関数だけで開く。
+func WriteTx(ctx context.Context, db *sql.DB, fn func(c *sql.Conn) error) (err error) {
+	c, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if _, err = c.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	done := false
+	defer func() {
+		if !done {
+			_, _ = c.ExecContext(ctx, "ROLLBACK")
+		}
+	}()
+	if err = fn(c); err != nil {
+		return err
+	}
+	if _, err = c.ExecContext(ctx, "COMMIT"); err != nil {
+		return err
+	}
+	done = true
+	return nil
 }
 
 // OpenRO は path の DB を読み取り専用で開く(ファイルは作らない)。timeoutMS が 0 以下なら BusyTimeoutMS。
