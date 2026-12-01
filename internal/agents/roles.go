@@ -336,8 +336,15 @@ func (r *Roles) Match(name, pat string) int {
 }
 
 // ProtectReason は protect_reason(設定 protect で保護されていれば理由と true)。role:<glob> の行は a の役割と比べる。
-func (r *Roles) ProtectReason(a string) (string, bool) {
-	body, _, ok := config.Lookup(r.DB, r.Session, "protect")
+func (r *Roles) ProtectReason(a string) (string, bool) { return r.listed("protect", a) }
+
+// AlwaysOnReason は、設定 always-on で眠らせない agent なら理由と true(ADR 0010 の 5。形は protect と同じ)。
+// 既定は空(誰も指定しない)。眠らせる job(tb agent sleep --idle)だけが見る。人が tb agent sleep で眠らせるのは止めない。
+func (r *Roles) AlwaysOnReason(a string) (string, bool) { return r.listed("always-on", a) }
+
+// listed は設定 key(protect / always-on)の行に a が当たれば理由と true。上から見て最初に一致した行が効く。
+func (r *Roles) listed(key, a string) (string, bool) {
+	body, _, ok := config.Lookup(r.DB, r.Session, key)
 	if !ok {
 		return "", false
 	}
@@ -355,7 +362,7 @@ func (r *Roles) ProtectReason(a string) (string, bool) {
 		}
 		why := v
 		if why == "" {
-			why = "protect: " + k
+			why = key + ": " + k
 		}
 		if strings.HasPrefix(k, "role:") {
 			if !loaded {

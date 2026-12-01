@@ -20,3 +20,4 @@ human_handoff = off          # 他の人に調査を頼む運用(tb handoff)を�
 # min_free_memory_pct = 0         # 空きメモリ率(%)がこれを下回ると、agent を増やす経路(agent-new / revive / agentset up・scale・run)を断る。0 は見ない。空き率が読めないときは通す(macOS・Linux)
 # wake_max_concurrent = 2         # 眠っている agent を同時に起こしている途中(waking)にできる数。超えると届け物は待たせる(tb send は outbox、nudge は取り下げ、scheduler はその回を飛ばす)
 # wake_min_interval_sec = 5       # 直前に起こし始めてから次を起こし始めるまでの秒数(0 は空けない)。起動の負荷を時間で均す
+# sleep_after = 0                 # 最後のやりとりからこの分数たった待機中の agent を眠らせる(tb agent sleep --idle --apply。job agent-sleep)。0 は誰も眠らせない。目安は 120

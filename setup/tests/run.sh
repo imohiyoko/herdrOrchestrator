@@ -212,6 +212,18 @@ has "取り込んでいない設定ファイルは warn(キーを出す)" warn t
 printf '%s\n' "$OUT" | grep -E "^warn +taskboard:config" | grep -q "catalog" && ng "既定値のファイル(catalog)は数えない" || ok "既定値のファイル(catalog)は数えない"
 printf '%s\n' "$OUT" | grep -A1 "taskboard:config" | grep -q "tb config import" && ok "next: で tb config import を案内" || ng "next: で tb config import を案内"
 
+# --- 眠り(ADR 0010): 使うなら herdr の resume_agents_on_restore = false を前提にする ---
+fresh; run; hasnt "眠りを使わなければ herdr の復元の設定を見ない" warn herdr:restore
+hasnt "眠りを使わなければ ok も出さない" ok herdr:restore
+fresh; sjob agent-sleep "ENABLED=0"; run; hasnt "job agent-sleep が ENABLED=0 なら使わないものとする" warn herdr:restore
+fresh; sjob agent-sleep "COMMAND='cd $R/taskboard && bin/tb agent sleep --idle --apply'"; run
+has "job agent-sleep があり config.toml が無ければ warn" warn herdr:restore "未設定"
+printf '%s\n' "$OUT" | grep -A1 "herdr:restore" | grep -q "resume_agents_on_restore = false" && ok "next: で設定を案内" || ng "next: で設定を案内"
+mkdir -p "$H/.config/herdr"; printf '[ui]\nresume_agents_on_restore = false\n[session]\nresume_agents_on_restore = true # 既定\n' >"$H/.config/herdr/config.toml"; run
+has "[session] が true なら warn(ほかの節の値は見ない)" warn herdr:restore "true"
+printf '[session]\n  resume_agents_on_restore = false\n' >"$H/.config/herdr/config.toml"; run
+has "[session] が false なら ok" ok herdr:restore
+
 # --- 引数 ---
 fresh; run --bogus; rc_is "不明なオプションは 2" 2
 

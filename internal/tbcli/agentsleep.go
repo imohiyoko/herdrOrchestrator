@@ -13,8 +13,11 @@ import (
 // tb agent sleep <名前> / tb agent wake <名前> [--prompt P](ADR 0010 の段 A)。中身は agent.sleep / agent.wake。
 
 func cmdAgentSleep(args []string, w, stderr io.Writer) error {
+	if len(args) >= 1 && args[0] == "--idle" {
+		return cmdAgentSleepIdle(args[1:], w, stderr)
+	}
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
-		return usage("agent sleep <名前>")
+		return usage("agent sleep <名前> | agent sleep --idle [--dry-run|--apply]")
 	}
 	return agentSleepCall(args[0], "agent.sleep", agent.SleepReq{Name: args[0]}, w, stderr)
 }
@@ -60,5 +63,38 @@ func agentSleepCall(name, op string, in any, w, stderr io.Writer) error {
 		return err
 	}
 	fmt.Fprintln(w, res.Out)
+	return nil
+}
+
+// cmdAgentSleepIdle は tb agent sleep --idle [--dry-run|--apply](ADR 0010 の段 C。job agent-sleep が呼ぶ)。中身は agent.sleep.idle。
+// 既定は --dry-run(眠らせずに候補だけを出す)。
+func cmdAgentSleepIdle(args []string, w, stderr io.Writer) error {
+	apply := false
+	for _, a := range args {
+		switch a {
+		case "--dry-run":
+			apply = false
+		case "--apply":
+			apply = true
+		default:
+			return usage("agent sleep --idle: 不明な引数 %s", a)
+		}
+	}
+	db, _, err := openCmd(stderr)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	by, err := requester()
+	if err != nil {
+		return err
+	}
+	var r agent.SleepIdleResult
+	if err := callAppW(db, app.PrincipalOf(by), stderr, "agent.sleep.idle", agent.SleepIdleReq{Apply: apply}, &r); err != nil {
+		return err
+	}
+	for _, l := range r.Lines {
+		fmt.Fprintln(w, l)
+	}
 	return nil
 }

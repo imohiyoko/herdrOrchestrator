@@ -109,7 +109,7 @@
 | protect(変更) | 消さない・`--fresh` で会話を捨てない・人以外は stop しない | してよい |
 | always-on(新規) | ずっと起きている(眠らせない) | しない |
 
-~~指揮役(設定 projects の宛先になっている agent)は、always-on に書かなくても常に always-on とみなす(眠らせない)。~~ → 変更(2026-12-01): 固定の役割から決めない。眠らせない agent は、agent ごとに always-on で指定する(指定のしかたは段 C で決める)。既定の always-on は空。移行: 設定 `always-on` がまだ無いあいだは、今の protect の agent も always-on とみなす(何も変えなければ今の動きのまま)。
+~~指揮役(設定 projects の宛先になっている agent)は、always-on に書かなくても常に always-on とみなす(眠らせない)。~~ → 変更(2026-12-01): 固定の役割から決めない。眠らせない agent は、agent ごとに always-on で指定する(指定のしかたは段 C で決める)。既定の always-on は空。移行: 設定 `always-on` がまだ無いあいだは、今の protect の agent も always-on とみなす(何も変えなければ今の動きのまま)。 → 変更(2026-12-01、段 C): 常に起きている agent はいない前提にする(人の決定)。用があれば届け物がアプリから起こす。always-on は agent ごとに設定 `always-on`(形は protect と同じ)で書く任意の印で、既定は空。protect を always-on とみなす移行はしない(眠らせる job は `sleep_after` を人が 0 より大きくしたときだけ動くので、何も変えなければ今の動きのまま)。
 
 ### 6. 起こせなかったとき
 
@@ -241,3 +241,18 @@
 - 決定 2 の (b) の前提。`session-snapshots/` の中身から、agent の会話の ID(`agent_session` の値)を pane ごとに引けるか。人が pane を閉じたとき `session.json` から消えるか(ドキュメントは「通常の pane 閉じは `session.json` を更新する」と書くが、スナップショットは最大 15 分に 1 回)。確かめられなければ、`restart_marks_sleeping` は入れず、`stopped` のままにする。
 - `resume_agents_on_restore = false` で復元されたシェルの pane に、あとから agent を起こしたときの pane の扱い(新しい pane を作るか、復元されたシェルを再利用するか)。
 - 復元されたシェルだけの pane が、`tb agent-new` などで作る pane と並んで画面に残る。空の pane の片付けは、この ADR の範囲に入れるか。
+
+## 段 C で入れたもの(2026-12-01)
+
+前提(人の決定): 常に起きている agent はいない。用があれば届け物(段 B)がアプリから起こす。眠らせない印(always-on)は任意で、既定は空。
+
+- limits に `sleep_after`(分。既定 0、0〜10080)。0 のあいだは誰も眠らせない(今の動きを変えない)。
+- 設定 `always-on`(`tb config edit always-on`。`TB_ALWAYS_ON` / `always-on.conf`)。形と検査は protect と同じ(`<名前の glob>` / `role:<役割の glob>` [= 理由]、上から最初に一致した行)。眠らせる job だけが見る。人が `tb agent sleep <名前>` で眠らせるのは止めない。
+- `tb agent sleep --idle [--dry-run|--apply]`(操作 `agent.sleep.idle`。既定は --dry-run)。決定 2 の 1〜6 で判定し、1 行 1 agent で `sleep` / `would-sleep` / `keep <名前>: <理由>` を出す。
+  - 最後のやりとりは、会話の `agent_activity.last_prompt_at` / `last_stop_at` と、台帳の `woke_at` / `created_at` の新しいほう(起きた直後・作られた直後はプロンプトが無くても眠らせない)。
+  - 担当のチケットは active / review / blocked の分類。承認待ちの依頼は `requests` の依頼者がその agent で、元の表(outbox / agent_ops)か cmd の状態が pending のもの。子は `spawned_by` と `agent_parents` の両方を見て、`running` / `waking` なら起きておく。
+  - 借用を取ったあと pane を閉じる直前に、herdr から取り直した状態と会話で 1〜6 をもう一度確かめる(`sleepWith` の確かめ直し)。変わっていれば閉じず `keep`(次の周期で判定し直す)。
+  - 門は `tb agent sleep` と同じ(人と仕組みは通る。agent は policy の `agent:sleep *` が allow のときだけ)。眠らせた agent ごとに `agent_ops` に op=sleep(args `{"idle":1}`)を残す。tb の台帳に無い(人が herdr で直接立てた)agent は触らない。
+- job の例 `scheduler/jobs/agent-sleep.conf.example`(5 分ごとに `tb agent sleep --idle --apply`。ENABLED=0)。
+- 追記の決定 1: `setup/check.sh` が、眠りを使う(`sleep_after` が 0 より大きいか、DB に job `agent-sleep` があって ENABLED=0 でない)ときだけ、herdr の `config.toml`(`$HERDR_CONFIG_TOML`、無ければ `${XDG_CONFIG_HOME:-~/.config}/herdr/config.toml`)の `[session] resume_agents_on_restore` が `false` でなければ warn を出す。tb は herdr の設定を書き換えない。
+- 段 C に入れなかったもの: Web UI(`sleeping` / `waking` を別に見せる、最後に起きた時刻・起こされた回数、always-on の表示)は別の PR にする。

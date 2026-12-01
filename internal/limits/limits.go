@@ -16,7 +16,7 @@ import (
 )
 
 // Keys は LIMIT_KEYS。
-var Keys = []string{"max_running_agents", "max_working_agents", "incident_max_open", "incident_roles", "analyst_max", "spawn_max_per_parent", "spawn_max_total", "min_free_memory_pct", "wake_max_concurrent", "wake_min_interval_sec", "watchers", "human_handoff"}
+var Keys = []string{"max_running_agents", "max_working_agents", "incident_max_open", "incident_roles", "analyst_max", "spawn_max_per_parent", "spawn_max_total", "min_free_memory_pct", "wake_max_concurrent", "wake_min_interval_sec", "sleep_after", "watchers", "human_handoff"}
 
 // IncidentRolesAll は INCIDENT_ROLES_ALL。
 var IncidentRolesAll = []string{"investigator", "containment", "fixer", "lateral", "verifier"}
@@ -40,6 +40,8 @@ func Default(k string) string {
 		return "2"
 	case "wake_min_interval_sec":
 		return "5"
+	case "sleep_after":
+		return "0"
 	case "watchers":
 		return "watch"
 	case "human_handoff":
@@ -126,6 +128,15 @@ func Norm(k, v string) (string, error) {
 		n, _ := strconv.Atoi(v)
 		if n > 3600 {
 			return "", fmt.Errorf("%s は 0〜3600 の整数(0 は間隔を空けない): %s", k, v)
+		}
+		return strconv.Itoa(n), nil
+	case "sleep_after": // 最後のやりとりからこの分数たった待機中の agent を眠らせる(ADR 0010 の 2。0 は誰も眠らせない)
+		if !reInt.MatchString(v) {
+			return "", fmt.Errorf("%s は 0〜10080 の整数(分。0 は眠らせない): %s", k, v)
+		}
+		n, _ := strconv.Atoi(v)
+		if n > 10080 {
+			return "", fmt.Errorf("%s は 0〜10080 の整数(分。0 は眠らせない): %s", k, v)
 		}
 		return strconv.Itoa(n), nil
 	case "incident_roles", "watchers":
