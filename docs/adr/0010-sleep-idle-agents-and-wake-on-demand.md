@@ -256,3 +256,4 @@
 - job の例 `scheduler/jobs/agent-sleep.conf.example`(5 分ごとに `tb agent sleep --idle --apply`。ENABLED=0)。
 - 追記の決定 1: `setup/check.sh` が、眠りを使う(`sleep_after` が 0 より大きいか、DB に job `agent-sleep` があって ENABLED=0 でない)ときだけ、herdr の `config.toml`(`$HERDR_CONFIG_TOML`、無ければ `${XDG_CONFIG_HOME:-~/.config}/herdr/config.toml`)の `[session] resume_agents_on_restore` が `false` でなければ warn を出す。tb は herdr の設定を書き換えない。
 - 段 C に入れなかったもの: Web UI(`sleeping` / `waking` を別に見せる、最後に起きた時刻・起こされた回数、always-on の表示)は別の PR にする。
+- Web UI(同日、別の PR): agent 一覧に「眠っている agent」の節(`sleeping` / `waking`、眠った時刻、最後に起きた時刻、起こされた回数、会話、always-on の印)と「起こす」ボタン、動いている agent に「眠らせる」ボタン。どちらも人として `agent.sleep` / `agent.wake` を呼ぶ(ほかのセッションは `tb agent sleep` / `wake`)。
