@@ -21,7 +21,7 @@ wd_sql "UPDATE agents SET cwd='$TMP';"
 
 # ---- tb send: 眠っている宛先を同じ会話で起こし、届け物を最初の指示として渡す
 wd_sleep wd-w1; wd_log
-out=$(HERDR_PANE_ID=wL:p1 $TB send wd-w1 --text 'hello sleeper' 2>&1; echo "rc=$?")
+out=$(HERDR_PANE_ID=wL:p1 TB_SPAWN_READY_SEC=100 $TB send wd-w1 --text 'hello sleeper' 2>&1; echo "rc=$?")
 eq "send: a sleeping target is woken and the message delivered (rc 0)" "$(tail -1 <<<"$out") $(wd_st wd-w1)" "rc=0 running"
 eq "send: woken with --resume of the same session" "$(grep -c '^start wd-w1 .*--resume s1' "$FAKE_LOG")" "1"
 eq "send: the message is delivered once after waking (no extra header)" "$(grep -c $'^prompt wd-w1\t\[from: wd-lead / wL:p1 / - / task / O-1\] hello sleeper$' "$FAKE_LOG") $(grep -c '^prompt' "$FAKE_LOG")" "1 1"
@@ -29,6 +29,7 @@ eq "send: outbox row is sent" "$(wd_sql "SELECT status FROM outbox ORDER BY id D
 eq "send: recorded as op=wake by system:wake" "$(wd_last)" "wake done system:wake"
 eq "send: tells the sender it woke the target" "$(grep -c "宛先 'wd-w1' は眠っています。起こして届けます" <<<"$out")" "1"
 eq "send: a deliver lease is left so it is not put back to sleep right away" "$(wd_sql "SELECT purpose FROM agent_leases WHERE name='wd-w1';")" "deliver"
+eq "send: the lease after waking also covers the wait for input (TB_SPAWN_READY_SEC)" "$(wd_sql "SELECT (julianday(expires_at)-julianday('now'))*86400 > 100 FROM agent_leases WHERE name='wd-w1';")" "1"
 # 動いている宛先への届け物は借用(deliver)を残す。そのあいだは眠らせない
 out=$(HERDR_PANE_ID=wL:p1 $TB send wd-w1 --text 'again' 2>&1; echo "rc=$?")
 eq "send: a running target gets the message as before" "$(tail -1 <<<"$out")" "rc=0"

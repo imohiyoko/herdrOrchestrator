@@ -76,8 +76,9 @@ func wakeForDelivery(sdb *sql.DB, session, target, msg, id, kind string, stderr 
 		return transport.Failed, true
 	}
 	// 起きた直後の借用(起こした側が届け物の借用に替えたもの)を確かめる。替えられていなければここで取る。
+	// 期限は入力待ちを待つ時間(WaitReady)のぶん延ばす(待つあいだに切れて眠らされないように。送る直前にもう一度取る)。
 	// 取れなければ(眠らせる操作が先に取った・書けない)送らない
-	if ok, err := agents.AcquireDeliverLease(sdb, session, target, agents.NewHolder("deliver"), agents.DeliverLeaseTTL()); err != nil || !ok {
+	if ok, err := agents.AcquireDeliverLease(sdb, session, target, agents.NewHolder("deliver"), agents.DeliverLeaseTTL()+transport.ReadyWait()); err != nil || !ok {
 		return busy("起こしたが、届け物の借用を取れない")
 	}
 	if !transport.WaitReady(target) { // 起きたが入力待ちにならない: 動いているので、送り直しで届く

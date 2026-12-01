@@ -56,6 +56,11 @@ func state(name string) (st string, ready bool) {
 func sleepSec(s float64) { time.Sleep(time.Duration(s * float64(time.Second))) }
 
 // WaitReady は herdr_wait_ready: idle かつ interactive_ready になるまで待つ(TB_SPAWN_READY_SEC / TB_SPAWN_POLL_SEC)。
+// ReadyWait は WaitReady が待つ最長の時間(TB_SPAWN_READY_SEC、既定 60 秒)。
+func ReadyWait() time.Duration {
+	return time.Duration(envSec("TB_SPAWN_READY_SEC", "60") * float64(time.Second))
+}
+
 func WaitReady(name string) bool {
 	poll := envSec("TB_SPAWN_POLL_SEC", "2")
 	n := tries(envSec("TB_SPAWN_READY_SEC", "60"), poll)
