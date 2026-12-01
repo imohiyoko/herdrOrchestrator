@@ -45,8 +45,8 @@ eq "limits show: one line (running / working / incidents / analysts / spawn / mo
 FAKE_AGENTS="[$LG_C,$LG_W1]"
 eq "limits show: a stopped agent is not counted" "$($TB limits show --json | jq -c '[.running.n, .working.n]') $(lgsql "SELECT state FROM agents WHERE name='w2';")" "[2,1] stopped"
 FAKE_AGENTS="[$LG_C,$LG_W1,$LG_W2,$LG_W3]"
-eq "limits show --json: numbers and keys" "$($TB limits show --json | jq -c '[.running.n, .working.n, .working.max, .incidents.n, .mode, (.limits|keys|length)]')" '[4,2,0,0,"normal",9]'
-eq "limits show: lists every key" "$($TB limits show | grep -c '^  [a-z_]* *= ')" "9"
+eq "limits show --json: numbers and keys" "$($TB limits show --json | jq -c '[.running.n, .working.n, .working.max, .incidents.n, .mode, (.limits|keys|length)]')" '[4,2,0,0,"normal",10]'
+eq "limits show: lists every key" "$($TB limits show | grep -c '^  [a-z_]* *= ')" "10"
 FAKE_WORKSPACES='[{"label":"inc-001"},{"label":"scratch"}]'; export FAKE_WORKSPACES
 eq "limits show: open incidents are inc-<3 digits> workspaces only" "$($TB limits show --line | grep -o 'incidents [0-9?]*/[0-9]*')" "incidents 1/2"
 unset FAKE_WORKSPACES
