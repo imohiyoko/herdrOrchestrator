@@ -666,7 +666,7 @@ exit 0
 		{url.Values{"op": {"exception"}, "id": {"3"}}, 400, "", "Q-3 は policy が拒否したもの(denied)ではありません(rejected)"}, // 上で却下した,
 		{url.Values{"op": {"reject"}, "id": {"4"}}, 400, "", "Q-4 は承認待ちではありません(done)"},
 		{url.Values{"op": {"approve"}, "id": {"10"}}, 400, "", "Q-10 は承認待ちではありません(approved)"},
-		{url.Values{"op": {"approve"}, "id": {"5"}}, 400, "", "Q-5 が見つかりません"},                                  // ほかのセッションのもの
+		{url.Values{"op": {"approve"}, "id": {"5"}}, 400, "", "Q-5 が見つかりません"},                        // ほかのセッションのもの
 		{url.Values{"op": {"approve"}, "id": {"1"}}, 400, "", "承認しましたが、終わりの状態が 0 ではありません(終了コード 11)"}, // 送信は承認で届けに行く(経路の既定は now。この試験に herdr は無いので届かず queued)
 		{url.Values{"op": {"approve"}, "id": {"x"}}, 400, "", "番号が不正です"},
 		{url.Values{"op": {"bogus"}, "id": {"3"}}, 404, "", ""},
