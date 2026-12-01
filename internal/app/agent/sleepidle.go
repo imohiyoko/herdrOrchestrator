@@ -95,9 +95,14 @@ func SleepIdle(ctx context.Context, db *store.DB, by string, apply bool, now tim
 			continue
 		}
 		name := a.Name
-		// 閉じる直前の確かめ直し(借用を取ったあとに herdr から取り直した状態と会話で、1〜6 をもう一度)
+		// 閉じる直前の確かめ直し(借用を取ったあとに herdr から取り直した状態と会話で、1〜6 をもう一度)。
+		// sleep_after・役割・チケットの状態の設定は判定のあとに変わりうるので、ここで読み直す
 		r := sleepWith(ctx, db, name, by, func(c herdr.Agent, sess string) string {
-			why, _ := idleWhy(db, st, roles, c, sess, after, time.Now().UTC())
+			now, _ := strconv.Atoi(limits.Load(db.DB, db.Session).Get("sleep_after"))
+			if now <= 0 {
+				return "sleep_after=0 になった"
+			}
+			why, _ := idleWhy(db, tickets.LoadStatuses(db.DB, db.Session), agents.NewRoles(db.DB, db.Session), c, sess, now, time.Now().UTC())
 			return why
 		})
 		agents.RecordOp(db.DB, db.Session, "sleep", name, jsonArgs("idle", 1), by, r.Code, r.Out)
