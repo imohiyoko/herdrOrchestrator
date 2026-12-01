@@ -9,9 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strconv"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 
 	tblperms "github.com/imohiyoko/herdrorchestrator/taskboard/perms"
