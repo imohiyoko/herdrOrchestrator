@@ -17,3 +17,4 @@ human_handoff = off          # 他の人に調査を頼む運用(tb handoff)を�
 # analyst_max = 2                 # 解析役の同時数。未設定なら環境変数 TB_ANALYST_MAX(既定 2)
 # spawn_max_per_parent = 2        # agent-spawn の子: 親 1 体あたり。未設定なら spawn-policy.conf の max_children_per_parent
 # spawn_max_total = 4             # agent-spawn の子: 全体。未設定なら spawn-policy.conf の max_children_total
+# min_free_memory_pct = 0         # 空きメモリ率(%)がこれを下回ると、agent を増やす経路(agent-new / revive / agentset up・scale・run)を断る。0 は見ない。空き率が読めないときは通す(macOS・Linux)

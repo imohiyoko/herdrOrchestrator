@@ -45,8 +45,8 @@ eq "limits show: one line (running / working / incidents / analysts / spawn / mo
 FAKE_AGENTS="[$LG_C,$LG_W1]"
 eq "limits show: a stopped agent is not counted" "$($TB limits show --json | jq -c '[.running.n, .working.n]') $(lgsql "SELECT state FROM agents WHERE name='w2';")" "[2,1] stopped"
 FAKE_AGENTS="[$LG_C,$LG_W1,$LG_W2,$LG_W3]"
-eq "limits show --json: numbers and keys" "$($TB limits show --json | jq -c '[.running.n, .working.n, .working.max, .incidents.n, .mode, (.limits|keys|length)]')" '[4,2,0,0,"normal",9]'
-eq "limits show: lists every key" "$($TB limits show | grep -c '^  [a-z_]* *= ')" "9"
+eq "limits show --json: numbers and keys" "$($TB limits show --json | jq -c '[.running.n, .working.n, .working.max, .incidents.n, .mode, (.limits|keys|length)]')" '[4,2,0,0,"normal",10]'
+eq "limits show: lists every key" "$($TB limits show | grep -c '^  [a-z_]* *= ')" "10"
 FAKE_WORKSPACES='[{"label":"inc-001"},{"label":"scratch"}]'; export FAKE_WORKSPACES
 eq "limits show: open incidents are inc-<3 digits> workspaces only" "$($TB limits show --line | grep -o 'incidents [0-9?]*/[0-9]*')" "incidents 1/2"
 unset FAKE_WORKSPACES
@@ -247,7 +247,7 @@ $TB limits unset human_handoff >/dev/null; rm -f "$TB_LIMITS"
 
 # ---- 構成: help と README に載っている
 eq "limits: new commands are in help.txt" "$(for c in limits "agent shed" handoff; do grep -qE "^tb $c( |$)" "$HERE/../lib/help.txt" && echo 1 || echo 0; done | tr '\n' ' ')" "1 1 1 "
-eq "limits: limits.conf.example lists every key" "$(for k in max_running_agents max_working_agents incident_max_open incident_roles analyst_max spawn_max_per_parent spawn_max_total watchers human_handoff; do grep -cE "^#? *$k = " "$HERE/../config/limits.conf.example"; done | tr '\n' ' ')" "1 1 1 1 1 1 1 1 1 "
+eq "limits: limits.conf.example lists every key" "$(for k in max_running_agents max_working_agents incident_max_open incident_roles analyst_max spawn_max_per_parent spawn_max_total min_free_memory_pct watchers human_handoff; do grep -cE "^#? *$k = " "$HERE/../config/limits.conf.example"; done | tr '\n' ' ')" "1 1 1 1 1 1 1 1 1 1 "
 [[ -z $_saved_pane ]] || export HERDR_PANE_ID=$_saved_pane
 [[ -z $_saved_am ]] || export TB_ANALYST_MAX=$_saved_am
 unset TB_LIMITS TB_HANDOFF_DIR FAKE_WORKSPACES TB_SPAWN_POLICY

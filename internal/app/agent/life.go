@@ -18,6 +18,7 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/agents"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
+	"github.com/imohiyoko/herdrorchestrator/internal/kernel/memfree"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/transport"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/util"
@@ -201,6 +202,12 @@ func SecEnv(k string, def float64) float64 {
 
 // RefuseRunning は limits_refuse_running <add>: 動作中の agent が add 増えると上限を超えるなら理由を stderr に出して 4。
 func RefuseRunning(db *store.DB, add int, stderr io.Writer) bool {
+	if add > 0 {
+		if why := MemoryShort(limits.Load(db.DB, db.Session)); why != "" {
+			fmt.Fprintf(stderr, "tb: %s。何も作りません。 止める候補は tb agent-shed、しきい値を変えるのは人(tb limits set min_free_memory_pct <数>)\n", why)
+			return true
+		}
+	}
 	running, _, ok := Counts(db)
 	if !ok {
 		return false
@@ -272,6 +279,20 @@ func NewTeam(db *store.DB, name, team, role string) string {
 	r.Hint(name, role)
 	t, _ := teams.Of(db.DB, db.Session, name, r.Match)
 	return t
+}
+
+// MemoryShort は min_free_memory_pct を空きメモリ率が下回っていれば、その理由を返す(足りていれば空)。
+// 0(既定)は見ない。空き率を読めないときも空を返す(止めすぎるより通す)。
+func MemoryShort(set limits.Set) string {
+	min, err := strconv.Atoi(set.Get("min_free_memory_pct"))
+	if err != nil || min <= 0 {
+		return ""
+	}
+	free, ok := memfree.Percent()
+	if !ok || free >= min {
+		return ""
+	}
+	return fmt.Sprintf("空きメモリが少ないので agent を増やしません(空き %d%%、下限 min_free_memory_pct=%d)", free, min)
 }
 
 // DefaultCwd は AGENT_CWD(TB_AGENT_CWD、既定は TB_ROOT/..)。

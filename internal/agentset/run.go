@@ -205,6 +205,11 @@ func Up(ctx context.Context, c Caller, by port.Principal, d Def) ([]Line, error)
 	if need == 0 && len(d.Adopt) == 0 && len(d.Jobs()) == 0 {
 		return []Line{{Name: d.Name, Out: "すべて動いています(何もしません)"}}, nil
 	}
+	if need > 0 {
+		if lr.MemShort != "" {
+			return nil, &define.Error{Code: define.CodeFailedPrecondition, Reasons: []string{agent.ReasonLimitExceeded}, Message: lr.MemShort}
+		}
+	}
 	if need > 0 && lr.Max >= 0 && lr.Running+need > lr.Max {
 		return nil, &define.Error{Code: define.CodeFailedPrecondition, Reasons: []string{agent.ReasonLimitExceeded},
 			Message: fmt.Sprintf("セット %s を立てると動作中の agent が上限を超えます(動作中 %d + 立てる %d、上限 max_running_agents=%d)。1 体も立てません", d.Name, lr.Running, need, lr.Max)}
@@ -507,6 +512,11 @@ func Scale(ctx context.Context, c Caller, by port.Principal, d Def, member, spec
 		return out, nil
 	}
 	need := target - cur
+	if need > 0 {
+		if lr.MemShort != "" {
+			return nil, &define.Error{Code: define.CodeFailedPrecondition, Reasons: []string{agent.ReasonLimitExceeded}, Message: lr.MemShort}
+		}
+	}
 	if lr.Max >= 0 && lr.Running+need > lr.Max {
 		return nil, &define.Error{Code: define.CodeFailedPrecondition, Reasons: []string{agent.ReasonLimitExceeded},
 			Message: fmt.Sprintf("動作中の agent が上限を超えます(動作中 %d + 足す %d、上限 max_running_agents=%d)。1 体も足しません", lr.Running, need, lr.Max)}
@@ -619,6 +629,9 @@ func Run(ctx context.Context, c Caller, by port.Principal, d Def, member, task, 
 	if l := m.Limit(); l >= 0 && live+1 > l {
 		return nil, &define.Error{Code: define.CodeFailedPrecondition, Reasons: []string{agent.ReasonLimitExceeded},
 			Message: fmt.Sprintf("メンバー %s の max(%d)を超えます(動いている %d 体)", member, l, live)}
+	}
+	if lr.MemShort != "" {
+		return nil, &define.Error{Code: define.CodeFailedPrecondition, Reasons: []string{agent.ReasonLimitExceeded}, Message: lr.MemShort}
 	}
 	if lr.Max >= 0 && lr.Running+1 > lr.Max {
 		return nil, &define.Error{Code: define.CodeFailedPrecondition, Reasons: []string{agent.ReasonLimitExceeded},
