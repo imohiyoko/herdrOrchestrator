@@ -372,7 +372,8 @@ func WakeContext(ctx context.Context, db *store.DB, name, prompt, by string, std
 			return Result{Code: 1, Out: name + " を起動しました(pane " + r.Pane + ")が、台帳を running にできませんでした(" + err.Error() + ")。次の tb agent list で running になります"}
 		}
 		// 起きた直後は、届け物の借用に替えて返さない(起きてすぐ、届け物を渡す前に眠らされないように)
-		agents.HandOverToDeliver(db.DB, db.Session, name, holder, agents.DeliverLeaseTTL())
+		// 替えられなかった(書けない)ときも起こしたことは変わらない。届け物の経路は、送る前に届け物の借用を取り直す(取れなければ送らない)
+		_ = agents.HandOverToDeliver(db.DB, db.Session, name, holder, agents.DeliverLeaseTTL())
 		out := strings.Replace(r.Out, name+" revived", name+" woke", 1)
 		return Result{Code: r.Code, Out: out, Note: r.Note, Pane: r.Pane, WS: r.WS}
 	})

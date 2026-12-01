@@ -105,8 +105,14 @@ func AcquireDeliverLease(db *sql.DB, session, name, holder string, ttl time.Dura
 
 // HandOverToDeliver は holder が持っている name の借用を、届け物の借用(期限 ttl)に替える。
 // 起こし終えた直後に使う: 起こした側が返す前に、眠らせる操作が割り込まないように(届け物は分け合えるので送れる)。
-func HandOverToDeliver(db *sql.DB, session, name, holder string, ttl time.Duration) {
+// 替えられたか(holder がもう持っていない・書けないなら false)を返す。
+func HandOverToDeliver(db *sql.DB, session, name, holder string, ttl time.Duration) bool {
 	now := time.Now().UTC()
-	_, _ = db.Exec(`UPDATE main.agent_leases SET holder=?, purpose='deliver', acquired_at=?, expires_at=? WHERE herdr_session=? AND name=? AND holder=?`,
+	res, err := db.Exec(`UPDATE main.agent_leases SET holder=?, purpose='deliver', acquired_at=?, expires_at=? WHERE herdr_session=? AND name=? AND holder=?`,
 		NewHolder("deliver"), now.Format(leaseTS), now.Add(ttl).Format(leaseTS), session, name, holder)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n == 1
 }

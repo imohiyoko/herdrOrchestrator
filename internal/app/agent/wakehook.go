@@ -41,8 +41,8 @@ func wakeForDelivery(sdb *sql.DB, session, target, msg, id, kind string, stderr 
 	switch st {
 	case "running":
 		ok, err := agents.AcquireDeliverLease(sdb, session, target, agents.NewHolder("deliver"), agents.DeliverLeaseTTL())
-		if err != nil { // 借用を書けない: 届け物は止めない(眠らせる側は借用を取れずに断る)
-			return 0, false
+		if err != nil { // 借用を書けない(DB の一時的なロックなど): 眠らせる操作と排他できないので送らない(送り直しで届く)
+			return busy("借用を書けない(" + err.Error() + ")")
 		}
 		if !ok {
 			why := "ほかの操作の途中"
@@ -74,6 +74,11 @@ func wakeForDelivery(sdb *sql.DB, session, target, msg, id, kind string, stderr 
 		transport.LogMessage(sdb, session, kind, id, target, msg, "failed")
 		fmt.Fprintf(stderr, "tb: 宛先 '%s' を起こせませんでした。未送信(pending に残す): %s: %s\n", target, id, r.Out)
 		return transport.Failed, true
+	}
+	// 起きた直後の借用(起こした側が届け物の借用に替えたもの)を確かめる。替えられていなければここで取る。
+	// 取れなければ(眠らせる操作が先に取った・書けない)送らない
+	if ok, err := agents.AcquireDeliverLease(sdb, session, target, agents.NewHolder("deliver"), agents.DeliverLeaseTTL()); err != nil || !ok {
+		return busy("起こしたが、届け物の借用を取れない")
 	}
 	if !transport.WaitReady(target) { // 起きたが入力待ちにならない: 動いているので、送り直しで届く
 		return busy("起こしたが、まだ入力待ちにならない")
