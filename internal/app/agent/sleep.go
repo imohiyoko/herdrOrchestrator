@@ -257,8 +257,9 @@ func ReserveWake(db *store.DB, name string) (why string, ok bool) {
 		}
 	}()
 	var n int
-	// 起こしている途中(waking)は、借用が生きているものだけ数える(起こす側が落ちて残った行は、次の同期が片付ける)
-	if err := c.QueryRowContext(ctx, `SELECT COUNT(*) FROM main.agents WHERE herdr_session=? AND (state='running' OR (state='waking' AND `+agents.LiveLeaseSQL+`))`, db.Session).Scan(&n); err != nil {
+	// 起こしている途中(waking)は、借用が切れていても数える(起こす側が落ちても agent は動いていることがある。
+	// 片付けるのは同期で、WakeContext は確保の直前に同期している)
+	if err := c.QueryRowContext(ctx, `SELECT COUNT(*) FROM main.agents WHERE herdr_session=? AND state IN (`+agents.Occupying+`)`, db.Session).Scan(&n); err != nil {
 		return err.Error(), false
 	}
 	if limits.Exceeds(n+1, max, lim) {

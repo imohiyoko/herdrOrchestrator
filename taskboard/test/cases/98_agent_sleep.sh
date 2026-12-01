@@ -98,6 +98,11 @@ eq "wake: at max_running_agents → 4, still sleeping, nothing started" "$(rc $T
 sl_sql "UPDATE agents SET state='waking' WHERE name='sl-kid';"
 printf 'max_running_agents = 1\n' >"$TB_LIMITS"   # 動いているのは sl-kid だけ(台帳では waking)
 eq "wake: a stale waking agent that is running counts toward the limit (→ 4)" "$(rc $TB agent wake sl-lead) $(sl_sql "SELECT state FROM agents WHERE name='sl-kid';") $(sl_sql "SELECT state FROM agents WHERE name='sl-lead';") $(grep -c '^start' "$FAKE_LOG")" "4 running sleeping 0"
+# 借用の生きている waking(ほかの起こしの途中)も数える
+sl_sql "UPDATE agents SET state='waking' WHERE name='sl-kid';
+  INSERT INTO agent_leases (herdr_session, name, holder, purpose, acquired_at, expires_at) VALUES ('default','sl-kid','w:1:1','wake','t', strftime('%Y-%m-%dT%H:%M:%fZ','now','+60 seconds'));"
+eq "wake: a waking agent (live lease) counts toward the limit (→ 4)" "$(rc $TB agent wake sl-lead) $(sl_sql "SELECT state FROM agents WHERE name='sl-lead';") $(grep -c '^start' "$FAKE_LOG")" "4 sleeping 0"
+sl_sql "DELETE FROM agent_leases; UPDATE agents SET state='running' WHERE name='sl-kid';"
 : >"$TB_LIMITS"
 # 借用: ほかの操作が持っている間は起こさない。期限が切れていれば取れる
 sl_sql "INSERT INTO agent_leases (herdr_session, name, holder, purpose, acquired_at, expires_at) VALUES ('default','sl-lead','other:1:1','deliver','t', strftime('%Y-%m-%dT%H:%M:%fZ','now','+60 seconds'));"
