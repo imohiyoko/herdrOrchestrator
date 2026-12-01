@@ -765,6 +765,7 @@ tb slash mcp --all --apply              # 全 agent。L-<n> を積むだけで�
 | `incident_roles` | investigator containment fixer lateral verifier | 障害を開いたとき、すぐ起動する役。残りは、必要になったら指揮官が `tb agent-new inc<ID>-<役> --role <役>` で起動する |
 | `analyst_max` | 2 | 解析役の同時数。**limits で設定したときだけ** `TB_ANALYST_MAX` より優先 |
 | `spawn_max_per_parent` / `spawn_max_total` | 2 / 4 | `agent-spawn` の子。**limits で設定したときだけ** `spawn-policy.conf` の `max_children_per_parent` / `max_children_total` より優先(未設定なら `spawn-policy.conf` がそのまま効く。その既定は 2 / 6) |
+| `min_free_memory_pct` | 0 | 空きメモリ率(%、0〜90)がこれを下回ると、agent を増やす経路を断る。0 は見ない。空き率が読めないときは通す。数の上限ではないので `unlimited` は書けない |
 | `watchers` | watch | 動かす見張りの名前。空にすると見回りのジョブは何もせず終わる |
 | `human_handoff` | off | 他の人に調査を頼む文面(`tb handoff`)を使うか |
 

@@ -78,3 +78,19 @@ func TestUnlimited(t *testing.T) {
 		t.Error("Exceeds / Show")
 	}
 }
+
+func TestMinFreeMemoryPct(t *testing.T) {
+	for in, want := range map[string]string{"0": "0", "15": "15", "90": "90"} {
+		if got, err := Norm("min_free_memory_pct", in); err != nil || got != want {
+			t.Errorf("Norm(%q) = %q, %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"91", "-1", "x", "unlimited", ""} {
+		if _, err := Norm("min_free_memory_pct", in); err == nil {
+			t.Errorf("Norm(%q) should fail", in)
+		}
+	}
+	if Default("min_free_memory_pct") != "0" {
+		t.Error("default must be off")
+	}
+}

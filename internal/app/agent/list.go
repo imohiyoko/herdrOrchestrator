@@ -46,6 +46,8 @@ type ListResult struct {
 	Agents  []AgentInfo `api:"agents" json:"agents"`
 	Running int         `api:"running" json:"running"`
 	Max     int         `api:"max" json:"max"`
+	// MemShort は空きメモリが min_free_memory_pct を下回っているときの理由(足りていれば空)。増やす経路はこれが空でなければ断る
+	MemShort string `api:"mem_short,optional" json:"mem_short,omitempty"`
 }
 
 // List は台帳を herdr と突き合わせて読む(SyncLive のあと)。names に台帳に無い名前があれば State が空の行で返す。
@@ -88,9 +90,11 @@ func List(ctx context.Context, db *store.DB, names []string) (ListResult, error)
 	}
 	_ = db.QueryRow(`SELECT COUNT(*) FROM agents WHERE state='running'`).Scan(&res.Running)
 	res.Max = -1
-	if max, lim := limits.Load(db.DB, db.Session).Max("max_running_agents"); lim {
+	set := limits.Load(db.DB, db.Session)
+	if max, lim := set.Max("max_running_agents"); lim {
 		res.Max = max
 	}
+	res.MemShort = MemoryShort(set)
 	return res, nil
 }
 

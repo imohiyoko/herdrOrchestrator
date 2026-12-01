@@ -16,7 +16,7 @@ import (
 )
 
 // Keys は LIMIT_KEYS。
-var Keys = []string{"max_running_agents", "max_working_agents", "incident_max_open", "incident_roles", "analyst_max", "spawn_max_per_parent", "spawn_max_total", "watchers", "human_handoff"}
+var Keys = []string{"max_running_agents", "max_working_agents", "incident_max_open", "incident_roles", "analyst_max", "spawn_max_per_parent", "spawn_max_total", "min_free_memory_pct", "watchers", "human_handoff"}
 
 // IncidentRolesAll は INCIDENT_ROLES_ALL。
 var IncidentRolesAll = []string{"investigator", "containment", "fixer", "lateral", "verifier"}
@@ -34,6 +34,8 @@ func Default(k string) string {
 		return strings.Join(IncidentRolesAll, " ")
 	case "spawn_max_total":
 		return "4"
+	case "min_free_memory_pct":
+		return "0"
 	case "watchers":
 		return "watch"
 	case "human_handoff":
@@ -91,6 +93,15 @@ func Norm(k, v string) (string, error) {
 			return "", fmt.Errorf("%s は 0 以上の整数か unlimited: %s", k, v)
 		}
 		n, _ := strconv.Atoi(v)
+		return strconv.Itoa(n), nil
+	case "min_free_memory_pct":
+		if !reInt.MatchString(v) {
+			return "", fmt.Errorf("%s は 0〜90 の整数(0 は見ない): %s", k, v)
+		}
+		n, _ := strconv.Atoi(v)
+		if n > 90 {
+			return "", fmt.Errorf("%s は 0〜90 の整数(0 は見ない): %s", k, v)
+		}
 		return strconv.Itoa(n), nil
 	case "incident_roles", "watchers":
 		var out []string
