@@ -240,7 +240,7 @@ tb agent sleep <名前>   眠らせる: pane を閉じるが、会話(session)�
          眠っている親は「居る」ものとして数える(子は tb agent shed の orphan にならない)。
          届け物(tb send・返信・tb flush・nudge・承認の結果・scheduler のプロンプト)が来ると、届ける直前に起こして最初の指示として渡す。
          起こせない(上限・起こしている途中・ほかの操作の途中)ときは、tb send は outbox で待たせ(tb flush で再送)、nudge は取り下げ、scheduler はその回を飛ばす。
-         届けた直後(TB_AGENT_DELIVER_LEASE_SEC、既定 30 秒)は眠らせない
+         届けた直後(TB_AGENT_DELIVER_LEASE_SEC、既定 30 秒。送り終えるまでの時間のほうが長ければそちら)は眠らせない
          設計は docs/adr/0010-sleep-idle-agents-and-wake-on-demand.md
 tb agent wake <名前> [--prompt P]   眠っている agent を同じ会話で起こす(--prompt は起こしたあとの最初の指示)。眠っている agent だけ(stopped は tb agent revive)。
          動作中の上限(max_running_agents。起こしている途中も数える)・空きメモリ(min_free_memory_pct)・起こす速さ(wake_max_concurrent・

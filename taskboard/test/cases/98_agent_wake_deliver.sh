@@ -36,6 +36,7 @@ eq "send: a running target gets the message as before" "$(tail -1 <<<"$out")" "r
 eq "send: a deliver lease is held after delivering to a running agent" "$(wd_sql "SELECT purpose FROM agent_leases WHERE name='wd-w1';")" "deliver"
 eq "sleep: refused while the deliver lease is live (→ 1)" "$(rc $TB agent sleep wd-w1) $(wd_st wd-w1)" "1 running"
 eq "send: deliveries share the deliver lease" "$(HERDR_PANE_ID=wL:p1 rc $TB send wd-w1 --text 'third')" "0"
+eq "send: the deliver lease covers both herdr calls of the send (2 × HERDR_CALL_TIMEOUT_SEC)" "$(HERDR_PANE_ID=wL:p1 HERDR_CALL_TIMEOUT_SEC=100 rc $TB send wd-w1 --text 'fourth') $(wd_sql "SELECT (julianday(expires_at)-julianday('now'))*86400 > 200 FROM agent_leases WHERE name='wd-w1';")" "0 1"
 
 # ---- 起こせないとき(上限)は outbox に queued で残し、flush で起こして届ける
 wd_sleep wd-w1; wd_log

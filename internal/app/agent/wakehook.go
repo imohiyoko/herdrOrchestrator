@@ -9,8 +9,10 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/agents"
+	"github.com/imohiyoko/herdrorchestrator/internal/kernel/herdr"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/transport"
 )
@@ -28,6 +30,13 @@ const WakeBy = "system:wake"
 //     上限・起こす速さ・ほかの操作の途中なら Busy、起きたが入力待ちにならなければ Busy(動いているので送り直しで届く)、
 //     起こせなければ(会話に戻れない・起動の失敗。台帳は stopped になり人に知らせる)Failed。
 //   - それ以外(台帳に無い・stopped): 今までどおり(handled=false)。
+//
+// sendLease は届け物の借用の期限: 届けた直後に眠らせない時間(DeliverLeaseTTL)と、送り終えるまで
+// (herdr の状態の取得と送信の 2 回の呼び出し。それぞれ上限 HERDR_CALL_TIMEOUT_SEC)の長いほう。
+func sendLease() time.Duration {
+	return max(agents.DeliverLeaseTTL(), 2*herdr.CallTimeout()+5*time.Second)
+}
+
 func wakeForDelivery(sdb *sql.DB, session, target, msg, id, kind string, stderr io.Writer) (int, bool) {
 	var st string
 	if err := sdb.QueryRow(`SELECT state FROM main.agents WHERE herdr_session=? AND name=?`, session, target).Scan(&st); err != nil {
@@ -40,7 +49,7 @@ func wakeForDelivery(sdb *sql.DB, session, target, msg, id, kind string, stderr 
 	}
 	switch st {
 	case "running":
-		ok, err := agents.AcquireDeliverLease(sdb, session, target, agents.NewHolder("deliver"), agents.DeliverLeaseTTL())
+		ok, err := agents.AcquireDeliverLease(sdb, session, target, agents.NewHolder("deliver"), sendLease())
 		if err != nil { // 借用を書けない(DB の一時的なロックなど): 眠らせる操作と排他できないので送らない(送り直しで届く)
 			return busy("借用を書けない(" + err.Error() + ")")
 		}
@@ -76,9 +85,10 @@ func wakeForDelivery(sdb *sql.DB, session, target, msg, id, kind string, stderr 
 		return transport.Failed, true
 	}
 	// 起きた直後の借用(起こした側が届け物の借用に替えたもの)を確かめる。替えられていなければここで取る。
-	// 期限は入力待ちを待つ時間(WaitReady)のぶん延ばす(待つあいだに切れて眠らされないように。送る直前にもう一度取る)。
-	// 取れなければ(眠らせる操作が先に取った・書けない)送らない
-	if ok, err := agents.AcquireDeliverLease(sdb, session, target, agents.NewHolder("deliver"), agents.DeliverLeaseTTL()+transport.ReadyWait()); err != nil || !ok {
+	// 期限は入力待ちを待つ時間(WaitReady)のぶん延ばす。待つのが長引いて切れても、送る直前にもう一度取るので、
+	// そのあいだに眠らされていれば、取れない(眠らせている途中 → Busy)か、台帳が sleeping に戻っていて起こし直すかのどちらかで、
+	// 閉じた pane に送ることはない。取れなければ(眠らせる操作が先に取った・書けない)送らない
+	if ok, err := agents.AcquireDeliverLease(sdb, session, target, agents.NewHolder("deliver"), sendLease()+transport.ReadyWait()); err != nil || !ok {
 		return busy("起こしたが、届け物の借用を取れない")
 	}
 	if !transport.WaitReady(target) { // 起きたが入力待ちにならない: 動いているので、送り直しで届く
