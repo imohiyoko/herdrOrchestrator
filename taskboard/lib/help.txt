@@ -51,7 +51,7 @@ tb proxy check <id>   1 行目が allow(自動代行可)か human(人に回す)�
 
 agent の活動記録(hook から。bin/tb-hook 経由が基本):
 tb db-import <旧 DB> [--session <名前>] [--dry-run]   旧形式(checkout ごと)の DB を、共有の DB の 1 セッション(既定は今のセッション)の行として取り込む。人の端末だけ。元の DB は読むだけ
-tb config [list]   設定(projects / policy / routes / delivery / limits / notify / compact / slash / sched-watch / spawn-policy / nudge / role-models / conv-routes / conv-learn / conv-stages / protect / org / labels / messages / statuses / system-labels)の出どころを出す。引く順: 環境変数で明示したファイル > DB のこのセッションの行 > DB の共通の行(*) > checkout の taskboard/config/<名前> > .example
+tb config [list]   設定(projects / policy / routes / delivery / limits / notify / compact / slash / sched-watch / spawn-policy / nudge / role-models / conv-routes / conv-learn / conv-stages / protect / always-on / org / labels / messages / statuses / system-labels)の出どころを出す。引く順: 環境変数で明示したファイル > DB のこのセッションの行 > DB の共通の行(*) > checkout の taskboard/config/<名前> > .example
 tb config show <キー> | history <キー>   今効いている本文 / 変更の履歴
 tb config set <キー> [--shared] < 本文 | edit <キー> [--shared] | unset <キー> [--shared]   DB のこのセッションの行(--shared なら全セッション共通の行)を書く・消す。agent は cmd:config:<動詞> と、policy なら変わる行ごとの policy:<行の操作> <行の主体> が要る
 tb config import [--dry-run]   checkout の taskboard/config/*.conf を、全セッション共通の行として DB に取り込む(共通の行が既にあるキーは飛ばす)。agent は cmd:config:import と、policy なら変わる行ごとの policy:<行の操作> <行の主体> が要る
@@ -242,6 +242,11 @@ tb agent sleep <名前>   眠らせる: pane を閉じるが、会話(session)�
          起こせない(上限・起こしている途中・ほかの操作の途中)ときは、tb send は outbox で待たせ(tb flush で再送)、nudge は取り下げ、scheduler はその回を飛ばす。
          届けた直後(TB_AGENT_DELIVER_LEASE_SEC、既定 30 秒。送り終えるまでの時間のほうが長ければそちら)は眠らせない
          設計は docs/adr/0010-sleep-idle-agents-and-wake-on-demand.md
+tb agent sleep --idle [--dry-run|--apply]   使われていない待機中の agent を眠らせる(既定 --dry-run は候補を出すだけ。job agent-sleep が --apply で呼ぶ)。
+         常に起きている agent はいない前提で、用があれば届け物が起こす。眠らせるのは: idle/done、最後のやりとり(プロンプト・応答の終わり・
+         起きた・作られた時刻の新しいほう)から limits の sleep_after 分、担当の active/review/blocked のチケットも承認待ちの依頼も無い、
+         設定 always-on(形は protect と同じ。既定は空)に当たらない、同じ会話に戻れる、自分の子が動いていない。閉じる直前にもう一度確かめる。
+         sleep_after=0(既定)なら誰も眠らせない。1 行 1 agent: sleep / would-sleep / keep <名前>: <理由>。人と仕組みだけ(agent は policy の agent:sleep * が allow のとき)
 tb agent wake <名前> [--prompt P]   眠っている agent を同じ会話で起こす(--prompt は起こしたあとの最初の指示)。眠っている agent だけ(stopped は tb agent revive)。
          動作中の上限(max_running_agents。起こしている途中も数える)・空きメモリ(min_free_memory_pct)・起こす速さ(wake_max_concurrent・
          wake_min_interval_sec)を見て、足りなければ眠ったまま(終了コード 4)。
@@ -300,7 +305,7 @@ tb agent unfreeze   解除する(人の端末からだけ)
 tb limits [show] [--json|--line]   1 行の現況(例: running 17/30  working 6/無制限  incidents 1/2  analysts 1/2  spawn 1/4  mode normal)と、各キーの値と出どころ
 tb limits set <キー> <値>          検査して limits.conf に書く(人の端末からだけ)。キー: max_running_agents max_working_agents incident_max_open
                                    incident_roles analyst_max spawn_max_per_parent spawn_max_total min_free_memory_pct wake_max_concurrent
-                                   wake_min_interval_sec watchers human_handoff。リストは空白かカンマ区切り。
+                                   wake_min_interval_sec sleep_after watchers human_handoff。リストは空白かカンマ区切り。
                                    数の上限のキーは unlimited で上限なし(例: tb limits set max_running_agents unlimited)
 tb limits unset <キー>             limits.conf から消す(既定に戻る。人だけ)
 tb limits mode normal|lean|minimal   まとめて絞る・戻す(人だけ。値の表は lib/limits.sh の先頭)

@@ -21,6 +21,7 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/agents"
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/approval"
+	"github.com/imohiyoko/herdrorchestrator/internal/kernel/herdr"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/transport"
 	"github.com/imohiyoko/herdrorchestrator/internal/limits"
@@ -176,6 +177,13 @@ func Sleep(db *store.DB, name, by string) Result {
 // 眠らせるのは、動いていて、idle か done で、同じ会話に戻れる(kind が resume に対応し、session が分かる)agent だけ。
 // 保護(protect)は眠りを止めない(protect は「消さない・会話を捨てない・人以外が止めない」。ADR 0010 の 5)。
 func SleepContext(ctx context.Context, db *store.DB, name, by string) Result {
+	return sleepWith(ctx, db, name, by, nil)
+}
+
+// sleepWith は SleepContext に、借用を取ったあと pane を閉じる直前に呼ぶ確かめ直し(recheck)を足したもの。
+// recheck が理由を返したら閉じない(Code 1、busy。眠らせる job が次の周期で判定し直す)。a は借用を取ったあとに herdr から
+// 取り直した agent、sess はその会話。
+func sleepWith(ctx context.Context, db *store.DB, name, by string, recheck func(a herdr.Agent, sess string) string) Result {
 	if by == name {
 		return Result{Code: 1, Out: "自分自身は眠らせられません"}
 	}
@@ -220,6 +228,11 @@ func SleepContext(ctx context.Context, db *store.DB, name, by string) Result {
 		var ws, tab sql.NullString
 		_ = db.QueryRow(`SELECT workspace_id, tab_id FROM agent_activity WHERE session_id=? OR pane_id=? ORDER BY session_id=? DESC, updated_at DESC LIMIT 1`, sess, pane, sess).Scan(&ws, &tab)
 		at.Workspace, at.Tab = ws.String, tab.String
+		if recheck != nil {
+			if why := recheck(a, sess); why != "" {
+				return Result{Code: 1, Out: name + " は眠らせません(" + why + ")", busy: true}
+			}
+		}
 		if ctx.Err() != nil {
 			return Result{Code: 11, Out: name + " を眠らせる前に時間切れになりました(何も変えていません)"}
 		}

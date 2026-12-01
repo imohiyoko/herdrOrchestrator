@@ -20,7 +20,7 @@ type Key struct {
 }
 
 // Keys は config.sh の CONFIG_KEYS と同じ順。
-var Keys = []string{"projects", "policy", "role-priority", "approvals", "grants", "routes", "delivery", "limits", "notify", "notify-rules", "compact", "slash", "sched-watch", "spawn-policy", "role-models", "conv-routes", "conv-learn", "conv-stages", "protect", "org", "labels", "messages", "nudge", "statuses", "system-labels"}
+var Keys = []string{"projects", "policy", "role-priority", "approvals", "grants", "routes", "delivery", "limits", "notify", "notify-rules", "compact", "slash", "sched-watch", "spawn-policy", "role-models", "conv-routes", "conv-learn", "conv-stages", "protect", "always-on", "org", "labels", "messages", "nudge", "statuses", "system-labels"}
 
 var keyInfo = map[string]Key{
 	"projects":      {"TB_CONFIG", "projects.conf", true},
@@ -42,6 +42,7 @@ var keyInfo = map[string]Key{
 	"conv-learn":    {"TB_CONV_LEARN", "conv-learn.conf", true},
 	"conv-stages":   {"TB_CONV_STAGES", "conv-stages.conf", true},
 	"protect":       {"TB_PROTECT", "protect.conf", false},
+	"always-on":     {"TB_ALWAYS_ON", "always-on.conf", false},
 	"org":           {"TB_ORG", "org.conf", false},
 	"labels":        {"TB_LABELS", "labels.conf", false},
 	"statuses":      {"TB_STATUSES", "statuses.conf", false},

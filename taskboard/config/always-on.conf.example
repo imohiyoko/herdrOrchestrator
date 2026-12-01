@@ -1,0 +1,14 @@
+# 眠らせない agent(ADR 0010)。編集するのは人だけ(tb config edit always-on)。再起動は要らない。
+# 実際に読むのは DB の行(tb config set / edit)か always-on.conf。.example は既定値にしない(無ければ誰も指定しない)。
+#
+# 常に起きている agent はいない前提: 用があれば届け物(tb send・返信・nudge・承認の結果・scheduler のプロンプト)が起こす。
+# ここに書いた agent だけは、眠らせる job(tb agent sleep --idle。limits の sleep_after が 0 より大きいとき)が眠らせない。
+# 人が tb agent sleep <名前> で眠らせるのは止めない。protect(止めない・会話を捨てない)とは別の設定。
+#
+# 1 行 1 つ。上から見て最初に一致した行が効く(形は protect と同じ):
+#   <agent 名の glob> [= 理由]
+#   role:<役割の glob> [= 理由]
+#
+# 例:
+# intake = 人からの依頼の受け口。起きるまでの待ちを避けたい
+# role:watch = 見張り

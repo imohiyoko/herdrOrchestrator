@@ -1,0 +1,14 @@
+# 使われていない待機中の agent を眠らせる(tb agent sleep --idle --apply。ADR 0010)。agent を介さず決定論的に実行(トークン消費なし)。
+# 眠った agent は、届け物(tb send・返信・nudge・承認の結果・scheduler のプロンプト)が来ると起こされる。常に起きている agent はいない前提。
+# 使うには(どちらも人が行う): tb limits set sleep_after <分>(目安 120。0 のあいだは何もしない)と、ENABLED=1。
+# 眠らせない agent は設定 always-on で指定する(tb config edit always-on)。
+# 眠りを使うなら herdr の [session] resume_agents_on_restore = false を推奨(setup/check.sh が警告する。herdr の再起動で全員が起きないように)。
+# HERDR_SESSION は付けなくてよい(checkout の herdr-session ファイルの名前、無ければ default)。別のセッションに向けるときだけ付ける。
+# 注意: COMMAND は bash -c でそのまま実行される。このファイルは人が管理し、外部入力を埋め込まない。
+ENABLED=0
+COMMAND='cd /path/to/taskboard && bin/tb agent sleep --idle --apply'
+COMMAND_TIMEOUT=600
+WINDOW=00:00-23:59
+INTERVAL_SEC=300
+DAYS=daily
+TZ=Asia/Tokyo

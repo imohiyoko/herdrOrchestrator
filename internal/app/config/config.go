@@ -56,6 +56,7 @@ func Validators(st tickets.StatusSet) map[string]kconfig.Validator {
 		"notify-rules":  notify.ValidateRules,
 		"nudge":         message.ValidateNudge(st),
 		"protect":       agents.ValidateProtect,
+		"always-on":     agents.ValidateProtect, // 形は protect と同じ(<名前の glob> / role:<役割の glob> [= 理由])
 		"role-models":   agents.ValidateRoleModels,
 		"org":           approval.ValidateOrg,
 		"policy":        perms.ValidatePolicy,

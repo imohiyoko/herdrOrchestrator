@@ -316,6 +316,37 @@ for job in $db_jobs $(for conf in "$JOBS"/*.conf; do [ -f "$conf" ] && basename 
   job_launchd_check "$job"
 done
 
+# 眠り(ADR 0010)を使うなら、herdr の再起動で全員が --resume で一斉に起きないように、herdr の
+# [session] resume_agents_on_restore = false を前提にする。眠りを使う = limits の sleep_after が 0 より大きいか、
+# job agent-sleep が DB にある(ENABLED=0 でない)。使わないあいだは何も言わない(今の動きを変えない)。tb は herdr の設定を書き換えない
+sleep_after=0
+if have "$HERDRCTL"; then
+  sleep_after=$(HERDR_SESSION="$SJ_SESS" TB_DB="$db" "$ROOT/taskboard/bin/tb" limits get sleep_after 2>/dev/null) || sleep_after=0
+fi
+[[ "$sleep_after" =~ ^[0-9]+$ ]] || sleep_after=0
+sleep_job=0
+if body=$(job_db_body agent-sleep) && [ -n "$body" ] && ! grep -Eq "^ENABLED=[\"']?0[\"']?[[:space:]]*$" <<<"$body"; then sleep_job=1; fi
+if [ "$sleep_after" -gt 0 ] || [ $sleep_job = 1 ]; then
+  HTOML="${HERDR_CONFIG_TOML:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml}"
+  restore=""
+  if [ -f "$HTOML" ]; then
+    sec=""
+    while IFS= read -r line || [ -n "$line" ]; do
+      line=${line%%#*}
+      if [[ "$line" =~ ^[[:space:]]*\[([^]]*)\] ]]; then sec=${BASH_REMATCH[1]//[[:space:]]/}; continue; fi
+      if [ "$sec" = session ] && [[ "$line" =~ ^[[:space:]]*resume_agents_on_restore[[:space:]]*=[[:space:]]*([A-Za-z]+) ]]; then
+        restore=${BASH_REMATCH[1]}; break
+      fi
+    done <"$HTOML"
+  fi
+  if [ "$restore" = false ]; then
+    report ok "herdr:restore" "眠りを使う設定で、herdr の resume_agents_on_restore = false"
+  else
+    report warn "herdr:restore" "眠りを使う(sleep_after=$sleep_after$([ $sleep_job = 1 ] && echo "、job agent-sleep あり"))のに、herdr の再起動で agent が一斉に起きる設定(resume_agents_on_restore = ${restore:-未設定}。$HTOML)" \
+      "$HTOML の [session] に resume_agents_on_restore = false を書き、herdr を再起動する(人が行う。眠った agent は届け物が起こす)"
+  fi
+fi
+
 # --- 6. Web UI --------------------------------------------------------------------
 # ログイン情報と待ち受けたポートは checkout をまたいでホームの 1 か所(internal/webui の StateDir と同じ)
 WSTATE="${XDG_STATE_HOME:-$HOME/.local/state}/herdr-webui"

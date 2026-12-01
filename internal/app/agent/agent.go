@@ -135,7 +135,7 @@ func by(ctx context.Context) string {
 
 // Ops は agent の操作。
 func Ops(env *app.Env) []app.Op {
-	ops := []app.Op{newOp(env), listOp(env), orgOp(env), stopOp(env), reviveOp(env), restartOp(env), parentOp(env, true), parentOp(env, false), spawnOp(env), decideOp(env, true), decideOp(env, false), sleepOp(env), wakeOp(env)}
+	ops := []app.Op{newOp(env), listOp(env), orgOp(env), stopOp(env), reviveOp(env), restartOp(env), parentOp(env, true), parentOp(env, false), spawnOp(env), decideOp(env, true), decideOp(env, false), sleepOp(env), wakeOp(env), sleepIdleOp(env)}
 	ops = append(ops, roleOps(env)...)
 	ops = append(ops, flagOps(env)...)
 	return append(append(ops, slashOp(env), modelSetOp(env), compactOp(env), peekOp(env)), ledgerOps(env)...)
