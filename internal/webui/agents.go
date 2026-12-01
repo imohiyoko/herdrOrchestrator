@@ -240,8 +240,11 @@ func mermaidGraph(nodes []gnode, es []*edge) string {
 type protectRule struct{ pat, why string }
 
 // protectRules は config の protect([(パターン, 理由)])。
-func (v *sv) protectRules() []protectRule {
-	text, _, _ := v.configText("protect")
+func (v *sv) protectRules() []protectRule { return v.listRules("protect") }
+
+// listRules は protect と同じ形の設定(protect / always-on)の行([(パターン, 理由)])。
+func (v *sv) listRules(key string) []protectRule {
+	text, _, _ := v.configText(key)
 	var out []protectRule
 	for _, line := range pySplitlines(text) {
 		line, _, _ = strings.Cut(line, "#")
@@ -252,7 +255,7 @@ func (v *sv) protectRules() []protectRule {
 		k, val, _ := strings.Cut(line, "=")
 		k, val = pyStrip(k), pyStrip(val)
 		if val == "" {
-			val = "protect: " + k
+			val = key + ": " + k
 		}
 		out = append(out, protectRule{k, val})
 	}
@@ -310,6 +313,19 @@ func (v *sv) registryRow(reg map[string]row, name string) row {
 		}
 	}
 	return r
+}
+
+// dormantAgents は眠っている・起こしている途中の agent(設定 always-on に当たれば always_on_reason つき)。
+func (v *sv) dormantAgents() []row {
+	rows := v.withProtect(appagent.LedgerDormant(v.qChecked))
+	if rules := v.listRules("always-on"); len(rules) > 0 {
+		for _, r := range rows {
+			if why := v.protectReason(pyStr(r["name"]), orEmpty(r["role"]), rules); why != "" {
+				r["always_on_reason"] = why
+			}
+		}
+	}
+	return rows
 }
 
 func (v *sv) stoppedAgents() []row {
