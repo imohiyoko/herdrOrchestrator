@@ -314,7 +314,6 @@ func shedRows(ctx context.Context, db *store.DB, in ShedReq) (ShedResult, error)
 	st := tickets.LoadStatuses(db.DB, db.Session)
 	live, lerr := agents.SyncLiveContext(ctx, db.DB, db.Session)
 	held, closed := st.SQLList("active", "review", "blocked"), st.SQLList("done", "cancelled")
-	conductors := message.ConductorNames(db.DB, db.Session)
 	var out []ShedRow
 	seen := map[string]bool{}
 	add := func(group, name string) {
@@ -338,7 +337,7 @@ func shedRows(ctx context.Context, db *store.DB, in ShedReq) (ShedResult, error)
 	for _, name := range names(db, `SELECT a.name FROM agents a WHERE a.state='running'
       AND EXISTS (SELECT 1 FROM tasks t WHERE t.owner_agent=a.name AND t.status IN (`+closed+`))
       AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.owner_agent=a.name AND t.status IN (`+held+`)) ORDER BY a.name`) {
-		if name == "" || slices.Contains(conductors, name) {
+		if name == "" || agents.Killable(db.DB, db.Session, name) == "protected" {
 			continue
 		}
 		a, _ := agents.LiveOf(live, name)
@@ -348,7 +347,7 @@ func shedRows(ctx context.Context, db *store.DB, in ShedReq) (ShedResult, error)
 	}
 	// 2. 止めてよいと判定されている(stale でない)
 	for _, name := range names(db, `SELECT name FROM agents WHERE state='running' AND killable='yes' ORDER BY name`) {
-		if name == "" || slices.Contains(conductors, name) || agents.Killable(db.DB, db.Session, name) != "yes" {
+		if name == "" || agents.Killable(db.DB, db.Session, name) != "yes" {
 			continue
 		}
 		var one int

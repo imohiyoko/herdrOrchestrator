@@ -109,7 +109,7 @@ alsql "INSERT INTO outbox (herdr_session, from_name, from_pane, from_session, ta
 INSERT INTO agent_ops (herdr_session, op, target, args, requested_by, status, created_at) VALUES ('default','stop','w9','{}','worker1','pending','2026-01-01T00:00:06.000Z');"
 oid=$(alsql "SELECT id FROM outbox WHERE text='direct path';"); oq2=Q-$(alsql "SELECT id FROM requests WHERE source='outbox' AND source_id=$oid;")
 lid=$(alsql "SELECT id FROM agent_ops WHERE target='w9';"); lq2=Q-$(alsql "SELECT id FROM requests WHERE source='agent_ops' AND source_id=$lid;")
-eq "notice: tb approve O-<n> stopped by the default delivery → only the existing block notice, no second notice" "$($TB approve "O-$oid" >/dev/null 2>&1; grep -c "tb approval / $oq2 /" "$FAKE_LOG") $(grep -c "^prompt worker1	\[tb: blocked / O-$oid\]" "$FAKE_LOG")" "0 1"
+eq "notice: tb approve O-<n> stopped by a delivery block row → only the existing block notice, no second notice" "$(printf 'worker1 -> * : *=block\n' >"$TMP/al-block.conf"; TB_DELIVERY=$TMP/al-block.conf $TB approve "O-$oid" >/dev/null 2>&1; grep -c "tb approval / $oq2 /" "$FAKE_LOG") $(grep -c "^prompt worker1	\[tb: blocked / O-$oid\]" "$FAKE_LOG")" "0 1"
 printf 'worker1 -> lead1 : task=now\n' >"$TMP/al.delivery"
 alsql "INSERT INTO outbox (herdr_session, from_name, from_pane, from_session, target, kind, text, status, created_at) VALUES ('default','worker1','wW:p1','s1','lead1','task','direct path 2','pending','2026-01-01T00:00:07.000Z');"
 oid=$(alsql "SELECT id FROM outbox WHERE text='direct path 2';"); oq2=Q-$(alsql "SELECT id FROM requests WHERE source='outbox' AND source_id=$oid;")

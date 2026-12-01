@@ -4,7 +4,6 @@
 # stderr に出す拒否は「tb: [<識別子>] <文面>」の形になる(識別子で見分けられる。終了コードは今までどおり)。
 #
 # 識別子                       使える {名前}              どこで出るか
-# send.denied.default          {sender}                  delivery のどの行にも当たらず、送信者が指揮官でないときの拒否の理由(outbox の reason)
 # send.blocked.notice          {id} {target} {kind} {rule}  delivery の block で止めたとき、送信者に返す知らせ
 # nudge.text                   {task} {title} {minutes} {status} {active}  tb reminder nudge の催促の本文({status} は名指ししたチケットの状態、{active} は作業中の状態の名前。設定 statuses)
 # nudge.start                  {task} {title} {minutes} {status} {agent} {session}  tb reminder nudge の催促で、名指ししたチケットが着手前(todo の分類。設定 nudge の wake)のときの本文
@@ -17,5 +16,4 @@
 # identity.herdr-failed        なし                      herdr agent list に失敗し、報告者を特定できないとき(終了コード 3)
 #
 # 例:
-# send.denied.default = {sender} からは直接送れません。仕事の依頼は tb add でチケットに、報告は tb comment で。
 # nudge.text = [催促] {task}「{title}」が {minutes} 分止まっています。続けるか、tb block {task} -m <理由> で止まった理由を書いてください。

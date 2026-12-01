@@ -101,9 +101,10 @@ eq "recipe-cancel: 取り消したものは実行しない" "$($TB recipe-runner
 eq "recipe-cancel: 済んだものは取り消せない" "$(rc "$TB" recipe-cancel R-1)" "1"
 eq "recipe-cancel: 形の誤りは 2" "$(rc "$TB" recipe-cancel 8)" "2"
 
-# --- 指揮官は agent から止めない・戻さない(tb agent-restart と同じ)
-eq "runner: agent から指揮官を対象にした再起動は 4(許可があっても)" "$(asw rc "$TB" recipe-run restart-other --target conductor) $(rrsql "SELECT count(*) FROM recipe_runs WHERE target='conductor';")" "4 0"
-eq "runner: 人の端末からなら指揮官も判定を通る(--dry-run)" "$(rc "$TB" recipe-run restart-other --target conductor --dry-run)" "0"
+# --- 報告先の agent を止めさせないのは固定の役割ではなく policy の行(細かい主体の deny が * の allow を上書き)
+{ cat "$TB_POLICY_A"; printf 'worker1 agent:stop conductor = deny\n'; } >"$TMP/rr-guard.conf"
+eq "runner: policy の deny の行があれば、agent から報告先の再起動は 4" "$(TB_POLICY_A=$TMP/rr-guard.conf asw rc "$TB" recipe-run restart-other --target conductor) $(rrsql "SELECT count(*) FROM recipe_runs WHERE target='conductor';")" "4 0"
+eq "runner: 人の端末からなら報告先も判定を通る(--dry-run)" "$(rc "$TB" recipe-run restart-other --target conductor --dry-run)" "0"
 
 # --- 人だけの部品(強制停止): agent からは置けない。人が頼めば実行役が実行する
 eq "runner: 人だけの部品を含むレシピは agent から 4" "$(ash rc "$TB" recipe-run force --target helper1)" "4"

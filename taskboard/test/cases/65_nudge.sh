@@ -147,7 +147,7 @@ eq "nudge: 送信失敗 → 取り下げ(queued に残さない)" "$(FAKE_PROMPT
 # 送り手と同じ agent(既定の宛先が本人)は送らない。ほかの指揮役は対象
 tc=$(claim coord '指揮役の仕事'); rest sc 30
 eq "nudge: 指揮役も既定で対象(送り手が別なら would)" "$($TB nudge --dry-run | grep "^coord${TAB}" | cut -f3 | tr '\t' ' ')" "would"
-eq "nudge: 設定 nudge が無い → 指揮役は以前どおり skip" "$(TB_NUDGE=$TMP/no-such-nudge.conf $TB nudge --dry-run | grep "^coord${TAB}" | cut -f3 | tr '\t' ' ')" "skip"
+eq "nudge: 設定 nudge が無くても、報告先の agent を固定の役割として除かない" "$(TB_NUDGE=$TMP/no-such-nudge.conf $TB nudge --dry-run | grep "^coord${TAB}" | cut -f3 | tr '\t' ' ')" "would"
 eq "nudge: 設定 nudge が無くても、空の設定を置けば指揮役も対象" "$(: >"$TMP/empty-nudge.conf"; TB_NUDGE=$TMP/empty-nudge.conf $TB nudge --dry-run | grep "^coord${TAB}" | cut -f3)" "would"
 printf '*=conductor\nng=conductor\n' >"$TB_CONFIG"
 t7=$(claim conductor '既定の宛先自身の仕事'); rest sconductor 30

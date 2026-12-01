@@ -72,7 +72,7 @@ cat >"$TB_DELIVERY" <<'D'
 @lead   -> ~report  : task=now info=hold
 D
 eq "org delivery: to one's own manager (granted) / to another lead" "$($TB can w1 send:task lead1 | head -1) $($TB can w1 send:task lead2 | head -1)" "allow deny"
-eq "org delivery: hold to a report (approvals still ask), a non-report falls to the default block" "$($TB can lead1 send:info w1 | head -1) $(rc $TB can lead1 send:task w3)" "ask 4"
+eq "org delivery: hold to a report (approvals still ask), a non-report falls to the policy (ask)" "$($TB can lead1 send:info w1 | head -1) $(rc $TB can lead1 send:task w3)" "ask 20"
 printf '* send:info w1 = allow\n* send:answer * = ask\n' >"$TB_POLICY_A"   # 厳しい方が勝つので、info の締める行は置かない
 eq "org can: hold with policy allow is hold (exit 21)" "$($TB can lead1 send:info w1 | head -1) $(rc $TB can lead1 send:info w1)" "hold 21"
 printf '* send:info w1 = ask\n* send:task * = allow\n* send:info * = ask\n* send:answer * = ask\n' >"$TB_POLICY_A"

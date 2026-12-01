@@ -35,10 +35,10 @@ ms_reset; eq "model-set: same model again → skipped, rc 1, nothing closed" "$(
 ms_reset; out=$($TB model-set worker1 opus --dry-run)
 eq "model-set --dry-run: plan only" "$(grep -c '^worker1 would change (sonnet -> opus' <<<"$out") $(grep -c 'dry-run: 何も変えていません' <<<"$out") $(grep -c '^pane-close\|^start' "$FAKE_LOG") $(ms_model worker1)" "1 1 0 sonnet"
 
-# ---- 作業中は飛ばす。指揮官と自分自身は除く
+# ---- 作業中は飛ばす。自分自身は除く(報告先の agent を特別扱いする固定の役割は無い)
 ms_reset; out=$($TB model-set worker2 opus 2>&1; echo "rc=$?")
 eq "model-set: working agent skipped with the reason" "$(grep -c '^worker2 skipped (working' <<<"$out") $(tail -1 <<<"$out") $(grep -c '^pane-close' "$FAKE_LOG")" "1 rc=1 0"
-eq "model-set: conductor excluded" "$($TB model-set conductor opus 2>&1 | grep -c '^conductor skipped (指揮官は')" "1"
+eq "model-set: the report target is not excluded by a fixed role" "$($TB model-set conductor opus 2>&1 | grep -c '指揮官')" "0"
 eq "model-set: caller excluded" "$(HERDR_PANE_ID=wW:p1 $TB model-set worker1 opus 2>&1 | grep -c '^worker1 skipped (自分自身は')" "1"
 eq "model-set: unknown agent → 1" "$(rc $TB model-set nobody opus)" "1"
 eq "model-set: bad model name → 2" "$(rc $TB model-set worker1 'x;y')" "2"

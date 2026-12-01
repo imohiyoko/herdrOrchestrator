@@ -36,7 +36,7 @@ eq "can: self send" "$(arerr $TB can w1 send:info w1)" $'deny\nrule: 自分自�
 eq "can: self role:change" "$(arerr $TB can w1 role:change w1)" $'deny\nrule: 自分自身には使えない\nrc=4'
 eq "can: self read" "$(arerr $TB can w1 agent:read w1)" $'allow\nrule: 本人はそのまま読める(tb peek)\nrc=0'
 # can: send
-eq "can: send default block" "$(arerr $TB can w1 send:task w2)" $'deny\nrule: default: w1 は指揮官ではない(worker からの報告は tb comment、依頼はチケットを使う)\nrc=4'
+eq "can: send with no delivery row → now, the policy decides (default ask)" "$(arerr $TB can w1 send:task w2)" $'ask\nrule: default: 経路の行が無い(now。送れるかは policy)\nrule: 認可: 既定 ask\nrc=20'
 printf 'lead1 -> @worker : task=now info=now\nw1 -> lead1 : info=hold answer=now task=block\n' >"$TB_DELIVERY"
 eq "can: send delivery now, approvals ask" "$(arerr $TB can lead1 send:task w1)" $'ask\nrule: delivery: lead1 -> @worker : task=now\nrule: 認可: 既定 ask\nrc=20'
 eq "can: send delivery now, approvals allow" "$(arerr $TB can lead1 send:info w1)" $'allow\nrule: delivery: lead1 -> @worker : info=now\nrule: 認可: policy: * send:info * = allow\nrc=0'

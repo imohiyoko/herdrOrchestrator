@@ -14,7 +14,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/approval"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/message"
 )
 
 // ModelCacheNote はモデルを切り替えたあとの注意。
@@ -124,16 +123,10 @@ func modelSetAll(env *app.Env, db *store.DB, who string, in ModelSetReq) (ModelS
 	}
 	var out ModelSetResult
 	add := func(s string) { out.Lines = append(out.Lines, s) }
-	conductors := message.ConductorNames(db.DB, db.Session)
 	changed, skipped, unsup, failed, pending := 0, 0, 0, 0, 0
 	for _, n := range targets {
 		if n == who {
 			add(n + " skipped (自分自身は切り替えません)")
-			skipped++
-			continue
-		}
-		if slices.Contains(conductors, n) {
-			add(n + " skipped (指揮官は切り替えません。人が tb agent-revive " + n + " --model M で行う)")
 			skipped++
 			continue
 		}

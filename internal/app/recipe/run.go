@@ -26,7 +26,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/jv"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/util"
-	"github.com/imohiyoko/herdrorchestrator/internal/message"
 	"github.com/imohiyoko/herdrorchestrator/internal/recipe"
 	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
@@ -221,14 +220,6 @@ func (r *recipeRun) judge(plan []planStep, w io.Writer) error {
 		case !strings.Contains(partExec, " "+s.part+" "):
 			verdict, rule, r.rc = "deny", "この部品の実行はまだありません(判定だけ)", 4
 		default:
-			// agent から指揮官を止める・戻すことはしない(tb agent-restart と同じ)
-			if t := val["target"]; r.by != "human" && t != "" && (strings.Contains(p.Ops, "agent:stop") || strings.Contains(p.Ops, "agent:revive")) {
-				for _, c := range message.ConductorNames(r.db.DB, r.db.Session) {
-					if c != "" && c == t {
-						verdict, rule, r.rc = "deny", "指揮官("+t+")は agent から止めない・戻さない(人が実行します)", 4
-					}
-				}
-			}
 			if verdict == "allow" {
 				ops, err := recipe.Ops(p, val)
 				if err != nil {

@@ -11,7 +11,6 @@ import (
 
 // MsgVars は config.sh の MSG_VARS: agent に返す文面の識別子と、使える {名前}。
 var MsgVars = map[string][]string{
-	"send.denied.default":        {"sender"},
 	"send.blocked.notice":        {"id", "target", "kind", "rule"},
 	"nudge.text":                 {"task", "title", "minutes", "status", "active"},
 	"nudge.start":                {"task", "title", "minutes", "status", "agent", "session"},

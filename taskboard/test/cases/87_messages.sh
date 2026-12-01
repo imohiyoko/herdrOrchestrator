@@ -20,14 +20,9 @@ eq "config set messages: a line without = refused" "$(printf 'spawn.denied x\n' 
 eq "config set messages: nothing written by refusals" "$($TB config list | grep '^messages' | grep -c 'db:')" "0"
 
 # 差し替え: 後の行が勝つ。{名前} が値になる。# の行は注釈
-printf '# 注釈\nidentity.no-pane = 一つ目\nidentity.no-pane = pane が分かりません。tb は人の端末か agent の pane から\nsend.denied.default = {sender} からは送れません。チケットにしてください\n' | $TB config set messages >/dev/null
+printf '# 注釈\nidentity.no-pane = 一つ目\nidentity.no-pane = pane が分かりません。tb は人の端末か agent の pane から\n' | $TB config set messages >/dev/null
 eq "config set messages: a valid body is stored in the DB" "$($TB config list | grep '^messages' | grep -c 'db:')" "1"
 eq "messages: the configured text replaces the built-in one (last line wins)" "$(HERDR_PANE_ID= $TB comment "$mt" --kind progress --text x 2>&1 >/dev/null | head -1)" "tb: [identity.no-pane] pane が分かりません。tb は人の端末か agent の pane から"
-ms_ag() { printf '{"pane_id":"w%s:p1","name":"%s","agent_status":"idle","agent_session":{"value":"s-%s"}}' "$1" "$1" "$1"; }
-export FAKE_AGENTS="[$(ms_ag msgw1),$(ms_ag msgw2)]"
-out=$(HERDR_PANE_ID=wmsgw1:p1 $TB send msgw2 --kind info --text hi 2>/dev/null | tail -1)
-oid=${out%% *}
-eq "messages: {sender} is filled in the delivery reason" "$(sqlite3 "$TB_DB" "SELECT reason LIKE 'default: msgw1 からは送れません。チケットにしてください%' FROM outbox WHERE id=${oid#O-};")" "1"
 
 # 環境変数で明示したファイルが DB より先(ほかの設定と同じ)
 printf 'identity.no-pane = file の文面\n' >"$TMP/messages.conf"; export TB_MESSAGES=$TMP/messages.conf
