@@ -44,7 +44,7 @@ eq "roles: an explicit --role is not replaced" "$($TB role-show tow-4 | grep -c 
 # ---- max_working_agents: 宛先のチームのメンバーだけ数える
 unset FAKE_DYNAMIC; rm -f "$FAKE_LOG".*
 export TB_CONFIG=$TMP/to-projects.conf; printf '*=tocon\n' >"$TB_CONFIG"
-printf 'tocon send:task * = allow\n' | $TB config set policy >/dev/null
+printf '@agent:tocon send:task * = allow\n' | $TB config set policy >/dev/null
 toag() { printf '{"pane_id":"%s","name":"%s","agent_status":"%s","agent_session":{"value":"s-%s"}}' "$2" "$1" "$3" "$1"; }
 export FAKE_AGENTS="[$(toag tocon wC:p1 idle),$(toag tow-1 wT:p1 working),$(toag tow-2 wT:p2 idle),$(toag too-1 wO:p1 working),$(toag too-2 wO:p2 working),$(toag too-3 wO:p3 idle)]"
 printf 'members = tow-*\nlimits = max_working_agents=1\n' | $TB team set toweb >/dev/null

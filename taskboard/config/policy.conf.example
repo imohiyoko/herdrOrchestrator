@@ -3,8 +3,12 @@
 # 古い設定 approvals と grants はもう読まない。残っていれば tb policy import で、この形の行に変換して消す。
 #
 # 1 行 1 つ: <主体> <操作> <対象> = <効果>
-#   主体   agent 名の glob / @<役割>(@a+b は全部を持つ)/ *(どの agent も。主体の無い自動の判定 ― alert:analyze・compact など ― にも当たる)
-#          human と system:<名前> はまだ書けない(人は常に通る。system は ADR 0007 の段 1 から)
+#   主体   @<役割>(@a+b は全部を持つ)/ system:<名前>(scheduler など。system の主体にだけ当たる)
+#          どの agent も必ず 2 つの役割を持ち、外せない(ADR 0011):
+#            @default       全員。優先度はいちばん低い。主体の無い自動の判定(alert:analyze・compact など)にも当たる
+#            @agent:<名前>  その agent 専用。優先度はいちばん高い(1 体だけに効かせる行はこれで書く)
+#          agent 名・agent 名の glob・* はもう書けない(残っている行は判定を止める。tb policy import --apply で
+#          * → @default、<名前> → @agent:<名前> に書き換える)。人は常に通る
 #   操作   コマンド   cmd:<サービス>:<動詞> の glob(操作名は taskboard/perms/commands.tbl の 2 列目。例: cmd:ticket:resolve、cmd:ticket:*)
 #          コマンドの中の操作   send:task / send:info / send:answer(tb message send)、agent:read(tb peek)、agent:stop / agent:revive /
 #            agent:new / agent:spawn / agent:compact / agent:model(agent の操作)、agent:slash:<コマンド>(tb slash)、agent:flag(判定フラグ)、
@@ -17,25 +21,26 @@
 #          対象の無い操作(role:change、alert:analyze、setup:*)は * の行だけが当たる
 #   効果   allow(すぐ実行)/ ask-any(承認待ち。人か、approve: を許された agent が承認する)/ ask-human(人の承認が要る)/ deny(実行しない)
 #
-# 決め方: 主体の細かい層(agent 名 > @役割・agent 名の glob > *)の行が、広い層の行と既定の表を上書きする(ADR 0009)。
-#   同じ層の中では、主体・操作・対象が当たる行のうち、いちばん厳しい効果を採る(行の順番は関係ない)。当たる行が無ければ既定の表
+# 決め方: 操作・対象が当たり、主体の役割をその agent が持つ行のうち、役割の優先度がいちばん高い行が決める(ADR 0011)。
+#   優先度は設定 role-priority(1 行 <役割> = <整数>。書いていない役割は 0)。@default はいちばん低く、@agent:<名前> はいちばん高い。
+#   同じ優先度の中では、いちばん厳しい効果を採る(行の順番は関係ない)。当たる行が無ければ既定の表
 #   (コマンドは taskboard/perms/commands.tbl、コマンドの中の操作は taskboard/perms/ops.tbl。今の既定: send:info・send:answer・
 #    alert:analyze・proxy:read-only は allow、agent:flag と approve:* は deny、ほかは ask-any)
-#   - 既定の表は一番下の層。既定の deny も、当たる行があれば上書きされる(例: @reviewer gh:api my-org/* = allow)
-#   - 広い層で締めて、細かい層で緩められる(例: * gh:* * = deny と rev1 gh:approve o/* = allow)。同じ層の中では厳しい方が勝つ
-#   - 役割・関係を確かめられない行は、締める向きにだけ効く(緩める向きには使わない。決めた層とそれより細かい層の行だけ)
+#   - 既定の表は @default より下。既定の deny も、当たる行があれば上書きされる(例: @reviewer gh:api my-org/* = allow)
+#   - 低い優先度で締めて、高い優先度で緩められる(例: @default gh:* * = deny と @agent:rev1 gh:approve o/* = allow)
+#   - 役割・関係を確かめられない行は、締める向きにだけ効く(緩める向きには使わない。決めた優先度以上の行だけ)
 #   - 設定を読めないときは deny(fail-closed)
 #   - agent:flag と approve:* は、allow の行で明示したときだけ許す(既定は deny)
 # 判定は agent の pane からの実行だけにかかる。人の端末からは、いつでも実行できる。
-# 確かめ方: tb can <主体> <操作> <対象>(例: tb can w1 send:task lead1)/ tb approval check <操作>:<対象> --by <主体>
+# 確かめ方: tb can <agent> <操作> <対象>(例: tb can w1 send:task lead1)/ tb approval check <操作>:<対象> --by <主体>
 #
 # 例:
 # worker はチケットを取り消すとき人の確認が要る
 # @worker  cmd:ticket:cancel   *  = ask-human
-# 指揮官はチケットを対応済みにできる(既定は人だけ)
-# conductor cmd:ticket:resolve *  = allow
+# lead1 だけはチケットを対応済みにできる(既定は人だけ)
+# @agent:lead1 cmd:ticket:resolve *  = allow
 # どの agent も設定を書き換えない(既定どおり。明示しておく)
-# *        cmd:config:set      *  = deny
+# @default cmd:config:set      *  = deny
 # manager は子孫の中身を読め、子には承認なしで依頼を送れる
 # @manager agent:read  ~descendant = allow
 # @manager send:task   ~child      = allow
@@ -44,4 +49,4 @@
 # lead は子からの依頼の送信を承認できる(tb approval approve O-<n>)
 # @lead    approve:send:task:*  ~child = allow
 # 解析役の自動起動を止める(人が tb alert-approve で決める)
-# *        alert:analyze *  = ask-any
+# @default alert:analyze *  = ask-any

@@ -6,7 +6,7 @@ export TB_DB=$TMP/delivery.db TB_CONFIG=$TMP/delivery-projects.conf TB_ROUTES=$T
 unset TB_DELIVERY
 printf 'dl=coordinator\n' >"$TB_CONFIG"
 printf 'coordinator -> *\n@worker -> *\nassistant -> *\n' >"$TB_ROUTES"
-printf '* * * = allow\n' >"$TB_POLICY_A"
+printf '@default * * = allow\n' >"$TB_POLICY_A"
 dsql() { sqlite3 "$TB_DB" "$@"; }
 dag() { printf '{"pane_id":"w%s:p1","name":"%s","agent_session":{"value":"s-%s"}}' "$1" "$1" "$1"; }
 export FAKE_AGENTS="[$(dag coordinator),$(dag assistant),$(dag worker1),$(dag worker2),$(dag other)]"
@@ -40,10 +40,10 @@ eq "delivery: a line without the kind (and no *) is skipped" "$(C send assistant
 printf 'coordinator -> assistant : info=hold answer=hold task=now\n@worker -> assistant : *=hold\n' >"$TB_DELIVERY"
 
 # 承認待ち → 承認したあとで delivery が決まる
-printf '* send:info assistant = ask\n* * * = allow\n' >"$TB_POLICY_A"
+printf '@default send:info assistant = ask\n@default * * = allow\n' >"$TB_POLICY_A"
 eq "delivery: approvals before delivery (pending first)" "$(C send assistant --kind info --text wait 2>/dev/null | tail -1 | sed -E 's/Q-[0-9]+/Q-n/g') $(dsql "SELECT COUNT(*) FROM inbox WHERE outbox_id=10;")" "O-10 pending-approval Q-n 0"
 eq "delivery: approved message is held, not typed into the target" "$(n=$(grep -c '^prompt assistant' "$FAKE_LOG"); $TB approve O-10; echo "$(($(grep -c '^prompt assistant' "$FAKE_LOG") - n))")" "$(printf 'O-10 approved and held for assistant (I-7)\n0')"
-printf '* * * = allow\n' >"$TB_POLICY_A"
+printf '@default * * = allow\n' >"$TB_POLICY_A"
 # routes が先(拒否は保留しない)
 eq "delivery: routes before delivery (denied is not held)" "$(HERDR_PANE_ID=wother:p1 rc $TB send assistant --kind info --text x) $(dsql "SELECT COUNT(*) FROM inbox WHERE outbox_id=(SELECT MAX(id) FROM outbox);")" "4 0"
 

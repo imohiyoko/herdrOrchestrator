@@ -117,7 +117,7 @@ func TestResolveAgent(t *testing.T) {
 		t.Fatal("deny なのに書いた")
 	}
 
-	os.WriteFile(os.Getenv("TB_POLICY"), []byte("w1 cmd:ticket:resolve * = ask\n"), 0o644)
+	os.WriteFile(os.Getenv("TB_POLICY"), []byte("@agent:w1 cmd:ticket:resolve * = ask\n"), 0o644)
 	var queued []string
 	perms.Queue = func(op, target, rule, what string) (string, error) {
 		queued = append(queued, op+" "+what)
@@ -137,7 +137,7 @@ func TestResolveAgent(t *testing.T) {
 		t.Fatal("ask なのに書いた")
 	}
 
-	os.WriteFile(os.Getenv("TB_POLICY"), []byte("w1 cmd:ticket:resolve * = allow\n"), 0o644)
+	os.WriteFile(os.Getenv("TB_POLICY"), []byte("@agent:w1 cmd:ticket:resolve * = allow\n"), 0o644)
 	if res, e := call(t, env, app.Agent("w1"), ticket.ResolveReq{ID: "1"}); e != nil || res.Pending != nil || res.Already {
 		t.Fatalf("allow: %+v %v", res, e)
 	}
@@ -228,7 +228,7 @@ func TestAllOpsGuarded(t *testing.T) {
 
 // 入口の段(commands.tbl の場所が entry の行)は Authorizer が deny だけ拒む。inner の行は Guard に任せる。
 func TestAuthorizer(t *testing.T) {
-	env, _ := fixture(t, "w1 cmd:ticket:show * = deny\nw2 cmd:ticket:show * = ask\nw1 cmd:ticket:resolve * = deny\n")
+	env, _ := fixture(t, "@agent:w1 cmd:ticket:show * = deny\n@agent:w2 cmd:ticket:show * = ask\n@agent:w1 cmd:ticket:resolve * = deny\n")
 	a := app.Authorizer{Env: env}
 	for _, c := range []struct {
 		who, op string

@@ -9,7 +9,7 @@ export TB_DB=$TMP/org.db TB_POLICY_A=$TMP/org-appr.conf TB_ROLES=$TMP/org-roles 
 export TB_ORG=$TMP/org.conf TB_DELIVERY=$TMP/org-delivery.conf TB_PROTECT=$TMP/org-protect.conf
 mkdir -p "$TB_ROLES"; for r in lead worker hr; do echo "ROLE-$r" >"$TB_ROLES/$r.md"; done
 printf 'boss = lead\nlead* = lead\nw* = worker\nhr1 = hr\n' >"$TB_ROLES/map.conf"
-printf '* send:info * = ask\n* send:answer * = ask\n' >"$TB_POLICY_A"
+printf '@default send:info * = ask\n@default send:answer * = ask\n' >"$TB_POLICY_A"
 og_() { printf '{"pane_id":"w%s:p1","name":"%s","agent_status":"idle","agent_session":{"value":"s-%s"}}' "$1" "$1" "$1"; }
 export FAKE_AGENTS="[$(og_ boss),$(og_ lead1),$(og_ lead2),$(og_ w1),$(og_ w2),$(og_ w3),$(og_ kid),$(og_ hr1),$(og_ loner)]"
 $TB agents >/dev/null 2>&1
@@ -54,10 +54,10 @@ eq "org: --me json" "$(HERDR_PANE_ID=ww2:p1 $TB org --me --json | jq -c '[.manag
 # grants の関係
 cat >"$TB_POLICY_G" <<'G'
 @lead agent:read ~report = allow
-boss agent:stop ~subordinate = allow
+@agent:boss agent:stop ~subordinate = allow
 @worker send:task ~manager = allow
 @worker agent:read ~peer = allow
-w1 agent:read ~superior = allow
+@agent:w1 agent:read ~superior = allow
 G
 ga() { $TB approval "$1" --by "$2" | head -1; }
 eq "org grants: ~report is the direct report only" "$(ga agent:read:w1 lead1) $(ga agent:read:kid lead1) $(ga agent:read:w3 lead1)" "allow ask ask"
@@ -73,13 +73,13 @@ cat >"$TB_DELIVERY" <<'D'
 D
 eq "org delivery: to one's own manager (granted) / to another lead" "$($TB can w1 send:task lead1 | head -1) $($TB can w1 send:task lead2 | head -1)" "allow deny"
 eq "org delivery: hold to a report (approvals still ask), a non-report falls to the policy (ask)" "$($TB can lead1 send:info w1 | head -1) $(rc $TB can lead1 send:task w3)" "ask 20"
-printf '* send:info w1 = allow\n* send:answer * = ask\n' >"$TB_POLICY_A"   # 厳しい方が勝つので、info の締める行は置かない
+printf '@default send:info w1 = allow\n@default send:answer * = ask\n' >"$TB_POLICY_A"   # 厳しい方が勝つので、info の締める行は置かない
 eq "org can: hold with policy allow is hold (exit 21)" "$($TB can lead1 send:info w1 | head -1) $(rc $TB can lead1 send:info w1)" "hold 21"
-printf '* send:info w1 = ask\n* send:task * = allow\n* send:info * = ask\n* send:answer * = ask\n' >"$TB_POLICY_A"
+printf '@default send:info w1 = ask\n@default send:task * = allow\n@default send:info * = ask\n@default send:answer * = ask\n' >"$TB_POLICY_A"
 eq "org can: hold with approvals ask is ask" "$($TB can lead1 send:info w1 | head -1) $(rc $TB can lead1 send:info w1)" "ask 20"
-printf '* send:task * = allow\n* send:info * = ask\n* send:answer * = ask\n' >"$TB_POLICY_A"
+printf '@default send:task * = allow\n@default send:info * = ask\n@default send:answer * = ask\n' >"$TB_POLICY_A"
 eq "org can: delivery now + approvals allow = allow (exit 0)" "$(rc $TB can w1 send:task lead1) $($TB can w1 send:task lead1 | sed -n 2p)" "0 rule: delivery: @worker -> ~manager : task=now"
-printf '* send:info * = ask\n* send:answer * = ask\n' >"$TB_POLICY_A"
+printf '@default send:info * = ask\n@default send:answer * = ask\n' >"$TB_POLICY_A"
 
 # tb can: stop は protect が先、role:change / agent:flag は人事役・判定役・grants、人は端末からそのまま
 printf 'w3 = 受け口\n' >"$TB_PROTECT"
@@ -88,14 +88,14 @@ eq "org can: a grant on stop" "$($TB can boss agent:stop w1 | head -1) $($TB can
 eq "org can: the human does not use tb send / an agent reads itself" "$($TB can human send:task w1 | head -1) $($TB can w1 agent:read w1 | head -1)" "deny allow"
 eq "org can: the human" "$($TB can human agent:stop w1 | head -1) $($TB can human agent:stop w3 | head -1)" "allow deny"
 eq "org can: role:change without a policy row needs approval for anyone; self is refused" "$($TB can hr1 role:change w1 | head -1) $($TB can w1 role:change w2 | head -1) $($TB can hr1 role:change hr1 | head -1)" "ask ask deny"
-printf 'boss role:change ~subordinate = allow\n' >>"$TB_POLICY_G"
+printf '@agent:boss role:change ~subordinate = allow\n' >>"$TB_POLICY_G"
 eq "org can: role:change through an org grant" "$($TB can boss role:change w2 | head -1) $($TB can boss role:change loner | head -1)" "allow allow"
 eq "org can: without a subject it is the calling agent" "$(HERDR_PANE_ID=wboss:p1 $TB can agent:stop w1 | head -1) $(HERDR_PANE_ID=wlead1:p1 $TB can agent:stop w2 | head -1) $($TB can agent:stop w1 | head -1)" "allow ask allow"
 eq "org can: role:change on an agent with its own role file is refused even with a grant" "$(echo X >"$TB_ROLES/w2.md"; $TB can boss role:change w2 | head -1) $($TB can human role:change w2 | head -1)" "deny deny"
 rm -f "$TB_ROLES/w2.md"
 eq "org can: usage" "$(rc $TB can w1)" "2"
 
-printf '* send:* * = allow\n' >"$TMP/org-allow.conf"
+printf '@default send:* * = allow\n' >"$TMP/org-allow.conf"
 # 役割を確かめられなければ関係は当たらない(許可側に倒さない)。delivery は hold
 sqlite3 "$TB_DB" "ALTER TABLE agents RENAME COLUMN role TO role_x;"
 eq "org: an unreadable role grants nothing" "$($TB approval agent:read:w1 --by lead1 2>/dev/null | head -1)" "ask"

@@ -88,14 +88,14 @@ exec ghtkn exec -e "GH_TOKEN:$app" -- "$REAL_GIT" \
 
 ## 権限の渡し方(policy)
 
-対象は `owner/repo` で、glob が使えます。主体は agent 名・`@<役割>`・`*`、組織図や役割で渡せます。
+対象は `owner/repo` で、glob が使えます。主体は `@<役割>`(全員は `@default`、1 体だけなら `@agent:<名前>`)で、組織図や役割で渡せます。
 
 ```
 @reviewer   gh:approve   my-org/*       = allow    # レビュー役は my-org の PR を approve できる
 @reviewer   gh:review    *              = allow
 @worker     gh:comment   my-org/app     = allow    # worker は my-org/app にだけコメントを書ける
-*           gh:read      secret-org/*   = deny     # どの agent も secret-org は読めない
-lead1       approve:gh:comment ~report  = allow    # lead1 は部下のコメントの承認待ちを承認できる
+@default    gh:read      secret-org/*   = deny     # どの agent も secret-org は読めない
+@agent:lead1 approve:gh:comment ~report = allow    # lead1 は部下のコメントの承認待ちを承認できる
 ```
 
 確かめるには `tb agent can <agent> gh:approve my-org/app`。

@@ -51,5 +51,5 @@ git:clone          allow
 git:push           ask
 git:push-force     deny     # --force・削除・+refspec・--mirror・--prune
 approve:*          deny
-policy:*           deny     # 権限の変更(対象は変える行の主体。例: worker1 policy:send:* worker2 = allow)
+policy:*           deny     # 権限の変更(対象は変える行の主体。例: @agent:w1 policy:send:* @agent:w2 = allow)
 *                  ask

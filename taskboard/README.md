@@ -406,38 +406,39 @@ agent が何をしてよいかは、設定 `policy` の 1 表で決める(「設
 <主体> <操作> <対象> = <効果>
 @worker  send:task   @reviewer   = allow      # worker は reviewer に承認なしで依頼を送れる
 @manager agent:read  ~descendant = allow      # manager は子孫の中身を tb peek で読める
-*        agent:spawn *           = ask        # spawn は誰でも承認待ち(既定どおり。明示しておく)
+@default agent:spawn *           = ask        # spawn は誰でも承認待ち(既定どおり。明示しておく)
+@agent:w1 send:task  *           = deny       # w1 だけは依頼を送れない(@agent:<名前> は優先度がいちばん高い)
 @worker  cmd:ticket:cancel *     = ask        # コマンドの操作は cmd:<サービス>:<動詞>(下の「コマンドの認可」)
 ```
 
-- 主体: agent 名の glob / `@<役割>`(`@a+b` は全部を持つ)/ `*`。`*` は主体の無い自動の判定(`alert:analyze`、scheduler の compact など)にも当たる
+- 主体: `@<役割>`(`@a+b` は全部を持つ)と `system:<名前>` だけ。どの agent も外せない役割を 2 つ持つ: `@default`(全員。優先度はいちばん低い。主体の無い自動の判定 ― `alert:analyze`、scheduler の compact など ― にも当たる)と `@agent:<名前>`(その agent 専用。優先度はいちばん高い)。agent 名・glob・`*` の主体はもう書けない(残っている行は、当たると判定を止める。`tb policy import --apply` で `*` → `@default`、名前 → `@agent:<名前>` に書き換える)。ADR 0011
 - 操作: コマンドの中の操作 `send:task` / `send:info` / `send:answer`(tb message send)、`agent:read`(tb peek)、`agent:stop` / `agent:revive` / `agent:new` / `agent:spawn` / `agent:compact` / `agent:model`、`agent:slash:<コマンド>`、`agent:flag`、`role:change`、`alert:analyze`、`recipe:<名前>`、`setup:<段階>`、`approve:<元の操作>:<元の対象>`(承認待ちの承認)。コマンドは `cmd:<サービス>:<動詞>`
 - 対象: agent 名の glob / `@<役割>` / `self` / `*`、または関係 `~child` / `~descendant` / `~parent` / `~sibling`(spawn の親子)、`~report` / `~subordinate` / `~manager` / `~superior` / `~peer`(組織図 `org`)。対象の無い操作(`role:change`、`alert:analyze`、`setup:*`)とコマンドは `*` の行だけが当たる
 - 効果: `allow`(すぐ実行)/ `ask`(承認待ち。人か、`approve:` を許された agent が承認する)/ `deny`(実行しない)。前の `ask` / `ask-human` は `ask` にまとめた(読むときは `ask` と同じ。書くときは断る)
 - 承認待ちは 1 か所(ID は `Q-<n>`)。送信・agent の操作・`ask` で止まったコマンド(policy の変更も)がどれも並ぶ。一覧は `tb approval list [--json]`(優先度の高い順、同じなら古い順。依頼者・要る権限・対象を出す)。承認・却下は `tb approval approve|reject Q-<n>`。コマンドは依頼者の権限で機械的に 1 回だけ実行する(承認した側は承認の権限だけあればよい。`ask` は通り、`deny` は通らない)。優先度は積むときに `TB_PRIORITY=high|normal|low`、あとから `tb approval priority Q-<n> <優先度>`
-- 決め方: 主体の細かい層(agent 名 > `@<役割>`・agent 名の glob > `*`)の行が、広い層の行と既定の表を上書きする。同じ層の中では当たる行のうち **いちばん厳しい効果** を採る(行の順番は関係ない)。当たる行が無ければ既定の表(コマンドの中の操作は `perms/ops.tbl`: `send:info`・`send:answer`・`alert:analyze`・`proxy:read-only` は allow、`agent:flag` と `approve:*` は deny、ほかは ask)
-  - 既定の表は一番下の層で、`deny` も含めて当たる行があれば必ず上書きされる(例: 既定 deny の `gh:api` も `@reviewer gh:api my-org/* = allow` で許せる)
-  - 広い層で締めて、細かい層で緩められる(例: `* gh:* * = deny` と `rev1 gh:approve o/* = allow` なら rev1 の approve だけ通る)。同じ層の中では緩められない(`w1 x * = allow` と `w1 x * = deny` なら deny)
-  - 層は主体の書き方だけで決まる(操作・対象の細かさは見ない)。ADR 0009
-  - 役割・関係を確かめられない行は、締める向きにだけ効く(決めた層と、それより細かい層の行だけ)。設定を読めないときは deny
+- 決め方: 操作・対象が当たり、主体の役割をその agent が持つ行のうち、**役割の優先度がいちばん高い行** が決める。同じ優先度の中では **いちばん厳しい効果** を採る(行の順番は関係ない)。優先度は設定 `role-priority`(1 行 `<役割> = <整数>`、書いていない役割は 0。例は `config/role-priority.conf.example`)。`@default` はいちばん低く、`@agent:<名前>` はいちばん高い(どちらも設定では変えられない)。当たる行が無ければ既定の表(コマンドの中の操作は `perms/ops.tbl`: `send:info`・`send:answer`・`alert:analyze`・`proxy:read-only` は allow、`agent:flag` と `approve:*` は deny、ほかは ask)
+  - 既定の表は `@default` より下で、`deny` も含めて当たる行があれば必ず上書きされる(例: 既定 deny の `gh:api` も `@reviewer gh:api my-org/* = allow` で許せる)
+  - 低い優先度で締めて、高い優先度で緩められる(例: `@default gh:* * = deny` と `@agent:rev1 gh:approve o/* = allow` なら rev1 の approve だけ通る)。同じ優先度の中では緩められない(`@agent:w1 x * = allow` と `@agent:w1 x * = deny` なら deny)
+  - 優先度は主体の役割だけで決まる(操作・対象の細かさは見ない)。ADR 0011
+  - 役割・関係を確かめられない行は、締める向きにだけ効く(決めた優先度以上の行だけ)。設定を読めないときは deny
   - `agent:flag` と `approve:*` は、allow の行で明示したときだけ許す
 - 人の端末からは判定にかけない(いつでも実行できる)。判定は agent の pane からの実行だけ
 - 呼び出し元は `HERDR_PANE_ID` の申告をそのまま信じず、本当にその pane の中から呼ばれたかを確かめる(herdr の `pane process-info` が返す pane の最初のプロセスが祖先にいるか、同じ端末か)。herdr の中で `HERDR_PANE_ID` を消しても、agent の pane を探して付け直す。確かめられなければ何もしない(`identity.unverified`、終了コード 3。hook の `touch` と `role-context` は確かめない)。同じ OS ユーザーの agent がわざと親子と端末を切る、tb を書き換える、といった回避は止められない(許容。ADR 0007)
-- scheduler(tick.sh)からの呼び出しは主体 `system:scheduler`(`TB_SYSTEM=scheduler`。herdr の外のときだけ)。policy に `system:scheduler <操作> <対象> = <効果>`(`system:*` も可)を書くと締められる。当たる行が無ければ人と同じく通る。主体 `*` の行は当たらない
+- scheduler(tick.sh)からの呼び出しは主体 `system:scheduler`(`TB_SYSTEM=scheduler`。herdr の外のときだけ)。policy に `system:scheduler <操作> <対象> = <効果>`(`system:*` も可)を書くと締められる。当たる行が無ければ人と同じく通る。`@<役割>` の行(`@default` も)は当たらない
 
 ```bash
 tb can <主体> <操作> <対象>            # 実際の判定と同じ順で、誰が誰に何をできるかを出す(読むだけ)
 tb approval check <操作>:<対象> [--by A]   # allow|ask|deny と根拠の行。終了コード 0=allow / 20=ask / 4=deny
-tb approval allow <パターン>    # policy に「* <操作> <対象> = allow」の行を書く(同じ行があれば書き換える)。人だけ
+tb approval allow <パターン>    # policy に「@default <操作> <対象> = allow」の行を書く(同じ行があれば書き換える)。人だけ
 tb approval ask <パターン>      # 同じく ask の行を書く。人だけ
-tb approval approve Q-<n> [--always]   # 承認待ちを決める(送信なら届ける)。--always で「* send:<kind> <宛先> = allow」を書く
+tb approval approve Q-<n> [--always]   # 承認待ちを決める(送信なら届ける)。--always で「@default send:<kind> <宛先> = allow」を書く
 tb approval reject Q-<n>
 tb policy import [--apply]      # 古い approvals / grants を policy の行に変換する(--apply で書き、古い設定を消す)。人だけ
 # 古い名前(tb approval <操作> / tb allow / tb ask / tb approve / tb reject)も同じに動く
 ```
 
 - `tb approval allow` / `ask` のパターンは古い形(`<操作>:<対象>`)。`*` や `agent:*` のような広い glob は、コマンド(`cmd:`)・承認の委任(`approve:`)・`agent:flag` に当たらないよう、中の操作の族ごとの行に分けて書く。`role:change` は人事役(`@hr`、`TB_ROLE_ADMIN`)の行として書く(前の approvals が人事役にだけ効いていたのと同じ)
-- `tb policy import` も同じ規則で変換する。前は「上から最初に当たった行」だったので、同じ層(主体 `*`)の中では厳しい方が勝つ policy では結果が変わりうる行を「確かめてほしい行」として出す。grants の行(主体を絞った行)は approvals から変換した主体 `*` の行を上書きする
+- `tb policy import` も同じ規則で変換する。前は「上から最初に当たった行」だったので、同じ優先度(`@default`)の中では厳しい方が勝つ policy では結果が変わりうる行を「確かめてほしい行」として出す。grants の行(agent 名は `@agent:<名前>`)は approvals から変換した `@default` の行を上書きする。`--apply` は、policy に残っている前の主体(`*`・agent 名・glob)の行も `@default` / `@agent:<名前>` に書き換える(glob の主体は `@agent:<glob>` になり、そのまま名前の glob として当たる)
 - `tb message send` は ask の送信を届けず、`outbox` に `pending`(承認待ち)で置く(終了コード 20)。deny は送らない(終了コード 4)。Web UI の緊急通知に出る
 - agent には policy を書き換えさせない(agent の pane からは `tb config set` / `tb allow` などを拒否する。取り込み前のファイルも Claude Code の `permissions.deny` で `Edit(//<ORCH_DIR>/taskboard/config/policy.conf)` などを拒否しておくとより確実。権限カタログ `approvals-catalog.conf` も同じ扱いにする: 書き換えられると `/perms` の警告が消える)
 - `proxy:<effect>` は操作名としては定義があるが、承認判定には渡らない(代行依頼は `proxy_requests` の別の仕組み)ので、policy の `proxy:*` の行は何も効かない
@@ -450,8 +451,8 @@ tb の全コマンドは表 `perms/commands.tbl` に行を持ち、呼び出し�
 
 - 既定と下限は `perms/commands.tbl`(コードの一部。コマンドごとに 1 行。古い名前も同じ操作名に寄せる)。既定は今までの振る舞いと同じ(人だけだったものは agent に `deny`、ほかは `allow`)。下限は今はすべて `allow`
 - 変えるのは設定 `policy` の行だけ: `<主体> <操作> <対象> = <効果>`(`tb config set policy < 本文`。例は `config/policy.conf.example`)
-  - 主体は agent 名の glob か `@<役割>` か `*`。操作は `cmd:<サービス>:<動詞>` の glob。対象はコマンドでは `*`
-  - 主体の細かい層(agent 名 > `@<役割>`・agent 名の glob > `*`)の行が、広い層の行と既定の表を上書きする。同じ層の中では当たる行のうち **いちばん厳しい効果** を採る(行の順番は関係ない)。当たる行が無ければ表の既定(既定の deny も上書きできる)
+  - 主体は `@<役割>`(全員は `@default`、1 体だけは `@agent:<名前>`)。操作は `cmd:<サービス>:<動詞>` の glob。対象はコマンドでは `*`
+  - 主体の役割の優先度(設定 `role-priority`。`@default` が最低、`@agent:<名前>` が最高)がいちばん高い行が決める。同じ優先度の中では当たる行のうち **いちばん厳しい効果** を採る(行の順番は関係ない)。当たる行が無ければ表の既定(既定の deny も上書きできる)
   - 役割を確かめられない行は、締める向きにだけ効く。設定を読めないときは `deny`
   - `human` の行は書けない(人は常に通る)。`system:<名前>` の行は scheduler などの主体に効く(上の呼び出し元の項)
 - コマンドの中の操作(送信・停止など)も同じ `policy` の行で決める(上の「認可」)。delivery・protect・spawn の方針は、ADR 0007 の段 3 の続きで policy に移す
@@ -494,7 +495,7 @@ tb alert-close A-<n>                # 人が閉じる
 
 - 同じ指紋(`--key`、無ければ題名)の未解決アラートは 1 件にまとめ、件数(`count`)を増やす。解析済み・閉じたものと同じ題名は新しいアラートになる
 - 解析役は `herdr workspace create --label analyst-A<n>` + `herdr agent start analyst-A<n> --kind claude` で起動し、依頼を送る。
-  起動の可否は policy の `alert:analyze`(既定 allow。止めるなら `* alert:analyze * = ask`)。同時に動かす数は `TB_ANALYST_MAX`(既定 2)、超えた分は `queued`。
+  起動の可否は policy の `alert:analyze`(既定 allow。止めるなら `@default alert:analyze * = ask`)。同時に動かす数は `TB_ANALYST_MAX`(既定 2)、超えた分は `queued`。
   作業ディレクトリは `TB_ANALYST_CWD`(既定このリポジトリ)、モデルは `TB_ANALYST_MODEL`(既定は Claude Code の既定)
 - 結果はすぐ指揮官に送る。使用中なら `tb digest` が回収する。新しいアラートも digest に入る。critical / high の解析結果と起動待ちは Web UI の緊急通知に出る
 - 状態: `new` → (`awaiting-approval` → `approved`)→ (`queued`)→ `analyzing` → `analyzed` → `closed`
@@ -612,7 +613,7 @@ agent 同士の関係は 1 本の木ではなく、`主体 -動詞→ 対象` �
 「どのロールがどのロールに何をしてよいか」を書けるように、次の規則では名前の glob の代わりに `@<役割の glob>` が使える。
 
 - 設定 `delivery`(旧 `routes.conf` も): `@conductor -> @worker`、`!@worker -> @conductor`、`@worker -> reviewer : *=block`(送信者・宛先の両方)
-- 設定 `policy`: 主体・対象を `@<役割>` にする(例 `* send:task @worker = allow`、`@lead agent:stop @analyst = allow`)
+- 設定 `policy`: 主体・対象を `@<役割>` にする(例 `@default send:task @worker = allow`、`@lead agent:stop @analyst = allow`)
 - `config/spawn-policy.conf` の `denied_parents`(例 `@watcher`)
 
 役割は上の決まり方で引くので、役割を変えられる操作(`tb agent-new --role`、`roles/` や `map.conf` の書き換え)は、そのまま権限の変更になる。agent からのそれらは従来どおり人の承認が要る(`agent:new:*` と `role:change` は ask のまま)。
@@ -649,12 +650,12 @@ agent ごとのロールを変える入口は `tb role-set <agent 名> <ロー�
 
 #### 個別の許可と相対指定(policy の主体と対象)
 
-主体ごとの許可は、policy の行の主体と対象で書く(前の `grants.conf` は `tb policy import` で `<主体> <操作> <対象> = allow` の行になる)。
+主体ごとの許可は、policy の行の主体と対象で書く(前の `grants.conf` は `tb policy import` で `@agent:<名前> <操作> <対象> = allow` の行になる)。
 
 ```
 @manager agent:read ~descendant = allow   # manager ロールは、子孫(子・孫…)の中身を tb peek で読める
 @manager send:task  ~child      = allow   # 子には依頼を送れる
-lead1    agent:stop @worker     = allow   # lead1 は worker を承認なしで止められる
+@agent:lead1 agent:stop @worker = allow   # lead1 は worker を承認なしで止められる
 ```
 
 - 相対指定は `tb agent-spawn` の親子関係 `~child` / `~descendant` / `~parent` / `~sibling`(同じセッションの台帳で引く)と、組織図(下の設定 `org`)の `~report` / `~subordinate` / `~manager` / `~superior` / `~peer`
@@ -685,8 +686,8 @@ ask で止まった承認待ち(送信の `O-<n>`、agent 操作の `L-<n>`)は�
 ```
 # <承認者> approve:<元の操作の glob> <依頼者> = allow
 @lead      approve:send:task:*    ~child  = allow  # lead ロールは、子からの依頼の送信(宛先は問わない)を承認できる
-reviewer1  approve:agent:stop:*   w1      = allow  # reviewer1 は、w1 が頼んだ agent の停止を承認できる
-reviewer1  approve:send:task:w3   @worker = allow  # worker からの w3 宛ての依頼だけ
+@agent:reviewer1 approve:agent:stop:* @agent:w1 = allow  # reviewer1 は、w1 が頼んだ agent の停止を承認できる
+@agent:reviewer1 approve:send:task:w3 @worker = allow  # worker からの w3 宛ての依頼だけ
 ```
 
 - 操作は `approve:` のあとに、承認待ちになった元の操作名(`send:<kind>:<宛先>`、`agent:<op>:<対象>`、`agent:spawn:<子>`、`agent:model:<名前>`、`agent:slash:<コマンド>:<宛先>`)。対象は依頼した agent(spawn は親)で、ほかの行と同じく名前の glob・`@<役割>`・`~child` などの関係が書ける
@@ -726,7 +727,7 @@ tb spawn-freeze / tb spawn-unfreeze                                        # 人
   追加の固定の条件: 親は herdr で動いていて、`--task` が親の持つ in_progress のタスクであること。`denied_parents`(glob)に当たる親は子を立てられない
 - 判定: 規則に合い、policy の `agent:spawn`(主体は親、対象は子の名前)が `allow` → 人の承認なしで作る(`agent-new` と同じ経路。`agent_ops` に requested_by=親・result に policy)。
   規則に合うが ask、または凍結中 → `L-<n>`(終了コード 20、`tb agent-approve`)。規則に合わない → 何も作らず stderr に理由を出して終了コード 4
-- 自動で作るには、人が `tb approval allow 'agent:spawn:*'`(policy に `* agent:spawn * = allow` を足す)か、親を絞った行(`@lead agent:spawn * = allow`)を書く
+- 自動で作るには、人が `tb approval allow 'agent:spawn:*'`(policy に `@default agent:spawn * = allow` を足す)か、親を絞った行(`@lead agent:spawn * = allow`)を書く
 - 親子は `agents.spawned_by` / `spawn_task` に残る。子の `tb comment` は指揮官への本文の先頭に `spawned_by: <親>` が付く
 - `tb digest` が知らせる: 子の数が上限の 1 つ手前以上(全体、または 1 体の親)/ 親のタスクが done・cancelled・blocked なのに子が動いている。子がいなければ何も出さない
 

@@ -20,11 +20,12 @@ type Key struct {
 }
 
 // Keys は config.sh の CONFIG_KEYS と同じ順。
-var Keys = []string{"projects", "policy", "approvals", "grants", "routes", "delivery", "limits", "notify", "notify-rules", "compact", "slash", "sched-watch", "spawn-policy", "role-models", "conv-routes", "conv-learn", "conv-stages", "protect", "org", "labels", "messages", "nudge", "statuses", "system-labels"}
+var Keys = []string{"projects", "policy", "role-priority", "approvals", "grants", "routes", "delivery", "limits", "notify", "notify-rules", "compact", "slash", "sched-watch", "spawn-policy", "role-models", "conv-routes", "conv-learn", "conv-stages", "protect", "org", "labels", "messages", "nudge", "statuses", "system-labels"}
 
 var keyInfo = map[string]Key{
 	"projects":      {"TB_CONFIG", "projects.conf", true},
 	"policy":        {"TB_POLICY", "policy.conf", false},
+	"role-priority": {"TB_ROLE_PRIORITY", "role-priority.conf", false},
 	"approvals":     {"TB_APPROVALS", "approvals.conf", false}, // 古い権限の設定(ADR 0007 で読まない。tb policy import が移す)
 	"grants":        {"TB_GRANTS", "grants.conf", false},
 	"routes":        {"TB_ROUTES", "routes.conf", false},

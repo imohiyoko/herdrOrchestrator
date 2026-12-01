@@ -293,6 +293,25 @@ func (r *Roles) Match(name, pat string) int {
 		}
 		return 1
 	}
+	wants := strings.Split(pat[1:], "+")
+	if wants[len(wants)-1] == "" { // read -ra は末尾の空の欄を数えない(@ だけなら 1 つも無い = 一致)
+		wants = wants[:len(wants)-1]
+	}
+	// どの agent も @default と @agent:<名前> を必ず持つ(外せない。ADR 0011)。それだけで決まれば台帳を見ない
+	var rest []string
+	for _, w := range wants {
+		if util.Glob(w, "default") || util.Glob(w, "agent:"+name) {
+			continue
+		}
+		if w == "default" || strings.HasPrefix(w, "agent:") { // ほかの agent の専用の役割は持てない
+			return 1
+		}
+		rest = append(rest, w)
+	}
+	if len(rest) == 0 {
+		return 0
+	}
+	wants = rest
 	roles, ok := r.NameOf(name)
 	if !ok {
 		return 2
@@ -301,10 +320,6 @@ func (r *Roles) Match(name, pat string) int {
 		return 1
 	}
 	have := strings.Split(roles, ",")
-	wants := strings.Split(pat[1:], "+")
-	if wants[len(wants)-1] == "" { // read -ra は末尾の空の欄を数えない(@ だけなら 1 つも無い = 一致)
-		wants = wants[:len(wants)-1]
-	}
 	for _, want := range wants {
 		hit := false
 		for _, h := range have {

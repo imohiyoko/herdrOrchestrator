@@ -359,9 +359,9 @@ open(os.path.join(_J, "prules.conf"), "w").write("TARGET=alpha\nPROMPT_RULES='\n
 open(os.path.join(_J, "cmdx.conf"), "w").write("COMMAND='cd /x && TOKEN=supersecretvalue1 bin/tb <i>y</i> $(date)'\nCOMMAND_TIMEOUT=45\nWINDOW=00:00-23:59\nINTERVAL_SEC=120\nTZ=Asia/Tokyo\n")
 # 権限(設定 policy)の fixture。番号・警告・厳しい行が重なる行・エスケープの確認用
 with open(env["WEBUI_POLICY"], "w") as f:
-    f.write("# 先頭の注釈\n* send:info * = allow   # 2026-11-01T00:00:00Z に人が変更\n* send:task dd-* = allow\n* send:task * = ask\n"
-            "* agent:* * = allow   # 2026-11-02T00:00:00Z に人が追加\n* role:* * = ask\n* role:change * = allow\n"
-            "* x<b>bold</b>y * = allow\n@lead send:task ~child = allow\n")
+    f.write("# 先頭の注釈\n@default send:info * = allow   # 2026-11-01T00:00:00Z に人が変更\n@default send:task dd-* = allow\n@default send:task * = ask\n"
+            "@default agent:* * = allow   # 2026-11-02T00:00:00Z に人が追加\n@default role:* * = ask\n@default role:change * = allow\n"
+            "@default x<b>bold</b>y * = allow\n@lead send:task ~child = allow\n")
 open(os.path.join(env["WEBUI_SCHED_LOGS"], "job2.log"), "w").write(
     json.dumps({"ts": "2026-11-06T11:00:00+0900", "job": "job2", "action": "ran", "reason": "exit 0"}) + "\n" +
     json.dumps({"ts": "2026-11-06T11:10:00+0900", "job": "job2", "action": "skipped", "reason": "busy"}) + "\n" +
@@ -926,7 +926,7 @@ _m0 = os.stat(_AP).st_mtime_ns
 P = cl.get("/perms")
 check("権限: 200", P[0] == 200 and "policy" in P[2] and "approvals.conf" not in P[2])
 rows = re.findall(r"<tr><td>(\d+)</td><td><code[^>]*>([^<]*)</code></td><td>(?:<b[^>]*>)?(allow|ask|ask|deny)", P[2])
-check("権限: 番号・主体 操作 対象・効果", [(a, b, c) for a, b, c in rows][:4] == [("1", "* send:info *", "allow"), ("2", "* send:task dd-*", "allow"), ("3", "* send:task *", "ask"), ("4", "* agent:* *", "allow")], str(rows[:5]))
+check("権限: 番号・主体 操作 対象・効果", [(a, b, c) for a, b, c in rows][:4] == [("1", "@default send:info *", "allow"), ("2", "@default send:task dd-*", "allow"), ("3", "@default send:task *", "ask"), ("4", "@default agent:* *", "allow")], str(rows[:5]))
 check("権限: 行末の注記と変更履歴を併記", "2026-11-01T00:00:00Z に人が変更" in P[2] and "履歴: 2026-11-02T00:00:00Z に allow" in P[2])
 check("権限: 一致の例", "<code>send:info:worker1</code>" in P[2] and "<code>agent:new:worker1</code>" in P[2])
 check("権限: 広い allow(agent:*)に警告", "広い allow" in P[2])
@@ -940,10 +940,10 @@ check("権限: 検索 send:task:dd-x は厳しい 3 行目で ask(2 行目の al
 check("権限: 検索 send:task:w1 は 3 行目で ask", "3 行目" in cl.get("/perms?op=send:task:w1")[2])
 check("権限: 検索 send:info:w1 は 1 行目で allow", "1 行目" in cl.get("/perms?op=send:info:w1")[2])
 check("権限: 検索 zzz:q は当たる行が無く既定の表", "既定の表" in cl.get("/perms?op=zzz:q")[2] and "<b>ask</b>" in cl.get("/perms?op=zzz:q")[2])
-check("権限: 主体を絞った行(@lead)は主体 * の判定に使わない", "9 行目" not in cl.get("/perms?op=send:task:w1")[2].split("ルール一覧")[0])
+check("権限: 主体を絞った行(@lead)は主体 @default の判定に使わない", "9 行目" not in cl.get("/perms?op=send:task:w1")[2].split("ルール一覧")[0])
 check("権限: 不正な操作名は拒否", "使えない文字" in cl.get("/perms?op=a%20b%3Bc")[2] and cl.get("/perms?op=a%20b")[0] == 200)
 C = cl.get("/perms?pat=send:task:w1&val=allow")[2]
-check("権限: tb approval allow のコマンド行を表示するだけ", "<pre>tb approval allow send:task:w1</pre>" in C and "自分の端末" in C and "* send:task w1 = allow" in C)
+check("権限: tb approval allow のコマンド行を表示するだけ", "<pre>tb approval allow send:task:w1</pre>" in C and "自分の端末" in C and "@default send:task w1 = allow" in C)
 check("権限: もっと厳しい行が重なるなら、allow にならないと言う", "もっと厳しい 3 行目" in C.split("変更したいとき")[1])
 check("権限: * への allow に強い警告", "全体を allow にします" in cl.get("/perms?pat=*&val=allow")[2])
 check("権限: 値・パターンが不正ならコマンドを出さない", "<pre>tb" not in cl.get("/perms?pat=a%3Bb&val=allow")[2] and "<pre>tb" not in cl.get("/perms?pat=ab&val=rm")[2])
@@ -1029,7 +1029,7 @@ def _crow(html, pat):
     return m.group(0) if m else ""
 _t = _crow(P[2], "send:task:*")
 check("カタログ: send:task:* は 3 行目で ask(明示)、主体・宛先を絞った行は例外に出る",
-      "3 行目" in _t and ">ask<" in _t and "明示" in _t and "* send:task dd-* = allow" in _t and "@lead send:task ~child = allow" in _t, _t[:400])
+      "3 行目" in _t and ">ask<" in _t and "明示" in _t and "@default send:task dd-* = allow" in _t and "@lead send:task ~child = allow" in _t, _t[:400])
 _n = _crow(P[2], "agent:new:*")
 check("カタログ: agent:new:*(high)が agent:* = allow で allow なら警告", "<b class=warn>allow</b>" in _n and "リスク high" in _n and "4 行目" in _n, _n[:300])
 check("カタログ: mid の操作が allow でも警告しない", "リスク mid" not in _crow(P[2], "agent:compact:*") and "<b class=warn>allow</b>" in _crow(P[2], "agent:compact:*"))
@@ -1059,7 +1059,7 @@ check("カタログ: GET だけ(絞り込みも検索も method=post を増や�
 
 # conf を一時的に差し替えて境界を確かめる(読み取りだけの画面なので、戻せば元の表示に戻る)
 _orig = open(_AP, encoding="utf-8").read()
-open(_AP, "w", encoding="utf-8").write("* send:task [[:alpha:]]* = ask\n* send:task * = allow\n* role:change * = ask\n")
+open(_AP, "w", encoding="utf-8").write("@default send:task [[:alpha:]]* = ask\n@default send:task * = allow\n@default role:change * = ask\n")
 _B = cl.get("/perms")[2]
 check("権限: [ を含む行に警告を出す", "[ を含むパターン" in _B)
 _R = cl.get("/perms?op=send:task:w1")[2]
@@ -1067,7 +1067,7 @@ check("カタログ: [ を含む行が先頭なら、現在の値も判定不能
 check("権限: [ の行に当たる操作は判定不能(allow と決めつけない)", "判定不能" in _R and "<b class=\"warn\">allow</b>" not in _R and "→ <b>ask</b>" not in _R)
 check("権限: [ の行より下の行の一致の例は出さない(決めつけない)", "<code>send:task:worker1</code>" not in _B)
 check("権限: [ の行が先頭にあれば、どの操作もそこで止まる(下の行を使わない)", "判定不能" in cl.get("/perms?op=role:change")[2])
-open(_AP, "w", encoding="utf-8").write("* gate:merge * = allow\n* send:task * = ask\n* send:task dd-* = allow\n* proxy:write * = allow\n* proxy:read-only * = allow\n")
+open(_AP, "w", encoding="utf-8").write("@default gate:merge * = allow\n@default send:task * = ask\n@default send:task dd-* = allow\n@default proxy:write * = allow\n@default proxy:read-only * = allow\n")
 _G = cl.get("/perms")[2]
 check("カタログ: unwired の操作に当たる規則は「何も効かない」と警告", "何も効きません" in _G and _G.count("何も効きません") == 2)
 check("カタログ: human-only の操作(gate:merge)が allow なら警告", "リスク human-only" in _crow(_G, "gate:merge"))
@@ -1474,7 +1474,7 @@ r = cl.raw("POST", "/approval-op", {"op": "always", "id": str(_qw), "confirm": "
 _pol = "\n".join(b for (b,) in regdb("SELECT body FROM config WHERE key='policy'"))
 check("承認して policy に allow を書く", r[0] == 302 and r[1].get("Location") == f"/approvals?decided=Q-{_qw}&done=always"
       and regdb("SELECT status, decided_by FROM requests WHERE id=?", (_qw,)) == [("approved", "human")]
-      and re.search(r"^\* send:answer alpha = allow", _pol, re.M), str(r[:2]) + _pol + str(re.findall(r"<p class=err>.*?</p>", r[2])))
+      and re.search(r"^@default send:answer alpha = allow", _pol, re.M), str(r[:2]) + _pol + str(re.findall(r"<p class=err>.*?</p>", r[2])))
 # ---- ドキュメント(agent が成果物として報告したローカルのファイル)
 DOCS = os.path.join(d, "work")
 os.makedirs(os.path.join(DOCS, "out", "sub"), exist_ok=True)
@@ -1803,7 +1803,7 @@ check("スプリント: 不正な ID は 400", ec.raw("POST", "/sprint-op", {"op
 pp = ec.get("/perms")[2]
 _pb = re.search(r'name=base value="([^"]+)"', pp)
 check("権限画面に policy の編集フォーム(パスワード欄)", 'action="/policy"' in pp and "type=password name=password" in pp and _pb)
-_good_pol = "# Web UI から\nworker1 send:task:* worker2 = allow\n"
+_good_pol = "# Web UI から\n@agent:worker1 send:task:* worker2 = allow\n"
 _pol = {"body": _good_pol, "base": _pb.group(1) if _pb else ""}
 check("policy: CSRF 無しは拒否", ec.raw("POST", "/policy", {**_pol, "password": PW})[0] == 403)
 check("policy: 未ログインは /login へ", Client(port).raw("POST", "/policy", {**_pol, "password": PW})[0] == 302)
@@ -1817,7 +1817,7 @@ _pr = edb("SELECT body FROM config WHERE key='policy' AND herdr_session='default
 check("policy: 保存すると設定 policy のこのセッションの行に書く(履歴つき)", r[0] == 302 and r[1].get("Location") == "/perms?done=policy"
       and _pr == [(_good_pol.rstrip("\n"),)] and edb("SELECT how FROM config_changes WHERE key='policy'") == [("set",)], str((r[:2], _pr)))
 check("policy: 書いた行が一覧に出る", "send:task:*" in ec.get("/perms?done=policy")[2] and "policy を保存しました" in ec.get("/perms?done=policy")[2])
-r = ec.raw("POST", "/policy", {**_pol, "body": "* send:task:* * = allow\n", "password": PW, "csrf": ec.csrf("/perms")})
+r = ec.raw("POST", "/policy", {**_pol, "body": "@default send:task:* * = allow\n", "password": PW, "csrf": ec.csrf("/perms")})
 check("policy: 編集を始めたあとで変わっていれば書かない", r[0] == 400 and "開き直して" in r[2] and edb("SELECT body FROM config WHERE key='policy'") == [(_good_pol.rstrip("\n"),)],
       str((r[0], re.findall(r"<p class=err>(.*?)</p>", r[2], re.S))))
 

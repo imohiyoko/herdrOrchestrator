@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -167,7 +168,7 @@ func TestTierFailsClosedOnUnreadableConfig(t *testing.T) {
 // 設定の値は表の下限より緩められない(下限に丸め、根拠に書く)。
 func TestTierClampsToFloor(t *testing.T) {
 	f := filepath.Join(t.TempDir(), "approvals")
-	if err := os.WriteFile(f, []byte("* cmd:x:* * = allow\n"), 0o644); err != nil {
+	if err := os.WriteFile(f, []byte("@default cmd:x:* * = allow\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("TB_POLICY", f)
@@ -216,23 +217,84 @@ func TestTierFailsClosedOnUnsearchableDir(t *testing.T) {
 	}
 }
 
-// policy: 主体の細かい層(agent 名 > glob・@役割 > *)が広い層と既定を上書きし、同じ層の中は厳しい方(行の順は関係ない)。
-// 当たる行が無ければ既定。役割を確かめられない行は締める向きにだけ効く。人は判定しない。操作に当たる行が無ければ呼び出し元を聞かない。
-func TestPolicyStrictestWins(t *testing.T) {
-	f := filepath.Join(t.TempDir(), "policy")
-	body := "w*  cmd:x:a * = allow\n" +
-		"w1  cmd:x:a * = ask\n" +
-		"*   cmd:x:b * = ask\n" +
-		"w2  cmd:x:b * = allow\n" +
-		"@lead cmd:x:c * = allow\n" +
-		"@worker cmd:x:d * = deny\n" +
-		"w1  cmd:x:e * = bogus\n" +
-		"*   cmd:x:f * = deny\n" +
-		"w*  cmd:x:f * = ask\n" +
-		"w1  cmd:x:f * = allow\n" +
-		"w1  cmd:x:g * = allow\n" +
-		"w1  cmd:x:g * = deny\n"
+// 役割の台帳の代わり(w1 は lead と worker、w2 は worker、x1 は役割なし)。
+func fakeRoles(t *testing.T) {
+	old := perms.NameMatch
+	have := map[string][]string{"w1": {"lead", "worker"}, "w2": {"worker"}}
+	perms.NameMatch = func(_ *sql.DB, _, name, pat string) int {
+		for _, w := range strings.Split(strings.TrimPrefix(pat, "@"), "+") {
+			if !slices.Contains(have[name], w) {
+				return 1
+			}
+		}
+		return 0
+	}
+	t.Cleanup(func() { perms.NameMatch = old })
+}
+
+// policy: 主体は @役割。当たる行のうち役割の優先度がいちばん高い行で決め、同じ優先度の中は厳しい方(行の順は関係ない)。
+// @default がいちばん低く、@agent:<名前> がいちばん高い。当たる行が無ければ既定の表(@default の組み込みの行)。
+func TestPolicyRolePriority(t *testing.T) {
+	fakeRoles(t)
+	dir := t.TempDir()
+	f, pf := filepath.Join(dir, "policy"), filepath.Join(dir, "prio")
+	body := "@default cmd:x:a * = deny\n" +
+		"@worker  cmd:x:a * = ask\n" +
+		"@lead    cmd:x:a * = allow\n" +
+		"@agent:w2 cmd:x:b * = allow\n" +
+		"@lead    cmd:x:b * = deny\n" +
+		"@worker  cmd:x:c * = allow\n" +
+		"@worker  cmd:x:c * = deny\n" +
+		"@default cmd:x:d * = allow\n" +
+		"@agent:w* cmd:x:e * = ask\n"
 	if err := os.WriteFile(f, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pf, []byte("lead = 20\nworker = 10\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TB_POLICY", f)
+	t.Setenv("TB_ROLE_PRIORITY", pf)
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tb := perms.Parse("a cmd:x:a allow allow entry\nb cmd:x:b deny allow inner\nc cmd:x:c allow allow entry\nd cmd:x:d deny allow inner\ne cmd:x:e allow allow entry\nz cmd:x:z deny allow inner\n")
+	for _, c := range []struct{ op, who, want string }{
+		{"cmd:x:a", "w1", "allow"}, // lead(20) > worker(10) > default
+		{"cmd:x:a", "w2", "ask"},   // worker(10) > default
+		{"cmd:x:a", "x1", "deny"},  // @default だけ
+		{"cmd:x:b", "w2", "allow"}, // @agent:<名前> がいちばん高い
+		{"cmd:x:b", "w1", "deny"},
+		{"cmd:x:c", "w2", "deny"},  // 同じ優先度の中は厳しい方
+		{"cmd:x:d", "x1", "allow"}, // @default の行が既定の表(deny)を上書き
+		{"cmd:x:e", "w9", "ask"},   // @agent:<glob>
+		{"cmd:x:z", "w1", "deny"},  // 当たる行が無ければ既定の表
+	} {
+		if got, rule := tier(tb, db, c.op, c.who); got != c.want {
+			t.Errorf("%s by %s = %s %s, want %s", c.op, c.who, got, rule, c.want)
+		}
+	}
+	// 前の主体(* / agent 名)の行が残っていれば、黙って無視せず止める(fail-closed)
+	if err := os.WriteFile(f, []byte("* cmd:x:d * = allow\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, rule := tier(tb, db, "cmd:x:d", "w1"); got != "deny" || !strings.Contains(rule, "tb policy import") {
+		t.Errorf("前の主体の行 = %s %s, want deny(tb policy import を案内)", got, rule)
+	}
+	if got, _ := tier(tb, db, "cmd:x:a", "human"); got != "allow" {
+		t.Errorf("人 = %s, want allow(既定のまま。Enforce が通す)", got)
+	}
+}
+
+// 役割を確かめられない行は締める向きにだけ効き、決めた優先度より低ければ効かない。
+func TestPolicyUnverifiedRole(t *testing.T) {
+	old := perms.NameMatch
+	perms.NameMatch = nil // @<役割> は確かめられない(@default と @agent:<名前> は台帳を見ずに決まる)
+	t.Cleanup(func() { perms.NameMatch = old })
+	f := filepath.Join(t.TempDir(), "policy")
+	if err := os.WriteFile(f, []byte("@lead cmd:x:a * = allow\n@worker cmd:x:b * = deny\n@agent:w1 cmd:x:c * = allow\n@worker cmd:x:c * = deny\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("TB_POLICY", f)
@@ -241,40 +303,40 @@ func TestPolicyStrictestWins(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	tb := perms.Parse("a cmd:x:a allow allow entry\nb cmd:x:b allow allow entry\nc cmd:x:c deny allow inner\nd cmd:x:d allow allow entry\ne cmd:x:e deny allow inner\nf cmd:x:f allow allow entry\ng cmd:x:g allow allow entry\nz cmd:x:z allow allow entry\n")
-	for _, c := range []struct{ op, who, want string }{
-		{"cmd:x:a", "w1", "ask"}, // 広い allow と狭い ask → 厳しい方
-		{"cmd:x:a", "w3", "allow"},
-		{"cmd:x:b", "w2", "allow"}, // agent 名の allow は、主体 * の ask を上書きする
-		{"cmd:x:b", "w3", "ask"},
-		{"cmd:x:c", "w2", "deny"},  // 既定 deny のまま(当たる行が無い)
-		{"cmd:x:f", "w1", "allow"}, // agent 名 > glob > *
-		{"cmd:x:f", "w2", "ask"},   // glob が * を上書きする
-		{"cmd:x:f", "x1", "deny"},
-		{"cmd:x:g", "w1", "deny"}, // 同じ層の中は厳しい方
-		{"cmd:x:c", "w1", "deny"}, // @役割を確かめられない allow は緩める向きに使わない(既定 deny のまま)
-		{"cmd:x:d", "w1", "deny"}, // @役割を確かめられない deny は締める向きに効く
-		{"cmd:x:e", "w1", "deny"}, // 知らない効果の行は無視(既定)
-	} {
-		if got, rule := tier(tb, db, c.op, c.who); got != c.want {
-			t.Errorf("%s by %s = %s %s, want %s", c.op, c.who, got, rule, c.want)
+	tb := perms.Parse("a cmd:x:a deny allow inner\nb cmd:x:b allow allow entry\nc cmd:x:c deny allow inner\n")
+	for _, c := range []struct{ op, want string }{{"cmd:x:a", "deny"}, {"cmd:x:b", "deny"}, {"cmd:x:c", "allow"}} {
+		if got, rule := tier(tb, db, c.op, "w1"); got != c.want {
+			t.Errorf("%s = %s %s, want %s", c.op, got, rule, c.want)
 		}
 	}
-	asked := false
-	if got, _, _ := tb.Tier(db, "s", "cmd:x:z", "", func() (string, error) { asked = true; return "w1", nil }); got != "allow" || asked {
-		t.Errorf("当たる行の無い操作 = %s(呼び出し元を聞いた: %v)", got, asked)
+}
+
+func TestConvertLegacy(t *testing.T) {
+	got, n := perms.ConvertLegacy("# c\n* send:* * = deny  # x\n  w1 cmd:x:y * = allow\nw* agent:read self = allow\n@lead a * = allow\nsystem:scheduler cmd:x * = deny\n")
+	want := "# c\n@default send:* * = deny  # x\n  @agent:w1 cmd:x:y * = allow\n@agent:w* agent:read self = allow\n@lead a * = allow\nsystem:scheduler cmd:x * = deny\n"
+	if got != want || n != 3 {
+		t.Errorf("ConvertLegacy = %q (%d)", got, n)
 	}
-	if got, _ := tier(tb, db, "cmd:x:a", "human"); got != "allow" {
-		t.Errorf("人 = %s, want allow(既定のまま。Enforce が通す)", got)
+}
+
+func TestValidatePriorities(t *testing.T) {
+	if msg := perms.ValidatePriorities("# c\nlead = 20\nworker = -5\n"); msg != "" {
+		t.Errorf("正しい本文が落ちた: %s", msg)
+	}
+	msg := perms.ValidatePriorities("lead 20\nworker = x\ndefault = 1\nagent:w1 = 3\n@hr = 2\n")
+	for _, want := range []string{"1 行目", "2 行目", "3 行目", "4 行目", "5 行目"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("%s が無い: %s", want, msg)
+		}
 	}
 }
 
 func TestValidatePolicy(t *testing.T) {
-	if msg := perms.ValidatePolicy("# c\n\n@worker cmd:ticket:* * = ask\nw1 send:task lead1 = deny\n@lead agent:read ~child = allow\n"); msg != "" {
+	if msg := perms.ValidatePolicy("# c\n\n@worker cmd:ticket:* * = ask\n@agent:w1 send:task lead1 = deny\n@lead agent:read ~child = allow\n"); msg != "" {
 		t.Errorf("正しい本文が落ちた: %s", msg)
 	}
-	msg := perms.ValidatePolicy("w1 cmd:x = allow\nw1 cmd:x:y * = maybe\nhuman cmd:x:y * = deny\nno equals here\nw1 cmd:x:y lead1 = deny\nw1 agent:read ~cousin = allow\n")
-	for _, want := range []string{"1 行目", "2 行目", "3 行目", "4 行目", "5 行目", "6 行目"} {
+	msg := perms.ValidatePolicy("@w cmd:x = allow\n@w cmd:x:y * = maybe\nhuman cmd:x:y * = deny\nno equals here\n@w cmd:x:y lead1 = deny\n@w agent:read ~cousin = allow\n* cmd:x:y * = deny\nw1 cmd:x:y * = deny\n")
+	for _, want := range []string{"1 行目", "2 行目", "3 行目", "4 行目", "5 行目", "6 行目", "7 行目", "8 行目"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("%s が無い: %s", want, msg)
 		}
@@ -299,13 +361,13 @@ func TestOpsOf(t *testing.T) {
 }
 
 func TestPolicyDiff(t *testing.T) {
-	old := "a send:task * = allow\n# c\nb agent:stop * = deny"
-	new := "b agent:stop   *   = deny   # moved\na send:task * = ask-any\nc x:y * = allow"
+	old := "@agent:a send:task * = allow\n# c\n@agent:b agent:stop * = deny"
+	new := "@agent:b agent:stop   *   = deny   # moved\n@agent:a send:task * = ask-any\n@agent:c x:y * = allow"
 	var got []string
 	for _, c := range perms.PolicyDiff(old, new) {
 		got = append(got, c.Subject+"|"+c.Op+"|"+c.Line)
 	}
-	want := []string{"a|send:task|a send:task * = allow", "a|send:task|a send:task * = ask-any", "c|x:y|c x:y * = allow"}
+	want := []string{"@agent:a|send:task|@agent:a send:task * = allow", "@agent:a|send:task|@agent:a send:task * = ask-any", "@agent:c|x:y|@agent:c x:y * = allow"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("got %q", got)
 	}
@@ -315,39 +377,7 @@ func TestLegacyAsk(t *testing.T) {
 	if perms.Rank("ask-human") != perms.Rank("ask") || perms.Rank("ask-any") != perms.Rank("ask") {
 		t.Fatal("前の ask-any / ask-human は ask と同じ順位で読む")
 	}
-	if msg := perms.ValidatePolicy("w1 send:task * = ask-human\n"); !strings.Contains(msg, "ask にまとめました") {
+	if msg := perms.ValidatePolicy("@agent:w1 send:task * = ask-human\n"); !strings.Contains(msg, "ask にまとめました") {
 		t.Fatalf("前の効果は書かせない: %q", msg)
-	}
-}
-
-// 既定の表の deny も、層を問わず当たる行で上書きできる(既定は一番下の層)。
-func TestDefaultDenyIsOverridable(t *testing.T) {
-	f := filepath.Join(t.TempDir(), "policy")
-	if err := os.WriteFile(f, []byte("* cmd:x:a * = allow\nw* cmd:x:b * = allow\nw1 cmd:x:c * = allow\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TB_POLICY", f)
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "x.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	tb := perms.Parse("a cmd:x:a deny allow inner\nb cmd:x:b deny allow inner\nc cmd:x:c deny allow inner\n")
-	for _, op := range []string{"cmd:x:a", "cmd:x:b", "cmd:x:c"} {
-		if got, rule := tier(tb, db, op, "w1"); got != "allow" {
-			t.Errorf("%s = %s %s, want allow", op, got, rule)
-		}
-	}
-	if got, _ := tier(tb, db, "cmd:x:c", "w2"); got != "deny" {
-		t.Errorf("cmd:x:c by w2 = %s, want deny(既定)", got)
-	}
-}
-
-func TestSubjectLevel(t *testing.T) {
-	for s, want := range map[string]int{"*": perms.LevelAll, "system:*": perms.LevelAll, "@worker": perms.LevelRole, "w*": perms.LevelRole,
-		"system:sched*": perms.LevelRole, "w1": perms.LevelIndividual, "system:scheduler": perms.LevelIndividual} {
-		if got := perms.SubjectLevel(s); got != want {
-			t.Errorf("SubjectLevel(%q) = %d, want %d", s, got, want)
-		}
 	}
 }

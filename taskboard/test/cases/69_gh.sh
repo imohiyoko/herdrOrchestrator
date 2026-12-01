@@ -109,7 +109,7 @@ eq "gh agent: the requester runs it → posted once with the queued body" "$(HER
 eq "gh agent: the one-time run cannot be repeated" "$(HERDR_PANE_ID=wG:p1 $TB approval run "$gq" 2>&1 >/dev/null | grep -c 'もう実行しました') $(grep -c 'pr comment 7 --repo o/r' "$GH_FAKE_LOG")" "1 1"
 
 # ---- policy で渡す・締める(対象は owner/repo の glob。@役割・組織図の主体も書ける)
-printf 'rev1 gh:approve o/* = allow\nrev1 gh:comment * = allow\nrev1 gh:merge o/r = ask\n* gh:read secret/* = deny\n' >"$TB_POLICY"
+printf '@agent:rev1 gh:approve o/* = allow\n@agent:rev1 gh:comment * = allow\n@agent:rev1 gh:merge o/r = ask\n@default gh:read secret/* = deny\n' >"$TB_POLICY"
 : >"$GH_FAKE_LOG"
 eq "gh policy: approve granted for o/* → runs" "$(HERDR_PANE_ID=wG:p1 $TB gh review approve o/r 7 >/dev/null 2>&1; echo $?) $(grep -c -- '--approve' "$GH_FAKE_LOG")" "0 1"
 eq "gh policy: merge set to ask → queued as a Q-, not run" "$(HERDR_PANE_ID=wG:p1 rc $TB gh pr merge o/r 7 --squash --head $sha 2>/dev/null) $(grep -c 'pr merge' "$GH_FAKE_LOG")" "20 0"
@@ -117,7 +117,7 @@ eq "gh policy: the grant does not reach another owner" "$(HERDR_PANE_ID=wG:p1 rc
 eq "gh policy: another agent is still denied" "$(HERDR_PANE_ID=wG:p2 rc $TB gh review approve o/r 7 2>/dev/null)" "4"
 eq "gh policy: comment granted → runs without a Q-" "$(HERDR_PANE_ID=wG:p1 $TB gh comment add o/r 7 --body ok >/dev/null 2>&1; echo $?)" "0"
 eq "gh policy: repo names match case-insensitively (deny row in lower case, input in upper case)" "$(HERDR_PANE_ID=wG:p2 rc $TB gh comment list Secret/R 1 2>/dev/null)" "4"
-printf '* gh:read Acme/Secret = deny\n' >>"$TB_POLICY"
+printf '@default gh:read Acme/Secret = deny\n' >>"$TB_POLICY"
 eq "gh policy: repo names match case-insensitively (deny row in upper case, input in lower case)" "$(HERDR_PANE_ID=wG:p2 rc $TB gh comment list acme/secret 1 2>/dev/null)" "4"
 eq "gh policy: tb agent can matches case-insensitively too" "$($TB agent can dev1 gh:read ACME/SECRET | head -1)" "deny"
 eq "gh: a .github repo is accepted" "$($TB gh review list acme/.github 1 >/dev/null 2>&1; echo $?)" "0"
@@ -125,14 +125,21 @@ eq "gh policy: read denied for a repo" "$(HERDR_PANE_ID=wG:p2 rc $TB gh comment 
 eq "gh policy: tb agent can gives the same answer" "$($TB agent can rev1 gh:approve o/r | head -1) / $($TB agent can dev1 gh:approve o/r | head -1)" "allow / deny"
 eq "gh: a person is not limited by agent rows" "$($TB gh comment list secret/r 1 >/dev/null 2>&1; echo $?)" "0"
 
-# ---- 細かい主体の行が、広い主体の行と既定を上書きする(agent 名 > glob・@役割 > * > 既定。同じ層の中は厳しい方。ADR 0009)
-printf '* gh:* * = deny\nrev* gh:approve o/* = allow\ndev1 gh:approve o/r = allow\nrev* gh:merge * = deny\nrev1 gh:merge o/r = ask\ndev1 gh:api o/r = allow\ndev1 gh:api o/r = ask\n' >"$TB_POLICY"
+# ---- 役割の優先度(ADR 0010): 主体は @役割。@agent:<名前>(いちばん高い)> 設定 role-priority の値 > @default(いちばん低い)> 既定の表。同じ優先度の中は厳しい方
+_gh_roles=${TB_ROLES-}; export TB_ROLES=$TMP/gh-roles TB_ROLE_PRIORITY=$TMP/gh-prio.conf
+mkdir -p "$TB_ROLES"; for r in reviewer worker; do echo "$r" >"$TB_ROLES/$r.md"; done
+printf 'rev* = reviewer,worker\ndev* = worker\n' >"$TB_ROLES/map.conf"
+printf 'reviewer = 20\nworker = 10\n' >"$TB_ROLE_PRIORITY"
+$TB agents >/dev/null 2>&1
+printf '@default gh:* * = deny\n@worker gh:approve * = deny\n@reviewer gh:approve o/* = allow\n@agent:dev1 gh:approve o/r = allow\n@reviewer gh:merge * = deny\n@agent:rev1 gh:merge o/r = ask\n@agent:dev1 gh:api o/r = allow\n@agent:dev1 gh:api o/r = ask\n' >"$TB_POLICY"
 : >"$GH_FAKE_LOG"
-eq "gh layers: a glob row allows over a * deny and the default deny → runs" "$(HERDR_PANE_ID=wG:p1 $TB gh review approve o/r 7 >/dev/null 2>&1; echo $?) $(grep -c -- '--approve' "$GH_FAKE_LOG")" "0 1"
-eq "gh layers: an agent-name row allows over a * deny → runs" "$(HERDR_PANE_ID=wG:p2 $TB gh review approve o/r 8 >/dev/null 2>&1; echo $?) $(grep -c -- '--approve' "$GH_FAKE_LOG")" "0 2"
-eq "gh layers: where only the * row applies, it still denies" "$(HERDR_PANE_ID=wG:p2 rc $TB gh review approve x/r 7 2>/dev/null)" "4"
-eq "gh layers: an agent-name ask overrides a glob deny" "$($TB agent can rev1 gh:merge o/r | head -1) / $($TB agent can rev1 gh:merge x/r | head -1)" "ask / deny"
-eq "gh layers: within one layer the stricter row wins" "$($TB agent can dev1 gh:api o/r | head -1)" "ask"
+eq "gh roles: a higher-priority role allows over a lower role's deny and @default → runs" "$(HERDR_PANE_ID=wG:p1 $TB gh review approve o/r 7 >/dev/null 2>&1; echo $?) $(grep -c -- '--approve' "$GH_FAKE_LOG")" "0 1"
+eq "gh roles: the agent's own role (@agent:<name>) is the highest → runs" "$(HERDR_PANE_ID=wG:p2 $TB gh review approve o/r 8 >/dev/null 2>&1; echo $?) $(grep -c -- '--approve' "$GH_FAKE_LOG")" "0 2"
+eq "gh roles: where only lower rows apply, they still deny" "$(HERDR_PANE_ID=wG:p2 rc $TB gh review approve x/r 7 2>/dev/null)" "4"
+eq "gh roles: @agent:<name> ask overrides a role deny" "$($TB agent can rev1 gh:merge o/r | head -1) / $($TB agent can rev1 gh:merge x/r | head -1)" "ask / deny"
+eq "gh roles: within one priority the stricter row wins" "$($TB agent can dev1 gh:api o/r | head -1)" "ask"
+eq "gh roles: priorities come from role-priority (swap them and the worker deny wins)" "$(printf 'reviewer = 5\nworker = 10\n' >"$TB_ROLE_PRIORITY"; $TB agent can rev1 gh:approve o/r | head -1)" "deny"
+unset TB_ROLE_PRIORITY; export TB_ROLES=$_gh_roles; [[ -n $TB_ROLES ]] || unset TB_ROLES; unset _gh_roles
 
 # ---- tb gh <gh のコマンド>(そのまま渡す。操作は gh:<コマンド>-<サブコマンド>)
 printf 'gh = %s\n' "$TMP/gh-fake" >"$TB_GITHUB_CONF"
@@ -165,7 +172,7 @@ eq "gh api: refused shapes (2): --hostname, a URL, {owner}, .., -R, two paths, a
 eq "gh api: the approval names the method and the path" "$(HERDR_PANE_ID=wG:p2 $TB gh api -X DELETE repos/o/r/labels/bug 2>&1 >/dev/null | grep -c 'tb gh api DELETE repos/o/r/labels/bug')" "1"
 eq "gh pass agent: repo delete is denied" "$(HERDR_PANE_ID=wG:p2 rc $TB gh repo delete o/r --yes 2>/dev/null)" "4"
 eq "gh pass agent: secret list is denied (deny rows come before *-list)" "$(HERDR_PANE_ID=wG:p2 rc $TB gh secret list -R o/r 2>/dev/null)" "4"
-printf 'dev1 gh:issue-* o/* = allow\n' >"$TB_POLICY"
+printf '@agent:dev1 gh:issue-* o/* = allow\n' >"$TB_POLICY"
 : >"$GH_FAKE_LOG"
 eq "gh pass policy: gh:issue-* o/* = allow → create runs" "$(HERDR_PANE_ID=wG:p2 rc $TB gh issue create -R O/R --title x 2>/dev/null) $(grep -c 'issue create' "$GH_FAKE_LOG")" "0 1"
 eq "gh pass policy: not for another owner" "$(HERDR_PANE_ID=wG:p2 rc $TB gh issue create -R x/r --title x 2>/dev/null)" "20"
@@ -207,7 +214,7 @@ eq "git agent: fetch / pull are allowed" "$(HERDR_PANE_ID=wG:p2 rc $TB git fetch
 eq "git agent: push asks (git:push, the repo from the push URL)" "$(HERDR_PANE_ID=wG:p2 rc $TB git push origin main 2>/dev/null) $($TB approval list | cut -f3,4,5 | tail -1)" "20 git:push	dev1	o/r"
 eq "git agent: force / delete / +refspec / --mirror push is denied (git:push-force)" \
   "$(for a in --force -fu --force-with-lease=main --delete :old +main --mirror; do HERDR_PANE_ID=wG:p2 rc $TB git push origin $a 2>/dev/null; done | tr '\n' ' ')" "4 4 4 4 4 4 4 "
-printf 'dev1 git:push o/r = allow\n' >"$TB_POLICY"
+printf '@agent:dev1 git:push o/r = allow\n' >"$TB_POLICY"
 : >"$GH_FAKE_LOG"
 eq "git policy: git:push o/r = allow → push runs" "$(HERDR_PANE_ID=wG:p2 rc $TB git push origin main 2>/dev/null) $(grep -c ' push origin main' "$GH_FAKE_LOG")" "0 1"
 eq "git policy: a push URL for another repo is not covered" "$(FAKE_PUSH_URLS=https://github.com/x/y HERDR_PANE_ID=wG:p2 rc $TB git push origin main 2>/dev/null)" "20"

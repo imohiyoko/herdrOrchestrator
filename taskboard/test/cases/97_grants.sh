@@ -6,12 +6,12 @@ _saved_appr=${TB_POLICY_A-}; _saved_roles=${TB_ROLES-}
 export TB_DB=$TMP/grants.db TB_POLICY_A=$TMP/grants-appr.conf TB_ROLES=$TMP/grants-roles TB_POLICY_G=$TMP/grants.conf
 mkdir -p "$TB_ROLES"; for r in manager worker; do echo "ROLE-$r" >"$TB_ROLES/$r.md"; done
 printf 'mgr* = manager\nw* = worker\n' >"$TB_ROLES/map.conf"
-printf '* send:info * = ask\n* send:answer * = ask\n' >"$TB_POLICY_A"
+printf '@default send:info * = ask\n@default send:answer * = ask\n' >"$TB_POLICY_A"
 gr_() { printf '{"pane_id":"w%s:p1","name":"%s","agent_status":"idle","agent_session":{"value":"s-%s"}}' "$1" "$1" "$1"; }
 export FAKE_AGENTS="[$(gr_ mgr1),$(gr_ w1),$(gr_ w2),$(gr_ w3),$(gr_ other1)]"
 $TB agents >/dev/null 2>&1
 sqlite3 "$TB_DB" "UPDATE agents SET spawned_by='mgr1' WHERE name IN ('w1','w3'); UPDATE agents SET spawned_by='w1' WHERE name='w2';"
-printf '@manager agent:read ~descendant = allow\n@manager send:task ~child = allow\nw1 send:task ~parent = allow\nw1 agent:read ~sibling = allow\nother1 agent:stop @worker = allow\nbad line\n' >"$TB_POLICY_G"
+printf '@manager agent:read ~descendant = allow\n@manager send:task ~child = allow\n@agent:w1 send:task ~parent = allow\n@agent:w1 agent:read ~sibling = allow\n@agent:other1 agent:stop @worker = allow\nbad line\n' >"$TB_POLICY_G"
 ga() { $TB approval "$1" --by "$2" | tr '\n' ' '; }
 eq "grants: ~descendant reaches a grandchild" "$(ga agent:read:w2 mgr1)" "allow rule: policy: @manager agent:read ~descendant = allow "
 eq "grants: ~descendant does not reach an unrelated agent" "$(ga agent:read:other1 mgr1)" "ask rule: 既定 ask "

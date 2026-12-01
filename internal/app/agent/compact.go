@@ -289,7 +289,7 @@ func compactCheck(env *app.Env, db *store.DB, who string, apply bool) (CompactRe
 			continue
 		}
 		if tier, _ := j.Authorize("agent:compact:"+name, ""); tier != "allow" {
-			w.addf("%s %s skip(approval: agent:compact:%s is %s; add '* agent:compact * = allow' to policy)", name, tok, name, tier)
+			w.addf("%s %s skip(approval: agent:compact:%s is %s; add '@default agent:compact * = allow' to policy)", name, tok, name, tier)
 			continue
 		}
 		if !apply {

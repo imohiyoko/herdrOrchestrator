@@ -106,7 +106,7 @@ func TestTicketMove(t *testing.T) {
 
 func TestTicketMovePolicy(t *testing.T) {
 	t.Setenv("HERDR_PANE_ID", "")
-	env := ticketFixture(t, "w1 cmd:ticket:move * = deny\n")
+	env := ticketFixture(t, "@agent:w1 cmd:ticket:move * = deny\n")
 	if _, e := callOp[ticket.MoveResult](t, env, app.Agent("w1"), "ticket.move", ticket.MoveReq{ID: "T-p-001", Status: "todo"}); e == nil || e.Code != define.CodePermissionDenied {
 		t.Fatalf("deny: %v", e)
 	}

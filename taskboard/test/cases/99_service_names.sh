@@ -46,7 +46,7 @@ eq "svc: unknown verbs are usage errors" "$(rc $TB agent bogus) $(rc $TB agent r
 
 # ---- 認可: 新しい名前も古い名前と同じ操作名(別名で逃れられない)
 export HERDR_PANE_ID=wS:p1
-printf 'sn1 cmd:agent:ops * = deny\nsn1 cmd:recipe:parts * = deny\n' >"$TB_POLICY"
+printf '@agent:sn1 cmd:agent:ops * = deny\n@agent:sn1 cmd:recipe:parts * = deny\n' >"$TB_POLICY"
 eq "svc: policy on cmd:agent:ops stops both names" "$(rc $TB agent-ops) $(rc $TB agent ops) $($TB agent ops 2>&1 | grep -c cmd:agent:ops)" "1 1 1"
 eq "svc: policy on cmd:recipe:parts stops both names" "$(rc $TB parts) $(rc $TB recipe part list) $($TB recipe part list 2>&1 | grep -c cmd:recipe:parts)" "1 1 1"
 eq "svc: other verbs still pass" "$(rc $TB agent kinds)" "0"

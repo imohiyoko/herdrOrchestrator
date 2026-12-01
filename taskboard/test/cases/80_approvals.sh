@@ -23,14 +23,14 @@ eq "reject: human rejects" "$(HERDR_PANE_ID= $TB reject O-3) $(asql "SELECT stat
 # 「今後は許可」
 HERDR_PANE_ID=wC:p1 $TB send worker1 --text 'third' >/dev/null 2>&1
 eq "approve --always: sends and allows from now on" "$(HERDR_PANE_ID= $TB approve O-4 --always | head -1)" "send:task:worker1 = allow(今後は承認なし)"
-eq "approve --always: policy row written" "$($TB approval send:task:worker1; echo "rc=$?")" "$(printf 'allow\nrule: policy: * send:task worker1 = allow\nrc=0')"
+eq "approve --always: policy row written" "$($TB approval send:task:worker1; echo "rc=$?")" "$(printf 'allow\nrule: policy: @default send:task worker1 = allow\nrc=0')"
 eq "send: now goes without approval" "$(HERDR_PANE_ID=wC:p1 $TB send worker1 --text fourth)" "O-5 sent to worker1"
 eq "allow: refused from an agent pane" "$(HERDR_PANE_ID=wC:p1 rc $TB allow 'role:change')" "1"
 eq "allow: role:change is refused (no role name in the code; who gets it is written in policy)" "$(HERDR_PANE_ID= rc $TB allow 'role:change') $(grep -c 'role:change' "$TB_POLICY")" "1 0"
 eq "ask: back to ask" "$(HERDR_PANE_ID= $TB ask 'send:task:worker1' >/dev/null; $TB approval send:task:worker1 | head -1)" "ask"
 eq "approval changes recorded" "$(asql "SELECT pattern||'='||value FROM approval_changes ORDER BY id;" | tr '\n' ' ')" "send:task:worker1=allow send:task:worker1=ask "
-eq "ask: rewrites the row to ask" "$(grep -c '^\* send:task worker1 = ask' "$TB_POLICY")" "1"
-eq "approval: deny row → deny (exit 4)" "$(printf '* send:task worker1 = deny\n' >>"$TB_POLICY"; $TB approval send:task:worker1; echo "rc=$?")" "$(printf 'deny\nrule: policy: * send:task worker1 = deny\nrc=4')"
+eq "ask: rewrites the row to ask" "$(grep -c '^@default send:task worker1 = ask' "$TB_POLICY")" "1"
+eq "approval: deny row → deny (exit 4)" "$(printf '@default send:task worker1 = deny\n' >>"$TB_POLICY"; $TB approval send:task:worker1; echo "rc=$?")" "$(printf 'deny\nrule: policy: @default send:task worker1 = deny\nrc=4')"
 eq "send: deny row → denied, not pending" "$(HERDR_PANE_ID=wC:p1 rc $TB send worker1 --text no) $(asql "SELECT status FROM outbox ORDER BY id DESC LIMIT 1;")" "4 denied"
 eq "approval: config set approvals is refused" "$(echo 'x = allow' | HERDR_PANE_ID= rc $TB config set approvals)" "1"
 # 古い outbox(pending なし)の移行

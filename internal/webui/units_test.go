@@ -519,7 +519,7 @@ func TestDecideRoles(t *testing.T) {
 	defer v.close()
 	var got []string
 	for _, op := range []string{"send:task:worker1", "send:task:conductor", "role:change"} {
-		p := &perms{v: v, rules: rulesOf("* send:* @worker = allow"), ops: loadOps()}
+		p := &perms{v: v, rules: rulesOf("@default send:* @worker = allow"), ops: loadOps()}
 		e, _ := p.decide(op)
 		got = append(got, e)
 	}
@@ -531,18 +531,18 @@ func TestDecideRoles(t *testing.T) {
 		e, _ := p.decide(op)
 		return e
 	}
-	if a, b := one(v, "send:task:worker1", "* send:task * = allow", "* send:task @worker = deny"), one(v, "send:task:worker1", "* send:task @worker = deny", "* send:task * = allow"); a != "deny" || b != "deny" {
+	if a, b := one(v, "send:task:worker1", "@default send:task * = allow", "@default send:task @worker = deny"), one(v, "send:task:worker1", "@default send:task @worker = deny", "@default send:task * = allow"); a != "deny" || b != "deny" {
 		t.Errorf("いちばん厳しい行が勝つ(行の順番は関係ない): %s %s", a, b)
 	}
-	if e := one(v, "send:task:worker1", "* send:task @!(conductor) = ask", "* send:task * = allow"); e != "unknown" {
+	if e := one(v, "send:task:worker1", "@default send:task @!(conductor) = ask", "@default send:task * = allow"); e != "unknown" {
 		t.Errorf("拡張 glob の行(!(...) など)は判定できないとして止まる: %s", e)
 	}
 	// 台帳を読めない
 	t.Setenv("WEBUI_TB_DB", filepath.Join(rd, "none.db"))
 	nv := newSV("default")
 	defer nv.close()
-	got = []string{one(nv, "send:task:worker1", "* send:* @worker = allow"), one(nv, "send:task:conductor", "* send:* @conductor = allow"),
-		one(nv, "send:task:worker1", "* send:task @worker = deny", "* send:task * = allow")}
+	got = []string{one(nv, "send:task:worker1", "@default send:* @worker = allow"), one(nv, "send:task:conductor", "@default send:* @conductor = allow"),
+		one(nv, "send:task:worker1", "@default send:task @worker = deny", "@default send:task * = allow")}
 	if !reflect.DeepEqual(got, []string{"ask", "allow", "deny"}) {
 		t.Errorf("台帳を読めないときは @役割 を map.conf で一致させない(名前の役割ファイルは使う。確かめられない行は締める向きだけ): %v", got)
 	}
@@ -641,7 +641,7 @@ func TestSessionViews(t *testing.T) {
 	}
 	// 設定(config 表): このセッションの行 → 共通の行(*) → checkout のファイル。環境変数で明示したファイルが最優先
 	dbExec(t, p, "INSERT INTO config (herdr_session,key,body,updated_by,updated_at) VALUES ('*','projects','pj = shared-cond','human','t'),"+
-		"('sa','projects','pj = sa-cond','human','t'), ('*','policy','* send:* * = allow','human','t'),"+
+		"('sa','projects','pj = sa-cond','human','t'), ('*','policy','@default send:* * = allow','human','t'),"+
 		"('sa','role:zrole','z の役割','human','t'), ('*','role-map','z* = zrole','human','t')")
 	t.Setenv("TB_CONFIG", "")
 	t.Setenv("WEBUI_POLICY", "")
@@ -660,7 +660,7 @@ func TestSessionViews(t *testing.T) {
 		t.Errorf("無ければ共通の行: %s %s", b, bs)
 	}
 	sb := newSV("sb")
-	if txt, src, _ := sb.configText("policy"); txt != "* send:* * = allow" || src != "db:*" {
+	if txt, src, _ := sb.configText("policy"); txt != "@default send:* * = allow" || src != "db:*" {
 		t.Errorf("policy も DB から: %q %s", txt, src)
 	}
 	sb.close()

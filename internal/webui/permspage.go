@@ -114,7 +114,7 @@ func (s *Server) catalogSection(c pageCtx, p *perms, err string, catalog []catEn
 			cell(risk), cell(E(c.side)), cell(E(c.allowOK)), cell(E(c.state)), last})
 	}
 	note := fmt.Sprintf("<p class=note>権限カタログ(<code>taskboard/config/approvals-catalog.conf</code>)の %d 件のうち %d 件。", len(catalog), len(rows)) +
-		"現在の値は、パターンの <code>*</code> を例の名前に置いて、policy の主体 <code>*</code> の行を当てた結果です" +
+		"現在の値は、パターンの <code>*</code> を例の名前に置いて、policy の主体 <code>@default</code> の行を当てた結果です" +
 		"(当たる行のいちばん厳しい効果。無ければ既定の表。主体や宛先を絞った行は「例外」の欄に出ます)。reserved(将来用で未実装)と unwired(操作名はあるが承認判定には渡らない)は薄く表示。" +
 		"カタログは操作の説明で、判定には使いません。"
 	if cbad != 0 {
@@ -167,7 +167,7 @@ func (s *Server) pagePerms(q *rq, c pageCtx) (string, string) {
 		}
 	}
 	body += "<h2>この操作はどの行で決まるか</h2>" + form + res +
-		`<p class=note>tb の <code>tb approval check &lt;操作&gt;</code>(<code>--by</code> なし)と同じ規則(主体 <code>*</code> の行のうち、当たる行のいちばん厳しい効果。` +
+		`<p class=note>tb の <code>tb approval check &lt;操作&gt;</code>(<code>--by</code> なし)と同じ規則(主体 <code>@default</code> の行のうち、当たる行のいちばん厳しい効果。` +
 		`無ければ既定の表)をここで再現した結果です。関係(<code>~child</code> など)の行は確かめず、締める向きにだけ数えます。` +
 		`実際に tb を呼んだり、何かを書き換えたりはしません。リスク評価(<code>tb approval check &lt;操作&gt; --to 宛先 --text 本文</code>)は` +
 		`本文が要るので、ここでは出しません。</p>`
@@ -228,7 +228,7 @@ func (s *Server) pagePerms(q *rq, c pageCtx) (string, string) {
 		}
 		rows = append(rows, []string{strconv.Itoa(r.no), `<code` + mark + `>` + E(r.pattern) + `</code>`, val, chg, exs, strings.Join(notes, "<br>")})
 	}
-	body += "<h2>ルール一覧(主体の細かい行(agent 名 &gt; @役割・glob &gt; *)が広い行と既定を上書きし、同じ層の中は当たる行のいちばん厳しい効果が勝つ。順番は関係ない)</h2>" +
+	body += "<h2>ルール一覧(主体は @役割。当たる行のうち役割の優先度(設定 role-priority。@default がいちばん低く、@agent:&lt;名前&gt; がいちばん高い)が高い行が勝ち、同じ優先度の中は厳しい方が勝つ。順番は関係ない)</h2>" +
 		table([]string{"番号", "主体 操作 対象", "効果", "最後の変更", "この行で決まる操作の例", "警告"}, rows)
 	body += `<p class=note>元ファイル: <code>` + E(v.confPathLabel()) + `</code>。「最後の変更」は行末の注記と、tb が残した変更履歴(approval_changes)です。` +
 		`当たる行が無ければ既定の表(taskboard/perms/ops.tbl)。ワイルドカードは <code>*</code> と <code>?</code>。</p>`
@@ -264,13 +264,13 @@ func (s *Server) pagePerms(q *rq, c pageCtx) (string, string) {
 		} else {
 			var warns []string
 			row := policyRow(val, pat)
-			op_, rest, _ := strings.Cut(row[2:], " ")
+			op_, rest, _ := strings.Cut(strings.TrimPrefix(row, "@default "), " ")
 			tgt, _, _ := strings.Cut(rest, " = ")
 			eff := "ask"
 			if val == "allow" {
 				eff = "allow"
 			}
-			probe := &rule{subject: "*", op: op_, target: tgt, effect: eff}
+			probe := &rule{subject: "@default", op: op_, target: tgt, effect: eff}
 			if w := permWarning(probe); val == "allow" && pat == "*" {
 				warns = append(warns, "全体を allow にします(どの agent の、どの操作も承認なし)")
 			} else if w != "" {

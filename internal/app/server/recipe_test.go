@@ -78,7 +78,7 @@ func TestRecipeCancel(t *testing.T) {
 
 func TestRecipeRunGates(t *testing.T) {
 	t.Setenv("HERDR_PANE_ID", "")
-	env, _ := fixture(t, "w1 cmd:recipe:runner * = ask\n")
+	env, _ := fixture(t, "@agent:w1 cmd:recipe:runner * = ask\n")
 	// 実行役を ask にした agent は、承認待ちか(積めないなら)拒否になる。内部の失敗にはしない
 	res, e := callOp[recipe.RunnerResult](t, env, app.Agent("w1"), "recipe.runner", recipe.RunnerReq{})
 	if (e == nil && res.Pending == nil) || (e != nil && e.Code == define.CodeInternal) {
