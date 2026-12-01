@@ -263,6 +263,11 @@ delta', 'human', '2026-01-01T00:00:00Z'),
  ('default', 'projects', 'p = beta
 * = gamma
 # x = y', 'human', '2026-01-01T00:00:00Z');
+INSERT INTO agents (herdr_session, name, kind, session_id, state, created_by, created_at, updated_at, slept_at, woke_at, wake_count) VALUES
+ ('default', 'nap', 'claude', 'sess-n', 'sleeping', 'human', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-05T00:00:00Z', '2026-01-04T00:00:00Z', 3),
+ ('default', 'rouse', 'claude', 'sess-r', 'waking', 'human', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-03T00:00:00Z', NULL, 0);
+INSERT INTO config (herdr_session, key, body, updated_by, updated_at) VALUES
+ ('default', 'always-on', 'nap = 受け口 <i>', 'human', '2026-01-01T00:00:00Z');
 INSERT INTO agent_ops (op, target, args, requested_by, status, result, created_at, decided_at, herdr_session) VALUES
  ('revive', 'old1', '{"fresh": true}', 'beta', 'pending', NULL, '2026-01-02T00:00:00Z', NULL, 'default'),
  ('stop', 'gamma', '{}', 'alpha', 'failed', '保護中 <p>', '2026-01-02T00:00:00Z', '2026-01-02T01:00:00Z', 'default');

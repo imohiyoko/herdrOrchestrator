@@ -319,11 +319,12 @@ var configKeys = map[string]struct {
 	envs []string
 	name string
 }{
-	"projects": {[]string{"TB_CONFIG"}, "projects.conf"},
-	"policy":   {[]string{"WEBUI_POLICY", "TB_POLICY"}, "policy.conf"},
-	"protect":  {[]string{"TB_PROTECT"}, "protect.conf"},
-	"labels":   {[]string{"TB_LABELS"}, "labels.conf"},
-	"statuses": {[]string{"TB_STATUSES"}, "statuses.conf"},
+	"projects":  {[]string{"TB_CONFIG"}, "projects.conf"},
+	"policy":    {[]string{"WEBUI_POLICY", "TB_POLICY"}, "policy.conf"},
+	"protect":   {[]string{"TB_PROTECT"}, "protect.conf"},
+	"always-on": {[]string{"TB_ALWAYS_ON"}, "always-on.conf"},
+	"labels":    {[]string{"TB_LABELS"}, "labels.conf"},
+	"statuses":  {[]string{"TB_STATUSES"}, "statuses.conf"},
 }
 
 func readText(path string) (string, bool) {

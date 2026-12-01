@@ -106,13 +106,17 @@ func stopCell(c pageCtx, name string, r row) string {
 	if c.csrf == "" || name == "" {
 		return ""
 	}
+	sl := ""
+	if r != nil && r["state"] == "running" { // 眠りは protect でも止めない(会話を残して pane を閉じるだけ)
+		sl = opForm(c, "sleep", name, "眠らせる", false) + " "
+	}
 	if r != nil && r["killable_now"] == "protected" { // tb が --force でも止めない。外すのは人が tb config edit protect
-		return `<span class=note>保護中(停止は protect から外してから)</span>`
+		return sl + `<span class=note>保護中(停止は protect から外してから)</span>`
 	}
 	if r != nil && r["killable_now"] == "yes" && !truthy(r["open_tasks"]) {
-		return opForm(c, "stop", name, "停止", false)
+		return sl + opForm(c, "stop", name, "停止", false)
 	}
-	return opForm(c, "force-stop", name, "強制停止", true)
+	return sl + opForm(c, "force-stop", name, "強制停止", true)
 }
 
 // regRole は台帳の行の role から役割(台帳も役割ファイルも、このセッションのもの)。
@@ -239,6 +243,33 @@ func (s *Server) pageAgents(q *rq, c pageCtx) (string, string) {
 			ev(o["created_at"]), ifs(c.csrf != "", decideForm(c, o["id"]))})
 	}
 	body += `<h2 id="ops">承認待ちの操作(agent からの依頼)</h2>` + table([]string{"id", "依頼者", "操作", "対象", "内容", "時刻", ""}, rows)
+	rows = nil
+	for _, r := range v.dormantAgents() {
+		name := pyStr(r["name"])
+		sess := "-"
+		if truthy(r["session_id"]) {
+			sess = `<code>` + ev(r["session_id"]) + `</code>`
+		}
+		st := E(orStr(orEmpty(r["state"]), "-"))
+		if r["state"] == "waking" {
+			st = `<span class=warn>起こしている途中</span>`
+		} else if r["state"] == "sleeping" {
+			st = "眠っている"
+		}
+		note := ""
+		if truthy(r["always_on_reason"]) {
+			note = `<br><span class=note>always-on: ` + ev(r["always_on_reason"]) + `(眠らせる job の対象外)</span>`
+		}
+		ops := ""
+		if c.csrf != "" && r["state"] == "sleeping" {
+			ops = opForm(c, "wake", name, "起こす", false)
+		}
+		rows = append(rows, []string{E(name) + note, st, ev(r["slept_at"]), E(orStr(orEmpty(r["woke_at"]), "-")) + ` / ` + E(orStr(pyStr(r["wake_count"]), "0")) + ` 回`,
+			sess, E(orStr(orEmpty(r["model"]), "-")) + ` / ` + E(orStr(orEmpty(r["role"]), "-")), ops})
+	}
+	body += "<h2 id=\"sleeping\">眠っている agent</h2>" + table([]string{"名前", "状態", "眠った時刻", "最後に起きた時刻 / 起こされた回数", "会話 (session)", "モデル / 役割", "操作"}, rows) +
+		`<p class=note>眠っている agent は pane を閉じていますが、会話・役割・親子は台帳に残っています。届け物(tb send・返信・nudge・承認の結果・scheduler のプロンプト)が来ると同じ会話で起きます。` +
+		`使われていない agent を眠らせるのは job agent-sleep(limits の sleep_after。0 なら眠らせない)、眠らせない agent は設定 always-on。</p>`
 	rows = nil
 	for _, r := range v.stoppedAgents() {
 		sess := "-"
@@ -424,6 +455,10 @@ func agentOp(sess, op, name string) string {
 			args = []string{"agent-revive", name}
 		case "revive-fresh":
 			args = []string{"agent-revive", name, "--fresh"}
+		case "sleep":
+			args = []string{"agent", "sleep", name}
+		case "wake":
+			args = []string{"agent", "wake", name}
 		default:
 			return "refused"
 		}
@@ -435,8 +470,26 @@ func agentOp(sess, op, name string) string {
 		return agentStop(sess, name, op == "force-stop")
 	case "revive", "revive-fresh":
 		return agentRevive(sess, name, op == "revive-fresh")
+	case "sleep", "wake":
+		return agentSleepWake(sess, op, name)
 	}
 	return "refused"
+}
+
+// agentSleepWake は agent.sleep / agent.wake を同じプロセスで人として呼ぶ(tb agent sleep / wake と同じ操作。ADR 0010)。
+func agentSleepWake(sess, op, name string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), spawnTimeout)
+	defer cancel()
+	c, err := appClient(sess)
+	if err != nil {
+		return "error"
+	}
+	var res agent.SleepResult
+	var in any = agent.SleepReq{Name: name}
+	if op == "wake" {
+		in = agent.WakeReq{Name: name}
+	}
+	return appState(c.Call(ctx, app.Human(), "agent."+op, in, &res), res.Pending)
 }
 
 // agentStop はアプリケーション API の agent.stop を同じプロセスで人として呼ぶ(ADR 0008。tb agent-stop と同じ操作)。
@@ -580,7 +633,7 @@ func (s *Server) postAgentOp(q *rq, form map[string]string) {
 		n, _ := strconv.Atoi(lid)
 		st = agentDecide(q.name, n, op == "approve")
 		s.logf("agent-op: %s L-%s %s\n", op, lid, st)
-	case "stop", "force-stop", "revive", "revive-fresh":
+	case "stop", "force-stop", "revive", "revive-fresh", "sleep", "wake":
 		name := form["name"]
 		if !reAgentName.MatchString(name) {
 			s.text(q, 400, "Bad Request")

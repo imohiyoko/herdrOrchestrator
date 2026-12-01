@@ -39,6 +39,12 @@ func LedgerStopped(q rowfmt.Q) []rowfmt.Row {
 	return r
 }
 
+// LedgerDormant は眠っている・起こしている途中の agent(ADR 0010。眠った時刻の新しい順に 50 件)。
+func LedgerDormant(q rowfmt.Q) []rowfmt.Row {
+	r, _ := q(killableSQL + " WHERE a.state IN ('sleeping','waking') ORDER BY a.slept_at DESC, a.name LIMIT 50")
+	return r
+}
+
 // CwdOf は Claude の session sid の作業ディレクトリの行(列は cwd。agent_activity)。
 func CwdOf(q rowfmt.Q, sid any) []rowfmt.Row {
 	r, _ := q("SELECT cwd FROM agent_activity WHERE session_id=?", sid)
