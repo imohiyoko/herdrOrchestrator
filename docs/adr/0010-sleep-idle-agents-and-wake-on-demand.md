@@ -149,10 +149,11 @@
 ### 決定(案)
 
 1. **herdr の設定は、眠りを使うときだけ前提にする**: `sleep_after` が 0 で `agent-sleep` のジョブも無いあいだ(眠りを使わない)は、herdr の復元の設定に触れない。今の動き(再起動で台帳の running だった agent が復元される)を変えないという段の条件を守るため。眠りを使うとき(`sleep_after` が 0 より大きい、または `agent-sleep` のジョブがある)は `resume_agents_on_restore = false` を前提とし、`setup/check.sh` が `config.toml` を読んで、眠りを使うのに `true` か未設定なら警告する。tb は herdr の設定を書き換えない。眠りを使わなくても一斉復元を避けたい人は、同じ設定を自分で入れる(README に推奨として書く)。`false` のあいだ agent を起こすのは tb の `agent.Wake` だけにする。herdr の `startup_per_agent_delay_ms` は、`false` のあいだ効かないので扱わない。
-2. **herdr の再起動で消えた agent は `sleeping` にする(段 A の同期で)**: 今の同期(`agents.syncRows`)は、台帳で running なのに herdr の一覧にいないものを `stopped` にする。眠りを入れたあとは、「サーバーが再起動して pane が失われた」場合は `sleeping`、それ以外(pane が閉じられた・クラッシュ)は `stopped` とする。`stopped` を「人や判定役が意図して止めた」に保つため。
-   - 見分け方は、次の **両方** が確かめられたときだけ `sleeping` にする。(a) herdr サーバーの起動時刻が、前回の同期の時刻より新しい。(b) その agent の眠る前の置き場所(台帳の `place_workspace`。眠りを使うあいだ、動いている agent の同期でも記録しておく)の workspace が、再起動後の herdr に残っている(復元された pane が、agent としては居ない形で)。
-   - (a) だけでは決めない。前回の同期のあとで人が pane を閉じ、次の同期の前に herdr が再起動した場合も (a) は満たされるため。人が閉じた pane は、専用の workspace ごと無くなるのがふつうなので (b) が満たされず、`stopped` になる。
-   - どちらかを確かめられないとき(起動時刻が取れない、復元された pane が一覧に出るかが分からない、置き場所が台帳に無い)は、今までどおり `stopped` にする(誤って起こすより、起こさないほうに倒す)。専用でない workspace で他の pane が残っていた場合のように、それでも見分けられないことがあり、そのときの害は「意図して閉じた agent に届け物が来ると起きる」こと。許容できなければ、自動の判定は使わず、`sleeping` にするのは人が `tb agent sleep` で行うものに限る。起動時刻の取り方と (b) は未確認(確認できていないこと を参照)。
+2. **herdr の再起動で消えた agent は、既定では `stopped` のままにする。`sleeping` への自動の切り替えは、pane 単位の根拠があるときだけ、設定で選ぶ(段 A の同期で)**: 今の同期(`agents.syncRows`)は、台帳で running なのに herdr の一覧にいないものを `stopped` にする。`stopped` は「人や判定役が意図して止めた」を表すので、再起動で消えただけの agent をここに入れると、届け物があっても起きない。一方、`sleeping` にして届け物で起こすには、その pane が再起動の直前まで存在したことを確かめる必要がある。
+   - **workspace の残存は根拠にしない**: 共有の workspace に別の pane が残っていると、人が agent の pane を閉じたあとでも workspace は残る。tb は、herdr の画面で人が閉じた pane を、その場では知らない。起動時刻が新しいことと workspace の残存だけでは、意図して閉じた agent を `sleeping` にしてしまう。
+   - **既定は `stopped`**: 設定 `restart_marks_sleeping`(limits。既定 off)が off のあいだは、再起動で消えた agent も今までどおり `stopped` にする。眠りを使わないあいだは off 固定で、今の動きを変えない。
+   - **on のとき**: 次の両方を確かめられた agent だけを `sleeping` にする。(a) herdr サーバーの起動時刻が、前回の同期の時刻より新しい。(b) 台帳の session_id(その agent の会話の ID)が、再起動の直前に herdr が保存していたレイアウトの agent 参照に含まれる(`session-snapshots/` のうち、起動時刻より前で最新のもの)。agent の参照は pane ごとに持たれるので、共有の workspace でも pane 単位で見分けられる。どちらかを確かめられなければ `stopped` にする。
+   - **on でも残る隙間**: herdr のスナップショットが増えるのは最大で 15 分に 1 回なので、人が pane を閉じてから 15 分以内に再起動すると、スナップショットにはまだ pane が残っていて、`sleeping` と判定される。このときの害は、意図して閉じた agent に届け物が来ると起きること。許容できる人だけが on にする。許容できなければ off のままにして、`sleeping` にするのは人が `tb agent sleep` で行うものに限る。
    - 眠りを使わないあいだ(`sleep_after` が 0 で、`agent-sleep` のジョブが無い)も、この同期は動かさない。今の動きが変わらないという段の条件を守る。
 3. **起こす前にメモリを見る**: `agent.Wake` の枠の確保で、`max_running_agents` に加えて、空きメモリ率の下限(limits の `min_free_memory_pct`。agent を増やす経路ですでに実装済み)を検査する。足りなければ、上限のときと同じ経路別の扱い(3 の表)にして、失敗にしない。`min_free_memory_pct` は、空き率を読めないときは通す。読めない環境では件数の上限だけが効く。
 4. **起こす速さに上限を置く**: limits に `wake_max_concurrent`(同時に `waking` にできる数。既定 2)と `wake_min_interval_sec`(直前の Wake の開始から次の開始までの最小の間隔。既定 5)を足す。超えたときの扱いは、`agent.Wake` の「上限・借用を取れないときの扱い」の表と同じ経路別にする。`tb send` / 返信 / 承認の結果は outbox に queued で残し、flush が古い順に起こす。nudge は取り下げる(`denied`)。scheduler のプロンプトはその回を飛ばす(`skipped_state`)。古い催促や予定済みプロンプトを、遅れて届けない。1 体の起動(MCP の接続と会話の読み込みを含む)の負荷が、常駐の監視ソフトの検査と重なって跳ねるのを、時間で均すため。数は多数の agent に対して一度に Wake が重なった場合の守りで、通常の 1 日 2〜3 回の起動には影響しない。
@@ -160,7 +161,7 @@
 
 ### 段階への反映
 
-- 段 A: 決定 2(同期の `sleeping` 判定)を足す。`setup/check.sh` の検査(決定 1。眠りを使うときだけ警告する)も段 A で入れる。決定 2 の (b) のために、動いている agent の置き場所を同期で記録する。
+- 段 A: 決定 2 の同期の判定を足す(`restart_marks_sleeping` は既定 off なので、入れても今の動きは変わらない)。`setup/check.sh` の検査(決定 1。眠りを使うときだけ警告する)も段 A で入れる。決定 2 の `restart_marks_sleeping` が on のときの判定(既定 off)も、段 A で入れる。
 - 段 B: 決定 3 と 4(メモリの検査、同時数と間隔)を `agent.Wake` の枠の確保に入れる。
 - 段 C は変わらない。
 
@@ -182,7 +183,7 @@
 2. ~~`sleep_after` の既定~~ → 決定(2026-11-27): 既定は `0`(off)。眠らせたい人だけが値を書く。
 3. ~~指揮役(設定 projects の宛先)を既定で always-on にするか~~ → 決定(2026-11-27): する。指揮役は書かなくても眠らせない。
 
-4. herdr の再起動で消えた agent を `sleeping` にしてよいか(上の決定 2)。`stopped` のままだと、届け物があっても勝手には起きない。
+4. herdr の再起動で消えた agent を自動で `sleeping` にするか(上の決定 2 の `restart_marks_sleeping`)。既定は off(`stopped` のまま。届け物があっても勝手には起きない)。on にすると、人が閉じてから 15 分以内の再起動で、意図して閉じた agent まで起こしうる。
 5. `wake_max_concurrent`(既定 2)と `wake_min_interval_sec`(既定 5)の値。
 
 ## 確認できていないこと・推測
@@ -193,6 +194,6 @@
 - resume したときの会話の読み直しの量が、動いたままの 1 回目と同じか。
 - codex / gemini の resume の対応(`KindSupports`)。対応していない kind は眠らせない。
 - herdr サーバーの起動時刻の取り方。`herdr status server` は版と互換性しか出さない(起動時刻は出ない)。候補は、サーバーのプロセスの起動時刻(`ps`)、ソケットファイルの更新時刻、サーバーのログの `persist.restore` の行。どれが安定して使えるかを段 A の前に確かめる。
-- 再起動後の herdr で、復元された pane(agent としては居ない)が、workspace や pane の一覧に出るか。決定 2 の (b) の前提。出ない・取れないなら、`sleeping` への自動の切り替えは入れず、`stopped` のままにする。
+- 決定 2 の (b) の前提。`session-snapshots/` の中身から、agent の会話の ID(`agent_session` の値)を pane ごとに引けるか。人が pane を閉じたとき `session.json` から消えるか(ドキュメントは「通常の pane 閉じは `session.json` を更新する」と書くが、スナップショットは最大 15 分に 1 回)。確かめられなければ、`restart_marks_sleeping` は入れず、`stopped` のままにする。
 - `resume_agents_on_restore = false` で復元されたシェルの pane に、あとから agent を起こしたときの pane の扱い(新しい pane を作るか、復元されたシェルを再利用するか)。
 - 復元されたシェルだけの pane が、`tb agent-new` などで作る pane と並んで画面に残る。空の pane の片付けは、この ADR の範囲に入れるか。
