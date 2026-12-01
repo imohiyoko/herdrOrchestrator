@@ -42,6 +42,7 @@ type Result struct {
 	Note string // 最初の指示を送れなかった・確かめられなかった理由(FP_NOTE)
 	Pane string // 起動した pane(作成のときだけ)
 	WS   string // 作った workspace(作成で workspace を作ったときだけ)
+	busy bool   // ほかの操作が借用を持っていた(届け物の経路では、あとで送り直す)
 }
 
 // Err は結果を操作のエラーにする(成功なら nil)。

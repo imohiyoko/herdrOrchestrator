@@ -28,6 +28,9 @@ func callTimeout() time.Duration {
 	return 60 * time.Second
 }
 
+// CallTimeout は callTimeout(呼び出し 1 回の上限)。
+func CallTimeout() time.Duration { return callTimeout() }
+
 func command(args ...string) (*exec.Cmd, context.CancelFunc) {
 	return commandContext(context.Background(), args...)
 }

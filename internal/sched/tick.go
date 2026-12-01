@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // tick は scheduler/bin/tick.sh の中身: この回(今の分、または NOW)に実行する回を判定し、実行して logs/<job>.log に 1 行ずつ記録する。
@@ -797,6 +799,11 @@ func (t *ticker) agentState() bool {
 		t.fail("herdr agent list 失敗: " + cut300(msg))
 		return false
 	}
+	return t.agentStateFrom(out)
+}
+
+// agentStateFrom は herdr agent list の出力から TARGET の pane と状態を引く(一覧にいなければ台帳を見る)。
+func (t *ticker) agentStateFrom(out []byte) bool {
 	var v any
 	if err := json.Unmarshal(out, &v); err != nil {
 		t.fail("agent list の解析失敗: " + cut300(err.Error()))
@@ -815,12 +822,34 @@ func (t *ticker) agentState() bool {
 			}
 		}
 	}
+	if len(hit) == 0 {
+		// 眠っている宛先は、送る(tb system-send)ときに起こす(ADR 0010 の段 B)。起こしている途中は、状態 waking として扱う
+		if st := t.ledgerState(); st == "sleeping" || st == "waking" {
+			t.pane, t.state = "", st
+			return true
+		}
+	}
 	if len(hit) != 1 {
 		t.fail(fmt.Sprintf("TARGET '%s' が一意に解決できない (count=%d)", t.j.Target, len(hit)))
 		return false
 	}
 	t.pane, t.state = jqRaw(hit[0]["pane_id"]), jqRaw(hit[0]["agent_status"])
 	return true
+}
+
+// ledgerState は台帳(tasks.db の agents)での TARGET の状態。読めなければ空。
+func (t *ticker) ledgerState() string {
+	if !isRegular(t.DB) {
+		return ""
+	}
+	db, err := store.OpenRO(t.DB, 5000)
+	if err != nil {
+		return ""
+	}
+	defer db.Close()
+	var st string
+	_ = db.QueryRow(`SELECT state FROM agents WHERE herdr_session=? AND name=?`, t.Session, t.j.Target).Scan(&st)
+	return st
 }
 
 // runPrompt はプロンプト型: agent が idle / done のときだけ本文を送る。false は失敗(記録済み)。
@@ -854,7 +883,7 @@ func (t *ticker) runPrompt() bool {
 		}
 	}
 	if !t.Dry || t.state != "" {
-		if t.state != "idle" && t.state != "done" {
+		if t.state != "idle" && t.state != "done" && t.state != "sleeping" { // sleeping は送るときに起こす
 			t.emit("skipped_state", fmt.Sprintf("state=%s is not idle/done", t.state))
 			return true
 		}

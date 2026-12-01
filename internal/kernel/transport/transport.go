@@ -29,8 +29,18 @@ func LogMessage(db *sql.DB, session, kind, ref, target, body, result string) {
 		session, kind, ref, target, body, result, now())
 }
 
+// WakeKinds は、宛先が眠っていれば起こしてよい届け物の kind(ADR 0010 の 3: tb send・返信・nudge・flush は send、
+// 承認の結果は approval、scheduler のプロンプトは scheduler)。ほかの kind(slash・compact・最初の指示など)は起こさない。
+var WakeKinds = map[string]bool{"send": true, "approval": true, "scheduler": true}
+
+// Waker は届け物の直前に呼ぶ(internal/app/agent が入れる。ADR 0010 の段 B)。
+// handled=false ならふつうに送る。handled=true なら rc(Sent / Busy / Failed)がこの送信の結果:
+// 眠っている宛先は起こしてから msg を送り、起こせないとき(上限・ほかの操作の途中)は Busy。
+var Waker func(db *sql.DB, session, target, msg, id, kind string, stderr io.Writer) (rc int, handled bool)
+
 // Send は herdr_send: 宛先の状態を見て idle/done のときだけ送る。理由は stderr に bash と同じ文面で出す。
 // session は herdr のセッション名(記録の herdr_session と文面に使う)。kind が空なら report。
+// kind が WakeKinds のどれかなら、herdr に聞く前に Waker を通す。
 func Send(db *sql.DB, session, target, msg, id, kind string, stderr io.Writer) int {
 	if kind == "" {
 		kind = "report"
@@ -39,6 +49,11 @@ func Send(db *sql.DB, session, target, msg, id, kind string, stderr io.Writer) i
 		LogMessage(db, session, kind, id, "", msg, "failed") // 台帳(Web UI の /ledger)に残して、届いていないことを見えるようにする
 		fmt.Fprintf(stderr, "tb: 宛先が決まっていません(設定 projects に *=<名前> か <project>=<名前> を書く: tb config edit projects)。未送信(pending に残す): %s\n", id)
 		return Failed
+	}
+	if Waker != nil && WakeKinds[kind] {
+		if rc, handled := Waker(db, session, target, msg, id, kind, stderr); handled {
+			return rc
+		}
 	}
 	raw, _ := herdr.Call("agent", "get", target)
 	var g struct {

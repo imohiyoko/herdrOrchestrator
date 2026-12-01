@@ -237,10 +237,14 @@ tb agent revive <名前> [--fresh] [--model M] [--prompt P]   台帳の session 
   別名(古い名前): tb agent-revive
 tb agent sleep <名前>   眠らせる: pane を閉じるが、会話(session)・役割・親子・作業ディレクトリを台帳に残す(state=sleeping)。idle/done で、
          同じ会話に戻れる(kind が再開に対応し session が分かる)agent だけ。protect は眠りを止めない。人と仕組みだけ(agent は policy の agent:sleep <名前> が allow のとき)。
-         眠っている親は「居る」ものとして数える(子は tb agent shed の orphan にならない)。届け物での自動の起こしはまだ無い(起こすのは tb agent wake)。
+         眠っている親は「居る」ものとして数える(子は tb agent shed の orphan にならない)。
+         届け物(tb send・返信・tb flush・nudge・承認の結果・scheduler のプロンプト)が来ると、届ける直前に起こして最初の指示として渡す。
+         起こせない(上限・起こしている途中・ほかの操作の途中)ときは、tb send は outbox で待たせ(tb flush で再送)、nudge は取り下げ、scheduler はその回を飛ばす。
+         届けた直後(TB_AGENT_DELIVER_LEASE_SEC、既定 30 秒。送り終えるまでの時間のほうが長ければそちら)は眠らせない
          設計は docs/adr/0010-sleep-idle-agents-and-wake-on-demand.md
 tb agent wake <名前> [--prompt P]   眠っている agent を同じ会話で起こす(--prompt は起こしたあとの最初の指示)。眠っている agent だけ(stopped は tb agent revive)。
-         動作中の上限(max_running_agents。起こしている途中も数える)と空きメモリ(min_free_memory_pct)を見て、足りなければ眠ったまま(終了コード 4)。
+         動作中の上限(max_running_agents。起こしている途中も数える)・空きメモリ(min_free_memory_pct)・起こす速さ(wake_max_concurrent・
+         wake_min_interval_sec)を見て、足りなければ眠ったまま(終了コード 4)。
          同じ会話に戻れない(session・作業ディレクトリが無い、起動の失敗)ときは新しい会話にせず stopped にして人に知らせる。
          起動したが pane が人の操作を待っている(pane が残る)ときは running にして人に知らせる。人と仕組みだけ(agent は policy の agent:wake <名前>)
          終了コード: 0 起こした 1 拒否・前提違い 4 上限・許可なし 11 herdr の失敗 12 kind が再開に対応しない
@@ -295,7 +299,8 @@ tb agent unfreeze   解除する(人の端末からだけ)
 制限(動作 agent 数など。config/limits.conf は人だけが編集。優先は 環境変数 TB_LIMIT_<キー大文字> > limits.conf > 既定):
 tb limits [show] [--json|--line]   1 行の現況(例: running 17/30  working 6/無制限  incidents 1/2  analysts 1/2  spawn 1/4  mode normal)と、各キーの値と出どころ
 tb limits set <キー> <値>          検査して limits.conf に書く(人の端末からだけ)。キー: max_running_agents max_working_agents incident_max_open
-                                   incident_roles analyst_max spawn_max_per_parent spawn_max_total watchers human_handoff。リストは空白かカンマ区切り。
+                                   incident_roles analyst_max spawn_max_per_parent spawn_max_total min_free_memory_pct wake_max_concurrent
+                                   wake_min_interval_sec watchers human_handoff。リストは空白かカンマ区切り。
                                    数の上限のキーは unlimited で上限なし(例: tb limits set max_running_agents unlimited)
 tb limits unset <キー>             limits.conf から消す(既定に戻る。人だけ)
 tb limits mode normal|lean|minimal   まとめて絞る・戻す(人だけ。値の表は lib/limits.sh の先頭)

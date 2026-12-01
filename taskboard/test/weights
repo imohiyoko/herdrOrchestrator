@@ -96,3 +96,4 @@
 99_ready.sh 3
 99_service_names.sh 6
 99_slash.sh 6
+98_agent_wake_deliver.sh 6

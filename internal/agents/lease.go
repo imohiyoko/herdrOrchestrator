@@ -73,3 +73,46 @@ func LeaseHolder(db *sql.DB, session, name string) (holder, purpose string) {
 		session, name, time.Now().UTC().Format(leaseTS)).Scan(&holder, &purpose)
 	return
 }
+
+// DeliverLeaseTTL は届け物の借用の期限(TB_AGENT_DELIVER_LEASE_SEC、既定 30 秒)。
+// 届けた直後は、herdr の状態がまだ idle のことがあるので、そのあいだ眠らせない。
+func DeliverLeaseTTL() time.Duration {
+	if f, err := strconv.ParseFloat(os.Getenv("TB_AGENT_DELIVER_LEASE_SEC"), 64); err == nil && f > 0 {
+		return time.Duration(f * float64(time.Second))
+	}
+	return 30 * time.Second
+}
+
+// AcquireDeliverLease は動いている name に届ける前の借用(purpose=deliver)。届け物どうしは分け合う:
+// 空いている・期限が切れている・持ち主が届け物のときに取れる(期限は遠いほうに延ばす)。眠り・起こすが持っていれば false。
+// 届け物の借用は返さない(期限まで眠りを止める)。
+func AcquireDeliverLease(db *sql.DB, session, name, holder string, ttl time.Duration) (bool, error) {
+	now := time.Now().UTC()
+	n, e := now.Format(leaseTS), now.Add(ttl).Format(leaseTS)
+	res, err := db.Exec(`INSERT INTO main.agent_leases (herdr_session, name, holder, purpose, acquired_at, expires_at) VALUES (?1, ?2, ?3, 'deliver', ?4, ?5)
+	  ON CONFLICT(herdr_session, name) DO UPDATE SET holder=excluded.holder, purpose='deliver', acquired_at=excluded.acquired_at,
+	    expires_at=MAX(excluded.expires_at, CASE WHEN agent_leases.purpose='deliver' THEN agent_leases.expires_at ELSE '' END)
+	  WHERE agent_leases.expires_at <= ?4 OR agent_leases.purpose='deliver'`, session, name, holder, n, e)
+	if err != nil {
+		return false, err
+	}
+	c, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return c == 1, nil
+}
+
+// HandOverToDeliver は holder が持っている name の借用を、届け物の借用(期限 ttl)に替える。
+// 起こし終えた直後に使う: 起こした側が返す前に、眠らせる操作が割り込まないように(届け物は分け合えるので送れる)。
+// 替えられたか(holder がもう持っていない・書けないなら false)を返す。
+func HandOverToDeliver(db *sql.DB, session, name, holder string, ttl time.Duration) bool {
+	now := time.Now().UTC()
+	res, err := db.Exec(`UPDATE main.agent_leases SET holder=?, purpose='deliver', acquired_at=?, expires_at=? WHERE herdr_session=? AND name=? AND holder=?`,
+		NewHolder("deliver"), now.Format(leaseTS), now.Add(ttl).Format(leaseTS), session, name, holder)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n == 1
+}

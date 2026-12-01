@@ -3,14 +3,17 @@ package agent
 // 眠らせる(agent.sleep)・起こす(agent.wake)。ADR 0010 の段 A。
 // 眠り = pane を閉じるが、会話(session)・役割・親子・作業ディレクトリ・置き場所を台帳に残し、用があれば仕組みが起こしてよい状態。
 // 起こすのは会話の再開(resume)だけで、再開できなければ新しい会話にはせず stopped にして人に知らせる。
-// 届け物の経路(tb send・nudge・scheduler)から起こすのは段 B、眠らせる job と always-on は段 C。
+// 届け物の経路(tb send・nudge・scheduler)から起こすのは wakehook.go(段 B)、眠らせる job と always-on は段 C。
 
 import (
 	"context"
 	"database/sql"
 	"fmt"
 	"io"
+	"math"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/imohiyoko/API/define"
@@ -137,7 +140,7 @@ func stateOf(db *store.DB, name string) string {
 }
 
 // leased は name の借用を取って f を呼ぶ(f の ctx は借用の期限より短い)。取れなければ Code 1。
-func leased(ctx context.Context, db *store.DB, name, by, purpose string, f func(ctx context.Context) Result) Result {
+func leased(ctx context.Context, db *store.DB, name, by, purpose string, f func(ctx context.Context, holder string) Result) Result {
 	ttl := agents.LeaseTTL()
 	holder := agents.NewHolder(by)
 	ok, err := agents.AcquireLease(db.DB, db.Session, name, holder, purpose, ttl)
@@ -146,12 +149,12 @@ func leased(ctx context.Context, db *store.DB, name, by, purpose string, f func(
 	}
 	if !ok {
 		h, p := agents.LeaseHolder(db.DB, db.Session, name)
-		return Result{Code: 1, Out: name + " はほかの操作の途中です(" + p + " " + h + ")。終わってからもう一度"}
+		return Result{Code: 1, Out: name + " はほかの操作の途中です(" + p + " " + h + ")。終わってからもう一度", busy: true}
 	}
 	defer agents.ReleaseLease(db.DB, db.Session, name, holder)
 	wctx, cancel := context.WithTimeout(ctx, agents.LeaseWork(ttl))
 	defer cancel()
-	return f(wctx)
+	return f(wctx, holder)
 }
 
 // unknownOutcome は外への操作(pane を閉じる・起動)の結果が分からないまま期限を過ぎたとき(ADR 0010 の 1a):
@@ -176,7 +179,7 @@ func SleepContext(ctx context.Context, db *store.DB, name, by string) Result {
 	if by == name {
 		return Result{Code: 1, Out: "自分自身は眠らせられません"}
 	}
-	return leased(ctx, db, name, by, "sleep", func(ctx context.Context) Result {
+	return leased(ctx, db, name, by, "sleep", func(ctx context.Context, _ string) Result {
 		live, err := agents.SyncLiveContext(ctx, db.DB, db.Session)
 		if err != nil {
 			return Result{Code: 11, Out: "herdr agent list に失敗しました"}
@@ -229,7 +232,7 @@ func SleepContext(ctx context.Context, db *store.DB, name, by string) Result {
 			}
 			return Result{Code: 11, Out: "pane " + pane + " を閉じられません"}
 		}
-		return Result{Code: 0, Out: name + " sleeping (session " + sess + "。起こすときは tb agent wake " + name + "。届け物での自動の起こしはまだありません)"}
+		return Result{Code: 0, Out: name + " sleeping (session " + sess + "。届け物(tb send・nudge・承認の結果・scheduler のプロンプト)があれば起こします。手で起こすなら tb agent wake " + name + ")"}
 	})
 }
 
@@ -237,10 +240,13 @@ func SleepContext(ctx context.Context, db *store.DB, name, by string) Result {
 // 足りれば台帳を sleeping → waking にする。確かめと書き込みは 1 つのトランザクション(BEGIN IMMEDIATE。DB 全体で直列)。
 // 確保できなければ理由(空なら確保した)。sleeping でなければ ok=false。
 func ReserveWake(db *store.DB, name string) (why string, ok bool) {
-	if w := MemoryShort(limits.Load(db.DB, db.Session)); w != "" {
+	set := limits.Load(db.DB, db.Session)
+	if w := MemoryShort(set); w != "" {
 		return w + "。起こしません", false
 	}
-	max, lim := limits.Load(db.DB, db.Session).Max("max_running_agents")
+	max, lim := set.Max("max_running_agents")
+	wmax, wlim := set.Max("wake_max_concurrent")
+	gap, _ := strconv.Atoi(set.Get("wake_min_interval_sec"))
 	ctx := context.Background()
 	c, err := db.Conn(ctx)
 	if err != nil {
@@ -265,8 +271,26 @@ func ReserveWake(db *store.DB, name string) (why string, ok bool) {
 	if limits.Exceeds(n+1, max, lim) {
 		return fmt.Sprintf("動作中の agent が上限です(動作中 %d、上限 max_running_agents=%d)。起こしません", n, max), false
 	}
+	// 起こす速さの上限(ADR 0010 の追記 4): 同時に起こしている途中の数と、直前に起こし始めてからの間隔
+	var waking int
+	var last sql.NullString
+	if err := c.QueryRowContext(ctx, `SELECT COALESCE(SUM(state='waking'),0), MAX(wake_started_at) FROM main.agents WHERE herdr_session=?`, db.Session).Scan(&waking, &last); err != nil {
+		return err.Error(), false
+	}
+	if limits.Exceeds(waking+1, wmax, wlim) {
+		return fmt.Sprintf("ほかの agent を起こしている途中です(起こしている途中 %d、上限 wake_max_concurrent=%d)。起こしません", waking, wmax), false
+	}
+	now := time.Now().UTC()
+	if gap > 0 && last.Valid {
+		if t, err := time.Parse(time.RFC3339, last.String); err == nil {
+			if wait := t.Add(time.Duration(gap) * time.Second).Sub(now); wait > 0 {
+				return fmt.Sprintf("直前に起こし始めてから %d 秒たっていません(wake_min_interval_sec=%d。あと %.0f 秒)。起こしません", gap, gap, math.Ceil(wait.Seconds())), false
+			}
+		}
+	}
 	ts := nowTS()
-	res, err := c.ExecContext(ctx, `UPDATE main.agents SET state='waking', updated_at=? WHERE herdr_session=? AND name=? AND state='sleeping'`, ts, db.Session, name)
+	res, err := c.ExecContext(ctx, `UPDATE main.agents SET state='waking', wake_started_at=?, updated_at=? WHERE herdr_session=? AND name=? AND state='sleeping'`,
+		now.Format("2006-01-02T15:04:05.000Z"), ts, db.Session, name)
 	if err != nil {
 		return err.Error(), false
 	}
@@ -289,7 +313,7 @@ func Wake(db *store.DB, name, prompt, by string, stderr io.Writer) Result {
 // 順番: 借用 → 枠の確保(sleeping → waking)→ 同じ会話で起動(resume のみ)→ 最初の指示 → running。
 // 起こせなければ(cwd・session が無い、起動の失敗)新しい会話にはせず stopped にして人に知らせる。上限なら sleeping のまま(Code 4)。
 func WakeContext(ctx context.Context, db *store.DB, name, prompt, by string, stderr io.Writer) Result {
-	return leased(ctx, db, name, by, "wake", func(ctx context.Context) Result {
+	return leased(ctx, db, name, by, "wake", func(ctx context.Context, holder string) Result {
 		switch s := stateOf(db, name); s {
 		case "sleeping":
 		case "":
@@ -347,6 +371,9 @@ func WakeContext(ctx context.Context, db *store.DB, name, prompt, by string, std
 		if err != nil { // 起動はしている。借用を返したあとの同期が、一覧にいるので running にする
 			return Result{Code: 1, Out: name + " を起動しました(pane " + r.Pane + ")が、台帳を running にできませんでした(" + err.Error() + ")。次の tb agent list で running になります"}
 		}
+		// 起きた直後は、届け物の借用に替えて返さない(起きてすぐ、届け物を渡す前に眠らされないように)
+		// 替えられなかった(書けない)ときも起こしたことは変わらない。届け物の経路は、送る前に届け物の借用を取り直す(取れなければ送らない)
+		_ = agents.HandOverToDeliver(db.DB, db.Session, name, holder, agents.DeliverLeaseTTL())
 		out := strings.Replace(r.Out, name+" revived", name+" woke", 1)
 		return Result{Code: r.Code, Out: out, Note: r.Note, Pane: r.Pane, WS: r.WS}
 	})
