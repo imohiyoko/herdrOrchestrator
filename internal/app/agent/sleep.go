@@ -313,6 +313,10 @@ func WakeContext(ctx context.Context, db *store.DB, name, prompt, by string, std
 		if row.Cwd == "" || !IsDir(row.Cwd) {
 			return wakeFailed(db, name, name+" の作業ディレクトリがありません("+orStr(row.Cwd, "未記録")+")。新しい会話にはしません", 1)
 		}
+		// 枠を数える前に同期する: 起こす側が落ちて waking のまま残った行(借用切れ)を、一覧に居れば running にして数えに入れる
+		if _, err := agents.SyncLiveContext(ctx, db.DB, db.Session); err != nil {
+			return Result{Code: 11, Out: "herdr agent list に失敗しました(" + name + " は眠ったまま)"}
+		}
 		if why, ok := ReserveWake(db, name); !ok {
 			return Result{Code: 4, Out: name + ": " + why}
 		}

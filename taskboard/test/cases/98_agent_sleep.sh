@@ -86,6 +86,11 @@ sl_sql "UPDATE agents SET state='running' WHERE name='sl-kid';"
 printf 'max_running_agents = 1\n' >"$TB_LIMITS"
 eq "wake: at max_running_agents → 4, still sleeping, nothing started" "$(rc $TB agent wake sl-lead) $(sl_sql "SELECT state FROM agents WHERE name='sl-lead';") $(grep -c '^start' "$FAKE_LOG")" "4 sleeping 0"
 : >"$TB_LIMITS"
+# 起こす側が落ちて waking のまま残った agent が実は動いている(一覧に居る)なら、枠に数えてから確保する
+sl_sql "UPDATE agents SET state='waking' WHERE name='sl-kid';"
+printf 'max_running_agents = 1\n' >"$TB_LIMITS"   # 動いているのは sl-kid だけ(台帳では waking)
+eq "wake: a stale waking agent that is running counts toward the limit (→ 4)" "$(rc $TB agent wake sl-lead) $(sl_sql "SELECT state FROM agents WHERE name='sl-kid';") $(sl_sql "SELECT state FROM agents WHERE name='sl-lead';") $(grep -c '^start' "$FAKE_LOG")" "4 running sleeping 0"
+: >"$TB_LIMITS"
 # 借用: ほかの操作が持っている間は起こさない。期限が切れていれば取れる
 sl_sql "INSERT INTO agent_leases (herdr_session, name, holder, purpose, acquired_at, expires_at) VALUES ('default','sl-lead','other:1:1','deliver','t', strftime('%Y-%m-%dT%H:%M:%fZ','now','+60 seconds'));"
 eq "wake: a lease held by another → 1, still sleeping" "$($TB agent wake sl-lead 2>&1 | grep -c 'ほかの操作の途中です(deliver'); $(rc $TB agent wake sl-lead) $(sl_sql "SELECT state FROM agents WHERE name='sl-lead';")" "1; 1 sleeping"
