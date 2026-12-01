@@ -57,6 +57,12 @@ func LiveName(name string) bool {
 	return false
 }
 
+// Dormant は台帳で眠っている(sleeping)か起こしている途中(waking)か。herdr にいなくても届け物を受け付ける(届ける直前に起こす。ADR 0010 の段 B)。
+func Dormant(db *sql.DB, session, name string) bool {
+	var one int
+	return db.QueryRow(`SELECT 1 FROM main.agents WHERE herdr_session=? AND name=? AND state IN ('sleeping','waking')`, session, name).Scan(&one) == nil
+}
+
 // SendRefused は送信を受け付けなかった理由(Usage なら使い方の誤り)。
 type SendRefused struct {
 	Msg   string
@@ -99,7 +105,7 @@ func Send(db *store.DB, s SendSpec, now string, stderr io.Writer, q func(oid int
 	if s.To == s.From {
 		return Sent{}, &SendRefused{Msg: "send: 自分自身には送れません", Usage: true}
 	}
-	if !LiveName(s.To) {
+	if !LiveName(s.To) && !Dormant(db.DB, db.Session, s.To) {
 		return Sent{}, &SendRefused{Msg: "send: 宛先の agent が herdr にいません: " + s.To + "(保存しません)"}
 	}
 	j := approval.NewJudge(db.DB, db.Session)

@@ -1,10 +1,12 @@
 # shellcheck shell=bash
 # --- tb agent sleep / wake(ADR 0010 の段 A): 眠らせる(会話を残して pane を閉じる)・同じ会話で起こす・借用・枠・権限・orphan
 # DB・設定はこのケースのものだけを使う
-_saved_env=$(declare -p HERDR_PANE_ID TB_DB TB_POLICY_A TB_PROTECT TB_LIMITS TB_SPAWN_RETRY_SEC TB_AGENT_CWD FAKE_AGENTS FAKE_DYNAMIC FAKE_STATUS 2>/dev/null)
+_saved_env=$(declare -p HERDR_PANE_ID TB_DB TB_POLICY_A TB_PROTECT TB_LIMITS TB_SPAWN_RETRY_SEC TB_AGENT_CWD TB_LIMIT_WAKE_MIN_INTERVAL_SEC TB_AGENT_DELIVER_LEASE_SEC FAKE_AGENTS FAKE_DYNAMIC FAKE_STATUS 2>/dev/null)
 unset HERDR_PANE_ID FAKE_STATUS
 export TB_DB=$TMP/sleep.db TB_POLICY_A=$TMP/sleep-policy.conf TB_PROTECT=$TMP/sleep-protect.conf TB_LIMITS=$TMP/sleep-lim.conf
 export TB_SPAWN_RETRY_SEC=0 TB_AGENT_CWD=$TMP FAKE_DYNAMIC=1
+export TB_LIMIT_WAKE_MIN_INTERVAL_SEC=0   # 起こす間隔は 98_agent_wake_deliver で見る
+export TB_AGENT_DELIVER_LEASE_SEC=0.001   # 起きた直後の届け物の借用(眠らせない間)も 98_agent_wake_deliver で見る
 : >"$TB_POLICY_A"; : >"$TB_PROTECT"; : >"$TB_LIMITS"
 sl_sql() { sqlite3 "$TB_DB" "$@"; }
 sl_ag() { printf '{"pane_id":"%s","name":"%s","agent_status":"%s","agent_session":{"value":"%s"},"cwd":"%s"}' "$2" "$1" "${3:-idle}" "${4:-s-$1}" "$TMP"; }
@@ -108,7 +110,7 @@ sl_sql "DELETE FROM agent_leases; UPDATE agents SET state='running' WHERE name='
 sl_sql "INSERT INTO agent_leases (herdr_session, name, holder, purpose, acquired_at, expires_at) VALUES ('default','sl-lead','other:1:1','deliver','t', strftime('%Y-%m-%dT%H:%M:%fZ','now','+60 seconds'));"
 eq "wake: a lease held by another → 1, still sleeping" "$($TB agent wake sl-lead 2>&1 | grep -c 'ほかの操作の途中です(deliver'); $(rc $TB agent wake sl-lead) $(sl_sql "SELECT state FROM agents WHERE name='sl-lead';")" "1; 1 sleeping"
 sl_sql "UPDATE agent_leases SET expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 seconds');"
-eq "wake: an expired lease is taken over" "$(rc $TB agent wake sl-lead) $(sl_sql "SELECT state FROM agents WHERE name='sl-lead';") $(sl_sql "SELECT COUNT(*) FROM agent_leases;")" "0 running 0"
+eq "wake: an expired lease is taken over" "$(rc $TB agent wake sl-lead) $(sl_sql "SELECT state FROM agents WHERE name='sl-lead';") $(sl_sql "SELECT COUNT(*) FROM agent_leases WHERE purpose!='deliver';")" "0 running 0"
 # 会話に戻れないなら新しい会話にせず stopped
 export FAKE_AGENTS="[$SL_KID,$(sl_ag sl-lead wA:p1)]"; sl_reset
 $TB agent sleep sl-lead >/dev/null
@@ -131,5 +133,5 @@ eq "sleep: an agent allowed by policy" "$(HERDR_PANE_ID=wK:p1 rc $TB agent sleep
 eq "wake: from an agent pane without policy → 4" "$(HERDR_PANE_ID=wK:p1 rc $TB agent wake sl-w1) $(sl_sql "SELECT state FROM agents WHERE name='sl-w1';")" "4 sleeping"
 : >"$TB_POLICY_A"
 
-unset HERDR_PANE_ID TB_DB TB_POLICY_A TB_PROTECT TB_LIMITS TB_SPAWN_RETRY_SEC TB_AGENT_CWD FAKE_AGENTS FAKE_DYNAMIC FAKE_STATUS
+unset HERDR_PANE_ID TB_DB TB_POLICY_A TB_PROTECT TB_LIMITS TB_SPAWN_RETRY_SEC TB_AGENT_CWD TB_LIMIT_WAKE_MIN_INTERVAL_SEC TB_AGENT_DELIVER_LEASE_SEC FAKE_AGENTS FAKE_DYNAMIC FAKE_STATUS
 eval "$_saved_env"

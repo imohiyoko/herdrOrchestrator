@@ -433,17 +433,29 @@ func (n *Nudge) Run() ([]NudgeRow, error) {
 				break
 			}
 		}
+		st, sess := "", ""
 		if la == nil {
-			row(owner, dash, "skip", "herdr にいない")
-			continue
+			// 眠っている agent は休んでいるものとして催促する(届ける直前に起こす。ADR 0010 の段 B)。起こしている途中は次の回に任せる
+			var ls, lsess string
+			_ = n.DB.QueryRow(`SELECT state, COALESCE(session_id,'') FROM main.agents WHERE herdr_session=? AND name=?`, n.Session, owner).Scan(&ls, &lsess)
+			switch ls {
+			case "sleeping":
+				st, sess = "idle", lsess
+			case "waking":
+				row(owner, dash, "skip", "起こしている途中")
+				continue
+			default:
+				row(owner, dash, "skip", "herdr にいない")
+				continue
+			}
+		} else {
+			if s, ok := la.AgentStatus.(string); ok {
+				st = s
+			} else if la.AgentStatus != nil && la.AgentStatus != false {
+				st = fmt.Sprint(la.AgentStatus)
+			}
+			sess = la.AgentSession.Value
 		}
-		st := ""
-		if s, ok := la.AgentStatus.(string); ok {
-			st = s
-		} else if la.AgentStatus != nil && la.AgentStatus != false {
-			st = fmt.Sprint(la.AgentStatus)
-		}
-		sess := la.AgentSession.Value
 		if st != "idle" && st != "done" {
 			if st == "" {
 				st = "不明"

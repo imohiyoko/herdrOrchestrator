@@ -1,6 +1,6 @@
 # ADR 0010: 使われていない agent を眠らせ、用があるときに起こす
 
-- 状態: Accepted(2026-11-27。人が「protect と always-on を分ける」「`sleep_after` は既定で off」「指揮役は always-on」を選んだ)
+- 状態: Accepted(2026-11-27。人が「protect と always-on を分ける」「`sleep_after` は既定で off」「指揮役は always-on」を選んだ。2026-12-01 に「指揮役は always-on」を「眠らせない agent は agent ごとに指定する」に変えた)
 - 日付: 2026-11-27
 - 関係するもの: ADR 0001(環境で強制する)、ADR 0003(チケットのイベントと規則)、ADR 0007(主体と 1 つの policy)、ADR 0008(アプリケーション API。agent.stop / agent.revive は段 1 で `internal/app/agent` に移った)
 
@@ -109,7 +109,7 @@
 | protect(変更) | 消さない・`--fresh` で会話を捨てない・人以外は stop しない | してよい |
 | always-on(新規) | ずっと起きている(眠らせない) | しない |
 
-指揮役(設定 projects の宛先になっている agent)は、always-on に書かなくても常に always-on とみなす(眠らせない)。それ以外の既定の always-on は空。移行: 設定 `always-on` がまだ無いあいだは、今の protect の agent も always-on とみなす(何も変えなければ今の動きのまま)。
+~~指揮役(設定 projects の宛先になっている agent)は、always-on に書かなくても常に always-on とみなす(眠らせない)。~~ → 変更(2026-12-01): 固定の役割から決めない。眠らせない agent は、agent ごとに always-on で指定する(指定のしかたは段 C で決める)。既定の always-on は空。移行: 設定 `always-on` がまだ無いあいだは、今の protect の agent も always-on とみなす(何も変えなければ今の動きのまま)。
 
 ### 6. 起こせなかったとき
 
@@ -183,6 +183,23 @@
   - 追記の決定 2(`restart_marks_sleeping`): 「確認できていないこと」(herdr サーバーの起動時刻、`session-snapshots/` から pane ごとに session を引けるか)を実機で確かめるまで入れない。既定 off なので、入れないあいだも動きは今のまま。
   - ふつうの起動(`agent.revive`・`agent.new`・`agent.spawn`)を起動の直前に同じ枠の確保に通すこと: 段 B で `agent.Wake` を届け物の経路に通すときに一緒に入れる。
 
+## 段 B で入れたもの(2026-12-01)
+
+- 起こす場所は 1 か所: `transport.Send`(届け物がすべて最後に通る送信)の先頭で、kind が届け物(`send` / `approval` / `scheduler`)のときに `transport.Waker` を呼ぶ(中身は `internal/app/agent/wakehook.go`。`internal/app/agent` が入れる)。`send` は `tb send`・返信・`tb flush`・nudge(`message.Deliver` を通る)、`approval` は承認の結果、`scheduler` は scheduler のプロンプト(`tb system-send`)。ほかの kind(slash・compact・最初の指示・role・digest・alert など)は起こさない(今までどおり、いなければ届かない)。
+  - 権限(`send:<種類>:<宛先>`)と delivery(block / hold)は、各経路が `transport.Send` を呼ぶ前に済ませているので、起こすのはそれを通った届け物だけ(決定 4)。起こすこと自体に別の承認は求めない。
+  - 宛先が `sleeping`: 借用を取って起こし(`WakeContext`。主体は `system:wake`、`agent_ops` に op=wake を残す)、入力待ちになったら同じ届け物をふつうの送信で渡す(これが起きて最初の指示になる。文面・記録・確かめ方は動いている宛先への送信と同じで、`[from: tb / agent …]` を重ねず、最初の指示の 4000 字で切らない)。上限・起こす速さ・ほかの操作の途中なら送らない(`Busy`)。起こせない(会話に戻れない・起動の失敗)なら、段 A と同じく stopped にして人に知らせ、送らない(`Failed`)。起きたが入力待ちにならないときは `Busy`(動いているので送り直しで届く)。
+  - 宛先が `waking`: 送らない(`Busy`)。2 重起動はしない(起こすのは借用を取れた 1 つだけ)。
+  - 宛先が `running`: 届け物の借用(`deliver`。`TB_AGENT_DELIVER_LEASE_SEC`、既定 30 秒)を取ってから送る。届け物どうしは借用を分け合い(今の同時送信の動きを変えない)、眠らせる・起こす操作が持っていれば送らない(`Busy`)。届け物の借用は返さず期限まで残す: 送った直後は herdr の状態がまだ idle のことがあるので、そのあいだ眠らせない。
+  - `Busy` のときの扱いは経路の今の決まりのまま(3 の表): `tb send` / 返信は outbox に queued で残り `tb flush` で再送(flush が起こす)、nudge は取り下げ(`denied`)、scheduler はその回を飛ばす(`skipped_state`)。
+- `tb send` は、herdr にいなくても台帳で `sleeping` / `waking` の宛先を受け付ける(`message.Dormant`)。`stopped` は今までどおり断る。
+- nudge は、herdr にいない担当でも台帳で `sleeping` なら休んでいるものとして催促する(休んだ時間は `agent_activity` の会話で見る)。`waking` は飛ばす。
+- scheduler のプロンプト型は、宛先が herdr の一覧にいなくても台帳で `sleeping` なら失敗にせず、`tb system-send` に回す(そこで起こす)。`waking` は状態 `waking` として `skipped_state`。
+- 起こす速さの上限(追記の決定 4): limits に `wake_max_concurrent`(既定 2)と `wake_min_interval_sec`(既定 5)を足し、枠の確保(`ReserveWake`。`BEGIN IMMEDIATE` の中)で見る。間隔は台帳の `agents.wake_started_at`(スキーマ 033。確保のときに書く)の最新から測る。手で起こす(`tb agent wake`)も同じ。
+- 段 B に入れなかったもの:
+  - ふつうの起動(`agent.revive`・`agent.new`・`agent.spawn`)を起動の直前に同じ枠の確保に通すこと: まだ台帳に行の無い起動(new・spawn)の予約のしかたを決める必要があるので、別の PR にする。
+  - 承認の結果を outbox に残すこと: 今の承認の結果は outbox を通らずに送るので、起こせなかったときは今までどおり届かなかったことを残すだけ(送り直しは無い)。
+  - 眠らせる job(`agent-sleep`)・always-on の指定・Web UI: 段 C。
+
 ## 検討した代替案
 
 - **ずっと動かしたまま(今のまま)**: 何も壊れないが、上限とメモリを食う。待ちの多い役割が増えるほど効く。
@@ -199,7 +216,7 @@
 
 1. ~~protect の意味を「消さない・会話を捨てない」に変え、眠らせない指定は always-on に分けてよいか~~ → 決定(2026-11-27): 分ける。
 2. ~~`sleep_after` の既定~~ → 決定(2026-11-27): 既定は `0`(off)。眠らせたい人だけが値を書く。
-3. ~~指揮役(設定 projects の宛先)を既定で always-on にするか~~ → 決定(2026-11-27): する。指揮役は書かなくても眠らせない。
+3. ~~指揮役(設定 projects の宛先)を既定で always-on にするか~~ → 決定(2026-11-27): する。指揮役は書かなくても眠らせない。→ 変更(2026-12-01): 固定の役割(指揮役など)は #379 / #380 で外したので、役割から always-on を決めない。眠らせない agent は agent ごとに指定する(人が選んだ)。
 
 4. herdr の再起動で消えた agent を自動で `sleeping` にするか(上の決定 2 の `restart_marks_sleeping`)。既定は off(`stopped` のまま。届け物があっても勝手には起きない)。on にすると、人が閉じてから 15 分以内の再起動で、意図して閉じた agent まで起こしうる。
 5. `wake_max_concurrent`(既定 2)と `wake_min_interval_sec`(既定 5)の値。
