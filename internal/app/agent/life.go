@@ -152,10 +152,18 @@ func ModelWithRoleDefault(db *store.DB, model, kind, name, role string) string {
 	return RoleModelFor(db, name, role)
 }
 
+// KillKeep は Register / ReviveAt の kill に渡すと、止めてよいかの判定を付け直さずに残す(眠りから起こすとき)。
+const KillKeep = "keep"
+
 // Register は agent_register: 台帳に登録する(新しい命のたびに判定フラグは付け直し)。
 // 起こしている途中(waking)の行は waking のまま(起こす側が起動と最初の指示のあとで running にする)。
+// kill が KillKeep なら、止めてよいかの判定(killable とその理由・判定者・時刻・session)を今の行のまま残す(起こすのは同じ命の続き)。
 func Register(db *store.DB, name, cwd, model, role, by, kill, why, kind string) error {
 	ts := nowTS()
+	keep := 0
+	if kill == KillKeep {
+		kill, why, keep = "unknown", "", 1
+	}
 	var kby, kat any
 	if kill != "unknown" {
 		kby, kat = by, ts
@@ -164,9 +172,12 @@ func Register(db *store.DB, name, cwd, model, role, by, kill, why, kind string) 
     VALUES (?, ?, ?, NULLIF(?,''), NULLIF(?,''), NULLIF(?,''), 'running', ?, NULLIF(?,''), ?, ?, ?, ?, ?)
     ON CONFLICT(herdr_session, name) DO UPDATE SET state=CASE WHEN state='waking' THEN 'waking' ELSE 'running' END, stopped_at=NULL, pane_id=NULL, kind=excluded.kind,
       cwd=COALESCE(excluded.cwd, cwd), model=COALESCE(excluded.model, model), role=COALESCE(excluded.role, role),
-      killable=excluded.killable, killable_reason=excluded.killable_reason, killable_by=excluded.killable_by,
-      killable_at=excluded.killable_at, killable_session=NULL, updated_at=excluded.updated_at`,
-		name, kind, db.Session, cwd, model, role, kill, why, kby, kat, by, ts, ts)
+      killable=CASE WHEN ? THEN killable ELSE excluded.killable END,
+      killable_reason=CASE WHEN ? THEN killable_reason ELSE excluded.killable_reason END,
+      killable_by=CASE WHEN ? THEN killable_by ELSE excluded.killable_by END,
+      killable_at=CASE WHEN ? THEN killable_at ELSE excluded.killable_at END,
+      killable_session=CASE WHEN ? THEN killable_session ELSE NULL END, updated_at=excluded.updated_at`,
+		name, kind, db.Session, cwd, model, role, kill, why, kby, kat, by, ts, ts, keep, keep, keep, keep, keep)
 	return err
 }
 
@@ -378,7 +389,7 @@ func ReviveAt(ctx context.Context, db *store.DB, name string, fresh bool, model,
 		cwd = PhysDir(DefaultCwd())
 	}
 	why := ""
-	if kill != "unknown" {
+	if kill != "unknown" && kill != KillKeep {
 		why = "復活時に指定"
 	}
 	if err := Register(db, name, cwd, lmodel, "", by, kill, why, row.Kind); err != nil {

@@ -320,9 +320,8 @@ func WakeContext(ctx context.Context, db *store.DB, name, prompt, by string, std
 		if why, ok := ReserveWake(db, name); !ok {
 			return Result{Code: 4, Out: name + ": " + why}
 		}
-		var kill, kreason, kby, kat, ksess sql.NullString
-		_ = db.QueryRow(`SELECT killable, killable_reason, killable_by, killable_at, killable_session FROM agents WHERE name=?`, name).Scan(&kill, &kreason, &kby, &kat, &ksess)
-		r := ReviveAt(ctx, db, name, false, "", prompt, by, transport.Place{}, "unknown", stderr)
+		// 眠りは同じ命の続きなので、止めてよいかの判定は付け直さない(stale の判定は session と活動の時刻で続けて効く)
+		r := ReviveAt(ctx, db, name, false, "", prompt, by, transport.Place{}, KillKeep, stderr)
 		if r.Code != 0 {
 			var pane string
 			_ = db.QueryRow(`SELECT COALESCE(pane_id,'') FROM agents WHERE name=?`, name).Scan(&pane)
@@ -334,11 +333,9 @@ func WakeContext(ctx context.Context, db *store.DB, name, prompt, by string, std
 			return wakeFailed(db, name, r.Out, r.Code) // 起動(herdr agent start)は期限で止めないので、結果は分かっている
 		}
 		ts := nowTS()
-		// 眠りは同じ命の続きなので、止めてよいかの判定は起こす前の値に戻す(stale の判定は session と活動の時刻で続けて効く)
 		res, err := db.Exec(`UPDATE main.agents SET state='running', woke_at=?, wake_count=wake_count+1, updated_at=?,
-		    sleep_workspace_id=NULL, sleep_tab_id=NULL,
-		    killable=COALESCE(?, killable), killable_reason=?, killable_by=?, killable_at=?, killable_session=?
-		    WHERE herdr_session=? AND name=? AND state='waking'`, ts, ts, kill, kreason, kby, kat, ksess, db.Session, name)
+		    sleep_workspace_id=NULL, sleep_tab_id=NULL
+		    WHERE herdr_session=? AND name=? AND state='waking'`, ts, ts, db.Session, name)
 		if err == nil {
 			if k, e := res.RowsAffected(); e != nil {
 				err = e

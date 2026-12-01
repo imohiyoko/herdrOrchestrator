@@ -32,13 +32,21 @@ eq "sleep: usage → 2" "$(rc $TB agent sleep) $(rc $TB agent sleep sl-w1 extra)
 
 # ---- 起こす: 同じ session を --resume で起動し、--prompt を最初の指示として渡す
 sl_reset; export FAKE_AGENTS="[$SL_LEAD,$SL_KID]"
+sl_sql "UPDATE agents SET killable='yes', killable_reason='手が空いた', killable_by='human', killable_at='2026-01-01T00:00:00Z', killable_session='s1' WHERE name='sl-w1';"
 out=$($TB agent wake sl-w1 --prompt '続きをどうぞ' 2>&1; echo "rc=$?")
 eq "wake: human run succeeds" "$(tail -1 <<<"$out") $(grep -c '^sl-w1 woke (resume s1' <<<"$out")" "rc=0 1"
 eq "wake: resumed with the same session" "$(grep -c '^start sl-w1 --kind claude --pane wA:p1 -- --resume s1$' "$FAKE_LOG")" "1"
 eq "wake: the prompt is sent once" "$(grep -c '^prompt sl-w1.*続きをどうぞ' "$FAKE_LOG")" "1"
 eq "wake: ledger running with the new pane, counted" "$(sl_row sl-w1) $(sl_sql "SELECT wake_count FROM agents WHERE name='sl-w1';")" "running wA:p1 s1 1"
 eq "wake: recorded as op=wake" "$(sl_last)" "wake done human"
+eq "wake: the killable verdict is kept (same life, not re-judged)" "$(sl_sql "SELECT killable||' '||killable_reason||' '||killable_by||' '||killable_at||' '||killable_session FROM agents WHERE name='sl-w1';")" "yes 手が空いた human 2026-01-01T00:00:00Z s1"
 eq "wake: a running agent → 1 (only sleeping ones)" "$(rc $TB agent wake sl-w1)" "1"
+# 起こしたあと running にする書き込みが失敗しても: 成功を返さず、判定(killable)は失われず、次の同期で running になる
+export FAKE_AGENTS="[$SL_LEAD,$SL_KID,$(sl_ag sl-w1 wA:p1 idle s1)]"; $TB agent sleep sl-w1 >/dev/null; sl_reset; export FAKE_AGENTS="[$SL_LEAD,$SL_KID]"
+sl_sql "CREATE TRIGGER sl_block AFTER UPDATE OF state ON agents WHEN OLD.state='waking' AND NEW.state='running' BEGIN SELECT RAISE(ABORT,'blocked'); END;"
+eq "wake: the final ledger write fails → 1, still waking, killable kept" "$(rc $TB agent wake sl-w1) $(sl_sql "SELECT state||' '||killable||' '||killable_reason FROM agents WHERE name='sl-w1';")" "1 waking yes 手が空いた"
+sl_sql "DROP TRIGGER sl_block;"
+eq "wake: the next sync marks it running (the pane is up)" "$($TB agents >/dev/null; sl_sql "SELECT state||' '||killable FROM agents WHERE name='sl-w1';")" "running yes"
 
 # ---- 眠らせない条件
 export FAKE_AGENTS="[$SL_LEAD,$SL_KID,$(sl_ag sl-w1 wA:p1 working s1)]"; sl_reset
