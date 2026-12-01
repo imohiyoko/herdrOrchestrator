@@ -74,6 +74,7 @@ func liveRows(out []byte) ([]liveRow, error) {
 }
 
 // Sync は agent_sync: herdr の一覧を台帳に写す(いる agent は running、台帳で running なのに一覧にいないものは stopped)。
+// sleeping と waking は一覧にいなくても変えない(pane が無いのが正しい状態)。
 // herdr に届かなければ err(台帳は変えない)。
 func Sync(db *sql.DB, session string) error {
 	_, err := SyncLive(db, session)
@@ -88,15 +89,21 @@ func SyncLive(db *sql.DB, session string) ([]herdr.Agent, error) {
 
 // SyncLiveContext は SyncLive に ctx を足したもの(期限を過ぎたら herdr を止めて失敗する)。
 func SyncLiveContext(ctx context.Context, db *sql.DB, session string) ([]herdr.Agent, error) {
+	seen := time.Now().UTC().Format("2006-01-02T15:04:05Z") // 一覧を読む前の時刻(これより後に眠った agent は、この一覧で戻さない)
 	out, err := herdr.CallContext(ctx, "agent", "list")
 	if err != nil {
 		return nil, err
 	}
 	live, _ := herdr.ParseAgents(out)
-	return live, syncRows(db, session, out)
+	return live, syncRows(db, session, out, seen)
 }
 
-func syncRows(db *sql.DB, session string, out []byte) error {
+// syncRows は一覧 out を台帳に写す。seen は一覧を読む前の時刻: 眠らせる操作は借用の中で pane を閉じて台帳を sleeping にするが、
+// 同期は借用を取らないので、閉じる前に読んだ一覧を、眠ったあとに書くことがある。slept_at が seen 以後の sleeping の行は、
+// この一覧では変えない(古い観測で running に戻し、閉じた pane の ID を書き戻さない)。
+// 起こしている途中(waking)で、借用(agent_leases)が切れているもの(起こす側が途中で落ちた)は、ここで片付ける:
+// 一覧にいれば running、いなければ stopped(結果が分からないので自動では起こし直さない。ADR 0010 の 1a)。
+func syncRows(db *sql.DB, session string, out []byte, seen string) error {
 	rows, err := liveRows(out)
 	if err != nil {
 		return err
@@ -131,17 +138,19 @@ func syncRows(db *sql.DB, session string, out []byte) error {
 		if ins == "" {
 			ins = KindDefault
 		}
-		// 個体が変わった(herdr が既知の kind を教え、台帳の kind と違う)なら kind / model / session を入れ替える
+		// 個体が変わった(herdr が既知の kind を教え、台帳の kind と違う)なら kind / model / session を入れ替える。
+		// 起こしている途中(waking)は、herdr に現れても running にしない(起こす側が最初の指示を送ってから running にする。ADR 0010)
 		if _, err := c.ExecContext(ctx, `INSERT INTO main.agents (name, kind, herdr_session, pane_id, session_id, cwd, state, killable, created_by, created_at, updated_at)
 		  VALUES (?1, ?2, ?3, NULLIF(?4,''), NULLIF(?5,''),
 		          COALESCE((SELECT cwd FROM main.agent_activity WHERE session_id=?5 AND cwd IS NOT NULL), NULLIF(?6,'')),
 		          'running', 'unknown', 'herdr', ?7, ?7)
-		  ON CONFLICT(herdr_session, name) DO UPDATE SET state='running', stopped_at=NULL, pane_id=excluded.pane_id,
+		  ON CONFLICT(herdr_session, name) DO UPDATE SET state=CASE WHEN state='waking' THEN 'waking' ELSE 'running' END, stopped_at=NULL, pane_id=excluded.pane_id,
 		    kind=CASE WHEN (?8!='' AND ?8!=kind) THEN ?8 ELSE kind END,
 		    model=CASE WHEN (?8!='' AND ?8!=kind) THEN NULL ELSE model END,
 		    session_id=CASE WHEN (?8!='' AND ?8!=kind) THEN excluded.session_id ELSE COALESCE(excluded.session_id, session_id) END,
-		    cwd=COALESCE(excluded.cwd, cwd), updated_at=?7`,
-			r.name, ins, session, r.pane, r.sess, r.cwd, ts, kind); err != nil {
+		    cwd=COALESCE(excluded.cwd, cwd), updated_at=?7
+		  WHERE NOT (agents.state='sleeping' AND agents.slept_at IS NOT NULL AND agents.slept_at >= ?9)`,
+			r.name, ins, session, r.pane, r.sess, r.cwd, ts, kind, seen); err != nil {
 			return err
 		}
 	}
@@ -150,6 +159,15 @@ func syncRows(db *sql.DB, session string, out []byte) error {
 		ph = strings.Repeat("?,", len(names)-1) + "?"
 	}
 	args := append([]any{ts, ts, session}, names...)
+	// 起こす側が落ちて waking のまま残った行(借用が切れている): 一覧にいれば running、いなければ stopped
+	orphanWaking := `herdr_session=? AND state='waking' AND NOT ` + LiveLeaseSQL
+	if _, err := c.ExecContext(ctx, `UPDATE main.agents SET state='running', updated_at=? WHERE `+orphanWaking+` AND name IN (`+ph+`)`,
+		append([]any{ts, session}, names...)...); err != nil {
+		return err
+	}
+	if _, err := c.ExecContext(ctx, `UPDATE main.agents SET state='stopped', stopped_at=?, updated_at=? WHERE `+orphanWaking+` AND name NOT IN (`+ph+`)`, args...); err != nil {
+		return err
+	}
 	if _, err := c.ExecContext(ctx, `UPDATE main.agents SET state='stopped', stopped_at=?, updated_at=? WHERE herdr_session=? AND state='running' AND name NOT IN (`+ph+`)`, args...); err != nil {
 		return err
 	}

@@ -30,7 +30,7 @@ func Killable(db *sql.DB, session, name string) string {
 	var k string
 	_ = db.QueryRow(`SELECT CASE WHEN killable!='yes' THEN killable
       WHEN killable_session IS NOT NULL AND session_id IS NOT NULL AND killable_session!=session_id THEN 'stale'
-      WHEN EXISTS (SELECT 1 FROM main.agent_activity aa WHERE (aa.session_id=agents.session_id OR (aa.pane_id=agents.pane_id AND aa.herdr_session=agents.herdr_session))
+      WHEN EXISTS (SELECT 1 FROM main.agent_activity aa WHERE (aa.session_id=agents.session_id OR (agents.state='running' AND aa.pane_id=agents.pane_id AND aa.herdr_session=agents.herdr_session))
                    AND julianday(aa.last_prompt_at) > julianday(agents.killable_at)) THEN 'stale'
       ELSE 'yes' END FROM agents WHERE name=?`, name).Scan(&k)
 	return k
@@ -51,6 +51,29 @@ func ClosePaneContext(ctx context.Context, db *sql.DB, session, name, pane, sess
          session_id=COALESCE(NULLIF(?,''), session_id) WHERE herdr_session=? AND name=?`, ts, ts, sess, session, name)
 	return true
 }
+
+// Placement は眠らせるときに残す置き場所(戻す先の手がかり。ADR 0010 の 1)。
+type Placement struct{ Workspace, Tab string }
+
+// SleepPaneContext は pane を閉じて台帳を sleeping にする(session と置き場所を残し、pane の ID は持ち越さない)。
+// 閉じられなければ closed=false と err(ctx の期限で止めたときは、herdr の側で閉じたかどうか分からない)。
+// 閉じたが台帳に書けなければ closed=true と err。
+func SleepPaneContext(ctx context.Context, db *sql.DB, session, name, pane, sess string, at Placement) (closed bool, err error) {
+	if _, err := herdr.CallContext(ctx, "pane", "close", pane); err != nil {
+		return false, err
+	}
+	ts := nowTS()
+	_, err = db.Exec(`UPDATE main.agents SET state='sleeping', stopped_at=NULL, slept_at=?, updated_at=?, pane_id=NULL,
+         session_id=COALESCE(NULLIF(?,''), session_id), sleep_workspace_id=NULLIF(?,''), sleep_tab_id=NULLIF(?,'')
+         WHERE herdr_session=? AND name=?`, ts, ts, sess, at.Workspace, at.Tab, session, name)
+	return true, err
+}
+
+// Alive は親が「居る」とみなす台帳の状態(running・sleeping・waking。ADR 0010: 眠っている親は居ない親ではない)。
+const Alive = "'running','sleeping','waking'"
+
+// Occupying は動作中の数(max_running_agents)に数える台帳の状態(running と、起こしている途中の waking)。
+const Occupying = "'running','waking'"
 
 // OtherSession は、name がこのセッションに無く、ほかの herdr セッションの agent なら案内の文言と true。
 func OtherSession(db *sql.DB, session, name string) (string, bool) {

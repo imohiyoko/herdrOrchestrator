@@ -235,6 +235,15 @@ tb agent stop <名前> [--force]   pane を閉じて止める。killable=yes(判
          --force は人だけ。止める前に session と cwd を台帳に残す。config の protect で保護された agent は --force でも止めない
 tb agent revive <名前> [--fresh] [--model M] [--prompt P]   台帳の session を kind の方法(claude は --resume)で再開(--fresh なら新しい会話)。再開できない kind は終了コード 12
   別名(古い名前): tb agent-revive
+tb agent sleep <名前>   眠らせる: pane を閉じるが、会話(session)・役割・親子・作業ディレクトリを台帳に残す(state=sleeping)。idle/done で、
+         同じ会話に戻れる(kind が再開に対応し session が分かる)agent だけ。protect は眠りを止めない。人と仕組みだけ(agent は policy の agent:sleep <名前> が allow のとき)。
+         眠っている親は「居る」ものとして数える(子は tb agent shed の orphan にならない)。届け物での自動の起こしはまだ無い(起こすのは tb agent wake)。
+         設計は docs/adr/0010-sleep-idle-agents-and-wake-on-demand.md
+tb agent wake <名前> [--prompt P]   眠っている agent を同じ会話で起こす(--prompt は起こしたあとの最初の指示)。眠っている agent だけ(stopped は tb agent revive)。
+         動作中の上限(max_running_agents。起こしている途中も数える)と空きメモリ(min_free_memory_pct)を見て、足りなければ眠ったまま(終了コード 4)。
+         同じ会話に戻れない(session・作業ディレクトリが無い、起動の失敗)ときは新しい会話にせず stopped にして人に知らせる。
+         起動したが pane が人の操作を待っている(pane が残る)ときは running にして人に知らせる。人と仕組みだけ(agent は policy の agent:wake <名前>)
+         終了コード: 0 起こした 1 拒否・前提違い 4 上限・許可なし 11 herdr の失敗 12 kind が再開に対応しない
 tb agent kinds   kind(claude / codex / gemini)ごとの対応項目の表(起動・モデル指定・再開・起動中のモデル変更)。設計は docs/agent-kinds.md
   別名(古い名前): tb agent-kinds
 tb agent restart <名前> [--prompt P]   MCP が切れた agent の復旧: 停止 + 同じ会話での復活。idle/done で in_progress のタスクが無いときだけ

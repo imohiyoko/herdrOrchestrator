@@ -139,7 +139,7 @@ func ledgerObjs(ctx context.Context, db *store.DB, all bool) ([]jv.Obj, bool, er
 	live, lerr := agents.SyncLiveContext(ctx, db.DB, db.Session)
 	where := "1=1"
 	if !all {
-		where = "(a.state='running' OR a.stopped_at > strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days'))"
+		where = "(a.state IN (" + agents.Alive + ") OR a.stopped_at > strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days'))"
 	}
 	rows, err := rowfmt.Objs(db.DB, `SELECT a.name, a.state, a.pane_id, a.session_id, a.cwd, a.model, a.role, a.killable_reason, a.killable_by, a.killable_at,
       a.created_by, a.created_at, a.stopped_at, a.spawned_by, a.spawn_task,

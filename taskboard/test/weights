@@ -83,6 +83,7 @@
 97_roles_multi.sh 2
 97_roles_session.sh 2
 98_agent_restart.sh 6
+98_agent_sleep.sh 6
 98_agent_spawn.sh 11
 98_agent_parents.sh 2
 98_gate.sh 134
