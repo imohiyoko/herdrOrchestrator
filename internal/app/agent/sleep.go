@@ -216,7 +216,10 @@ func SleepContext(ctx context.Context, db *store.DB, name, by string) Result {
 		if ctx.Err() != nil {
 			return Result{Code: 11, Out: name + " を眠らせる前に時間切れになりました(何も変えていません)"}
 		}
-		if err := agents.SleepPaneContext(ctx, db.DB, db.Session, name, pane, sess, at); err != nil {
+		if closed, err := agents.SleepPaneContext(ctx, db.DB, db.Session, name, pane, sess, at); err != nil {
+			if closed { // pane は閉じたが台帳に書けない: 次の同期で stopped になる(勝手には起きない)
+				return Result{Code: 1, Out: name + " の pane " + pane + " を閉じましたが、台帳を sleeping にできませんでした(" + err.Error() + ")。止まったものとして扱われます。戻すなら tb agent revive " + name}
+			}
 			if ctx.Err() != nil {
 				return unknownOutcome(db, name, "眠らせる(pane "+pane+" を閉じる)")
 			}

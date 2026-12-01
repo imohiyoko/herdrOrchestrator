@@ -56,16 +56,17 @@ func ClosePaneContext(ctx context.Context, db *sql.DB, session, name, pane, sess
 type Placement struct{ Workspace, Tab string }
 
 // SleepPaneContext は pane を閉じて台帳を sleeping にする(session と置き場所を残し、pane の ID は持ち越さない)。
-// 閉じられなければ err(ctx の期限で止めたときは、herdr の側で閉じたかどうか分からない)。
-func SleepPaneContext(ctx context.Context, db *sql.DB, session, name, pane, sess string, at Placement) error {
+// 閉じられなければ closed=false と err(ctx の期限で止めたときは、herdr の側で閉じたかどうか分からない)。
+// 閉じたが台帳に書けなければ closed=true と err。
+func SleepPaneContext(ctx context.Context, db *sql.DB, session, name, pane, sess string, at Placement) (closed bool, err error) {
 	if _, err := herdr.CallContext(ctx, "pane", "close", pane); err != nil {
-		return err
+		return false, err
 	}
 	ts := nowTS()
-	_, err := db.Exec(`UPDATE main.agents SET state='sleeping', stopped_at=NULL, slept_at=?, updated_at=?, pane_id=NULL,
+	_, err = db.Exec(`UPDATE main.agents SET state='sleeping', stopped_at=NULL, slept_at=?, updated_at=?, pane_id=NULL,
          session_id=COALESCE(NULLIF(?,''), session_id), sleep_workspace_id=NULLIF(?,''), sleep_tab_id=NULLIF(?,'')
          WHERE herdr_session=? AND name=?`, ts, ts, sess, at.Workspace, at.Tab, session, name)
-	return err
+	return true, err
 }
 
 // Alive は親が「居る」とみなす台帳の状態(running・sleeping・waking。ADR 0010: 眠っている親は居ない親ではない)。
