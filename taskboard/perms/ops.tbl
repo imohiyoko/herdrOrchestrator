@@ -15,6 +15,8 @@ role:change        ask
 proxy:read-only    allow
 alert:analyze      allow
 agent:flag         deny
+agent:sleep        deny     # tb agent sleep(眠らせる。人と仕組み(system:*)は通る。ADR 0010)
+agent:wake         deny     # tb agent wake(起こす。人と仕組みは通る。届け物の経路からの起こしは段 B)
 gh:read            allow    # tb gh comment list / review list(対象は owner/repo。例: @reviewer gh:approve imohiyoko/* = allow)
 gh:comment         ask      # tb gh comment add
 gh:review          ask      # tb gh review add(--comment / --request-changes)

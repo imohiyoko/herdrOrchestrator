@@ -14,7 +14,7 @@ type cmdFunc func(args []string, w, stderr io.Writer) error
 var agentVerbs = map[string]cmdFunc{
 	"flag": cmdAgentFlag, "stop": cmdAgentStop, "revive": cmdAgentRevive, "restart": cmdAgentRestart, "open": cmdAgentNew, "spawn": cmdAgentSpawn, "shed": cmdAgentShed, "list": cmdAgents, "approve": cmdAgentApprove, "reject": cmdAgentReject, "ops": cmdAgentOps, "kinds": cmdAgentKinds,
 	"freeze": cmdSpawnFreeze, "unfreeze": cmdSpawnUnfreeze,
-	"can": cmdCan, "org": cmdOrg, "peek": cmdPeek, "slash": cmdSlash,
+	"can": cmdCan, "org": cmdOrg, "peek": cmdPeek, "slash": cmdSlash, "sleep": cmdAgentSleep, "wake": cmdAgentWake,
 }
 
 var agentVerbs2 = map[string]map[string]cmdFunc{
@@ -112,6 +112,7 @@ func cmdRecipe(args []string, w, stderr io.Writer) error {
 const agentUsageText = `tb agent list [--json] [--all] [--group role] [--graph]   台帳と判定材料(古い名前 tb agents)
 tb agent open <名前> [--cwd D] [--kind K] [--model M] [--role R] [--prompt P] [--killable yes|no]   作る(古い名前 tb agent-new)
 tb agent stop|revive|restart <名前> ...   止める / 同じ会話で戻す / 止めて戻す(古い名前 tb agent-stop など)
+tb agent sleep <名前> / tb agent wake <名前> [--prompt P]   眠らせる(会話を残して pane を閉じる)/ 眠っている agent を同じ会話で起こす
 tb agent flag <名前> --killable yes|no|unknown [--reason R]   止めてよいかの判定
 tb agent ops [--status S] [--json] / tb agent approve|reject L-<n>   操作の記録と承認待ち
 tb agent spawn <役割|-> --task T --brief B   規則つきの子 agent(古い名前 tb agent-spawn)

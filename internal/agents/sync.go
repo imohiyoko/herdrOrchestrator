@@ -74,6 +74,7 @@ func liveRows(out []byte) ([]liveRow, error) {
 }
 
 // Sync は agent_sync: herdr の一覧を台帳に写す(いる agent は running、台帳で running なのに一覧にいないものは stopped)。
+// sleeping と waking は一覧にいなくても変えない(pane が無いのが正しい状態)。
 // herdr に届かなければ err(台帳は変えない)。
 func Sync(db *sql.DB, session string) error {
 	_, err := SyncLive(db, session)
@@ -131,12 +132,13 @@ func syncRows(db *sql.DB, session string, out []byte) error {
 		if ins == "" {
 			ins = KindDefault
 		}
-		// 個体が変わった(herdr が既知の kind を教え、台帳の kind と違う)なら kind / model / session を入れ替える
+		// 個体が変わった(herdr が既知の kind を教え、台帳の kind と違う)なら kind / model / session を入れ替える。
+		// 起こしている途中(waking)は、herdr に現れても running にしない(起こす側が最初の指示を送ってから running にする。ADR 0010)
 		if _, err := c.ExecContext(ctx, `INSERT INTO main.agents (name, kind, herdr_session, pane_id, session_id, cwd, state, killable, created_by, created_at, updated_at)
 		  VALUES (?1, ?2, ?3, NULLIF(?4,''), NULLIF(?5,''),
 		          COALESCE((SELECT cwd FROM main.agent_activity WHERE session_id=?5 AND cwd IS NOT NULL), NULLIF(?6,'')),
 		          'running', 'unknown', 'herdr', ?7, ?7)
-		  ON CONFLICT(herdr_session, name) DO UPDATE SET state='running', stopped_at=NULL, pane_id=excluded.pane_id,
+		  ON CONFLICT(herdr_session, name) DO UPDATE SET state=CASE WHEN state='waking' THEN 'waking' ELSE 'running' END, stopped_at=NULL, pane_id=excluded.pane_id,
 		    kind=CASE WHEN (?8!='' AND ?8!=kind) THEN ?8 ELSE kind END,
 		    model=CASE WHEN (?8!='' AND ?8!=kind) THEN NULL ELSE model END,
 		    session_id=CASE WHEN (?8!='' AND ?8!=kind) THEN excluded.session_id ELSE COALESCE(excluded.session_id, session_id) END,

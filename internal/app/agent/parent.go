@@ -6,6 +6,7 @@ import (
 
 	"github.com/imohiyoko/API/define"
 
+	"github.com/imohiyoko/herdrorchestrator/internal/agents"
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/approval"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
@@ -57,10 +58,11 @@ func Parents(db *sql.DB, child string) []string {
 }
 
 // Orphans は動いている子のうち、親が 1 体以上いて全員が動いていないもの(名前の順)。tb agent shed の orphan。
+// 眠っている・起こしている途中の親は居るものとして数える(ADR 0010)。
 func Orphans(db *sql.DB) []string {
 	rows, err := db.Query(`SELECT a.name FROM agents a WHERE a.state='running'
       AND EXISTS (SELECT 1 FROM agent_parents ap WHERE ap.child=a.name)
-      AND NOT EXISTS (SELECT 1 FROM agent_parents ap JOIN agents p ON p.name=ap.parent WHERE ap.child=a.name AND p.state='running')
+      AND NOT EXISTS (SELECT 1 FROM agent_parents ap JOIN agents p ON p.name=ap.parent WHERE ap.child=a.name AND p.state IN (` + agents.Alive + `))
       ORDER BY a.name`)
 	if err != nil {
 		return nil

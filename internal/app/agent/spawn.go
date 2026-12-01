@@ -262,7 +262,7 @@ func SpawnCheck(db *store.DB, st tickets.StatusSet, p SpawnPolicy, parent, role,
 		return "全体の子の数が上限(" + strconv.Itoa(p.total) + ")です", live
 	}
 	var running int
-	_ = db.QueryRow(`SELECT COUNT(*) FROM agents WHERE state='running'`).Scan(&running)
+	_ = db.QueryRow(`SELECT COUNT(*) FROM agents WHERE state IN (` + agents.Occupying + `)`).Scan(&running)
 	if max, lim := limits.Load(db.DB, db.Session).Max("max_running_agents"); lim && running >= max {
 		return fmt.Sprintf("動作中の agent が上限です(動作中 %d、max_running_agents=%d)。人が tb agent-shed の候補を止めるか、tb limits set max_running_agents <数>", running, max), live
 	}

@@ -35,7 +35,7 @@ sv1 removed
 eq "svc: recipe queue (still bash) = recipe-queue" "$($TB recipe queue --all --json)" "$($TB recipe-queue --all --json)"
 
 # ---- 使い方の誤り(2)と一覧
-eq "svc: tb agent alone lists subcommands (2)" "$($TB agent 2>/dev/null | grep -c '^tb agent '; rc $TB agent)" "13
+eq "svc: tb agent alone lists subcommands (2)" "$($TB agent 2>/dev/null | grep -c '^tb agent '; rc $TB agent)" "14
 2"
 eq "svc: tb recipe alone lists subcommands (2)" "$($TB recipe 2>/dev/null | grep -c '^tb recipe '; rc $TB recipe)" "5
 2"
