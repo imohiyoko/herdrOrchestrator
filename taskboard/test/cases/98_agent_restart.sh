@@ -93,6 +93,11 @@ eq "restart: an agent cannot restart itself" "$(HERDR_PANE_ID=wW:p1 rc $TB agent
 # 報告先の agent を守るのは固定の役割ではなく policy の行(細かい主体の deny が * の allow を上書き。ADR 0009)
 { cat "$TB_POLICY_A"; printf '@agent:worker1 agent:stop conductor = deny\n'; } >"$TMP/rs-guard.conf"
 eq "restart: a policy deny row keeps an agent from restarting the report target" "$(TB_POLICY_A=$TMP/rs-guard.conf HERDR_PANE_ID=wW:p1 rc $TB agent-restart conductor) $(rs_closes)" "4 0"
+# protect の agent は、policy で stop と revive が allow でも agent からは再起動できない(停止と同じ)
+printf 'worker1 = 定期実行の受け口\n' >"$TMP/rs-protect.conf"
+rs_reset; export FAKE_AGENTS="[$RS_C,$(rs_ag worker1 wW:p1 idle s1),$RS_H]"
+out=$(TB_PROTECT=$TMP/rs-protect.conf HERDR_PANE_ID=wC:p1 $TB agent-restart worker1 2>&1; echo "rc=$?")
+eq "restart: protected agent → 4 from an agent, nothing closed, recorded rejected" "$(tail -1 <<<"$out") $(grep -c 'protect: 定期実行の受け口' <<<"$out") $(rs_closes) $(rs_last)" "rc=4 1 0 revive rejected conductor 1"
 eq "restart: --force does not exist (human)" "$(rc $TB agent-restart worker1 --force) $(rs_closes)" "2 0"
 eq "restart: --force does not exist (agent pane)" "$(HERDR_PANE_ID=wC:p1 rc $TB agent-restart worker1 --force) $(rs_closes)" "2 0"
 eq "restart: stop gate unchanged: agent-stop --force stays human-only" "$(HERDR_PANE_ID=wC:p1 rc $TB agent-stop worker1 --force)" "1"

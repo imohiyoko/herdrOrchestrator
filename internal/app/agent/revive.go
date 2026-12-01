@@ -174,6 +174,9 @@ func restartGate(_ context.Context, env *app.Env, who string, v any) app.Decisio
 			if who == in.Name {
 				why = "自分自身は再起動できません"
 			}
+			if p, ok := agents.NewRoles(db.DB, db.Session).ProtectReason(in.Name); ok && why == "" { // 停止と同じく保護は越えない
+				why = "protect: " + p + "(人が設定 protect から外すまで再起動できません)"
+			}
 			if why == "" {
 				j := approval.NewJudge(db.DB, db.Session)
 				s, _ := j.Of("agent:stop:"+in.Name, who)
