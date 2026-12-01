@@ -2,7 +2,6 @@ package sched
 
 import (
 	"bytes"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,14 +26,10 @@ func TestAgentStateSleepingTarget(t *testing.T) {
 		}
 	}
 	db.Close()
-	herdr := filepath.Join(dir, "herdr")
-	if err := os.WriteFile(herdr, []byte("#!/bin/sh\necho '{\"result\":{\"agents\":[]}}'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	for _, c := range []struct{ target, state string }{{"zz", "sleeping"}, {"ww", "waking"}, {"ss", ""}} {
 		var out bytes.Buffer
-		tk := &ticker{TickEnv: TickEnv{Env: Env{DB: dbPath, Session: "s1"}, Herdr: herdr, Dry: true}, j: &Job{Name: "j", Target: c.target}, loc: time.UTC, stdout: &out, stderr: &out}
-		ok := tk.agentState()
+		tk := &ticker{TickEnv: TickEnv{Env: Env{DB: dbPath, Session: "s1"}, Dry: true}, j: &Job{Name: "j", Target: c.target}, loc: time.UTC, stdout: &out, stderr: &out}
+		ok := tk.agentStateFrom([]byte(`{"result":{"agents":[]}}`))
 		if c.state == "" {
 			if ok || !strings.Contains(out.String(), "一意に解決できない") {
 				t.Errorf("%s: a stopped target should still fail: ok=%v %s", c.target, ok, out.String())

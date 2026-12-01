@@ -799,6 +799,11 @@ func (t *ticker) agentState() bool {
 		t.fail("herdr agent list 失敗: " + cut300(msg))
 		return false
 	}
+	return t.agentStateFrom(out)
+}
+
+// agentStateFrom は herdr agent list の出力から TARGET の pane と状態を引く(一覧にいなければ台帳を見る)。
+func (t *ticker) agentStateFrom(out []byte) bool {
 	var v any
 	if err := json.Unmarshal(out, &v); err != nil {
 		t.fail("agent list の解析失敗: " + cut300(err.Error()))
