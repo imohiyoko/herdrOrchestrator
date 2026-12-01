@@ -61,7 +61,7 @@ func opsRows(t *testing.T, env *app.Env) []string {
 // 結果(実行した・失敗した)も agent_ops に残す。herdr は呼べないようにしてある(呼んだら 11)。
 func TestAgentStopGate(t *testing.T) {
 	t.Setenv("HERDR_BIN", "/nonexistent/herdr")
-	env, _ := fixture(t, "w1 agent:stop w2 = ask\nw1 agent:stop w3 = deny\nw1 agent:stop w4 = allow\n")
+	env, _ := fixture(t, "@agent:w1 agent:stop w2 = ask\n@agent:w1 agent:stop w3 = deny\n@agent:w1 agent:stop w4 = allow\n")
 
 	res, e := stopCall(t, env, app.Agent("w1"), agent.StopReq{Name: "w2"})
 	if e != nil || res.Pending == nil || res.Pending.Route != "L" || res.Pending.ID != "L-1" {
@@ -117,7 +117,7 @@ func lifeCall(t *testing.T, env *app.Env, by port.Principal, op string, in any) 
 // agent.revive の門(承認待ち・入力の検査)と、agent.restart の門(承認待ちにせず、stop と revive の両方の allow が要る)。
 func TestReviveRestartGate(t *testing.T) {
 	t.Setenv("HERDR_BIN", "/nonexistent/herdr")
-	env, _ := fixture(t, "w1 agent:revive w2 = ask\nw1 agent:stop w3 = allow\n")
+	env, _ := fixture(t, "@agent:w1 agent:revive w2 = ask\n@agent:w1 agent:stop w3 = allow\n")
 	res, e := lifeCall(t, env, app.Agent("w1"), "agent.revive", agent.ReviveReq{Name: "w2", Fresh: true, Prompt: "続けて <b>"})
 	if e != nil || res.Pending == nil || res.Pending.Route != "L" {
 		t.Fatalf("revive ask: %+v %v", res, e)
@@ -163,7 +163,7 @@ func TestAgentNewGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TB_ROLES", roles)
-	env, _ := fixture(t, "w1 agent:new @reviewer = allow\nw1 agent:new w9 = deny\n")
+	env, _ := fixture(t, "@agent:w1 agent:new @reviewer = allow\n@agent:w1 agent:new w9 = deny\n")
 	cwd := t.TempDir()
 	for _, c := range []struct {
 		in   agent.NewReq
@@ -340,7 +340,7 @@ func TestAgentSpawnFreeze(t *testing.T) {
 
 func TestAgentFlagSelf(t *testing.T) {
 	t.Setenv("HERDR_PANE_ID", "")
-	env, _ := fixture(t, "w1 agent:flag * = allow\n")
+	env, _ := fixture(t, "@agent:w1 agent:flag * = allow\n")
 	if _, e := callOp[agent.FlagResult](t, env, app.Agent("w1"), "agent.flag", agent.FlagReq{Name: "w1", Killable: "no", Reason: "r"}); e == nil || e.Code != define.CodeFailedPrecondition {
 		t.Errorf("自分には付けられない: %v", e)
 	}

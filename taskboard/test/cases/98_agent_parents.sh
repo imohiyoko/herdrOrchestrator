@@ -22,7 +22,7 @@ eq "agent parent add: self → 2" "$(rc $TB agent parent add pa-kid pa-kid)" "2"
 eq "agent parent add: an unknown parent → 1" "$(rc $TB agent parent add pa-kid pa-ghost)" "1"
 eq "agent parent add: an unknown child → 1" "$(rc $TB agent parent add pa-ghost pa-lead)" "1"
 eq "agent parent add: from an agent pane without policy → 4 (denied)" "$(HERDR_PANE_ID=wA:p1 rc $TB agent parent add pa-sub pa-lead)" "4"
-printf '* agent:parent pa-sub = allow\n' >"$TB_POLICY_A"
+printf '@default agent:parent pa-sub = allow\n' >"$TB_POLICY_A"
 eq "agent parent add: an agent allowed by policy" "$(HERDR_PANE_ID=wA:p1 $TB agent parent add pa-sub pa-lead) $(pa_sql "SELECT added_by FROM agent_parents WHERE child='pa-sub';")" "pa-sub の親: pa-lead pa-lead"
 : >"$TB_POLICY_A"
 

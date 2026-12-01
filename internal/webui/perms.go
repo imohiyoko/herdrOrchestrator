@@ -165,6 +165,9 @@ func triOf(b bool) tri {
 
 // roleMatch は @<役割> の照合。台帳を読めず役割を確かめられないときは triUnknown。
 func (p *perms) roleMatch(name, pat string) tri {
+	if w := strings.TrimPrefix(pat, "@"); fnmatchcase("default", w) || fnmatchcase("agent:"+name, w) { // どの agent も必ず持つ役割(ADR 0011)
+		return triYes
+	}
 	reg, ok := appagent.LedgerRole(p.v.qChecked, name)
 	if !ok {
 		if p.v.roleExists(name, "") {
@@ -207,7 +210,7 @@ func (p *perms) opDefault(op string) string {
 	return "deny"
 }
 
-// decide は (効果, 決めた行 or nil)。主体 * の行だけを見る(tb approval check の --by なしと同じ)。
+// decide は (効果, 決めた行 or nil)。主体 @default の行だけを見る(tb approval check の --by なしと同じ)。
 // [ を含む行があれば ("unknown", その行)。
 func (p *perms) decide(act string) (string, *rule) {
 	op, target := splitAct(act)
@@ -219,7 +222,7 @@ func (p *perms) decide(act string) (string, *rule) {
 		if hasBracket(r) {
 			return "unknown", r
 		}
-		if !fnmatchcase(op, r.op) || r.subject != "*" {
+		if !fnmatchcase(op, r.op) || r.subject != "@default" {
 			continue
 		}
 		tm := p.targetMatches(target, r.target, "", false)
@@ -259,14 +262,14 @@ func permWarning(r *rule) string {
 	if r.op == "*" || strings.HasSuffix(r.op, ":*") && strings.Count(r.op, ":") < 2 {
 		return "広い allow: 操作の種類全体を承認なしにします(agent が自分の権限を広げうる)"
 	}
-	if r.subject == "*" && wildcard(r.target) {
+	if r.subject == "@default" && wildcard(r.target) {
 		return "ワイルドカードの allow: どの agent からも、該当する対象すべてが承認なしになります"
 	}
 	return ""
 }
 
 // stricterOver は r に重なる、同じ主体のもっと厳しい行(同じ層の中は厳しい方が勝つので、重なる相手では r は効かない)。
-// 主体の細かい行(agent 名・@役割)は主体 * の行を上書きするので、主体の違う行は挙げない(ADR 0009)。
+// 優先度の違う役割の行は上書きしあうので、主体の違う行は挙げない(ADR 0011)。
 func (p *perms) stricterOver(r *rule) *rule {
 	for _, o := range p.rules {
 		if o == r || rank(o.effect) <= rank(r.effect) || hasBracket(o) {
@@ -312,7 +315,7 @@ func policyRow(val, pat string) string {
 	if val == "allow" {
 		eff = "allow"
 	}
-	return "* " + op + " " + target + " = " + eff
+	return "@default " + op + " " + target + " = " + eff
 }
 
 func pyBasename(p string) string { return p[strings.LastIndex(p, "/")+1:] }
@@ -448,7 +451,7 @@ func (p *perms) catalogRows(catalog []catEntry) []catRow {
 		var exc []*rule
 		excAllow := false
 		for _, r := range p.rules {
-			if r != hit && covers(c.pattern, r) && !hasBracket(r) && (r.subject != "*" || r.target != "*") {
+			if r != hit && covers(c.pattern, r) && !hasBracket(r) && (r.subject != "@default" || r.target != "*") {
 				exc = append(exc, r)
 				excAllow = excAllow || r.effect == "allow"
 			}

@@ -63,7 +63,7 @@ eq "herdr agent: closes a pane without an agent (default allow)" "$(HERDR_PANE_I
 eq "herdr agent: still refuses where an agent runs" "$(HERDR_PANE_ID=wA:p1 rc $TB herdr pane close wB:p1) $(hd_closed pane-close wB:p1)" "1 0"
 eq "herdr agent: its own pane / workspace is not closed" "$(HERDR_PANE_ID=wA:p1 rc $TB herdr pane close wA:p1) $(HERDR_PANE_ID=wA:p1 rc $TB herdr workspace close wA) $(hd_closed pane-close wA:p1) $(hd_closed workspace-close wA)" "1 1 0 0"
 eq "herdr agent: closes an empty workspace" "$(HERDR_PANE_ID=wA:p1 $TB herdr workspace close wC)" "workspace wC closed"
-printf 'dev1 cmd:herdr:pane-close * = ask\n' >"$TB_POLICY"
+printf '@agent:dev1 cmd:herdr:pane-close * = ask\n' >"$TB_POLICY"
 eq "herdr agent: policy ask → queued as a Q-, nothing closed" "$(HERDR_PANE_ID=wA:p1 $TB herdr pane close wC:p4 >/dev/null 2>"$TMP/hd.err"; echo $?) $(grep -c '承認待ち Q-[0-9]* に積みました' "$TMP/hd.err") $(hd_closed pane-close wC:p4)" "20 1 0"
 hq=$(grep -o 'Q-[0-9]*' "$TMP/hd.err" | head -1)
 eq "herdr agent: approved → the requester runs it once" "$($TB approval approve "$hq" >/dev/null 2>&1; HERDR_PANE_ID=wA:p1 $TB approval run "$hq" 2>/dev/null | tail -1) $(hd_closed pane-close wC:p4)" "pane wC:p4 closed 1"

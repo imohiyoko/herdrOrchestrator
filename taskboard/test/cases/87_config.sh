@@ -28,12 +28,12 @@ printf '! x -> y\n' | SB config set routes --shared >/dev/null
 eq "config set --shared: 共通の行。このセッションの行があればそちらが先" "$(src "$(SA config list)" routes) $(src "$(SB config list)" routes) $(SB config show routes 2>/dev/null)" "db:sa db:* ! x -> y"
 
 # 認可(policy)も DB から引く。tb allow はこのセッションの行に書く(今効いている本文を元にする)
-printf '# 共通\n* send:* * = allow\n' | SA config set policy --shared >/dev/null
+printf '# 共通\n@default send:* * = allow\n' | SA config set policy --shared >/dev/null
 eq "policy: 共通の行で判定" "$(SA approval send:task:w | head -1) $(SB approval send:task:w | head -1)" "allow allow"
 SA allow 'agent:stop:*' >/dev/null
 eq "tb allow: このセッションの行に書き、ほかのセッションは変わらない" "$(SA approval agent:stop:w | head -1) $(SB approval agent:stop:w | head -1) $(src "$(SA config list)" policy) $(src "$(SB config list)" policy)" \
   "allow ask db:sa db:*"
-eq "tb allow: 元の本文(共通の行)を引き継ぎ、新しい行は末尾" "$(SA config show policy 2>/dev/null | grep -v '^#' | sed 's/ *#.*//' | tr '\n' '|')" "* send:* * = allow|* agent:stop * = allow|"
+eq "tb allow: 元の本文(共通の行)を引き継ぎ、新しい行は末尾" "$(SA config show policy 2>/dev/null | grep -v '^#' | sed 's/ *#.*//' | tr '\n' '|')" "@default send:* * = allow|@default agent:stop * = allow|"
 SA ask 'agent:stop:*' >/dev/null
 eq "tb ask: 同じ行を書き換える" "$(SA approval agent:stop:w | head -1) $(SA config show policy 2>/dev/null | grep -c 'agent:stop')" "ask 1"
 eq "config history: 変更が残る" "$(SA config history policy | cut -f2,3 | tr '\t\n' ': ')" "sa:ask sa:allow *:set "
@@ -61,13 +61,13 @@ eq "config: 不明なキー" "$(rc SA config show nope)" "2"
 
 # 取り込み: checkout のファイルを共通の行にし、checkout から退かす(既にある共通の行は飛ばす)。dry-run は書かない
 SA config unset projects --shared >/dev/null
-printf '* send:* * = deny\n' >"$TB_CONFIG_DIR/policy.conf"
+printf '@default send:* * = deny\n' >"$TB_CONFIG_DIR/policy.conf"
 out=$(SA config import --dry-run)
 eq "config import --dry-run: 書かず、退かさない" "$(grep -c 'policy:.*飛ばします' <<<"$out") $(grep -c 'projects:.*取り込みます' <<<"$out") $(sqlite3 "$TB_DB" "SELECT COUNT(*) FROM config WHERE herdr_session='*';") $(ls "$TB_CONFIG_DIR" | tr '\n' ' ')" \
   "1 1 1 policy.conf projects.conf "
 SA config import >/dev/null
 eq "config import: 共通の行が無いキーだけ、ファイルの本文のまま取り込む" "$(sqlite3 "$TB_DB" "SELECT key||'='||body FROM config WHERE herdr_session='*' ORDER BY key;" | tr '\n' ' ')" \
-  "policy=# 共通 * send:* * = allow projects=pj = from-file "
+  "policy=# 共通 @default send:* * = allow projects=pj = from-file "
 eq "config import: 取り込んだファイルは checkout から退かし、取り込まなかったものは残す" "$(ls "$TB_CONFIG_DIR" | tr '\n' ' ')/$(ls "$XDG_STATE_HOME"/herdr/config-imported/*/ | tr '\n' ' ')" "policy.conf /projects.conf "
 eq "config import: 2 回目は何もしない" "$(SA config import | grep -c '取り込み、')" "0"
 

@@ -2,7 +2,7 @@
 # run.sh から番号順に source される(前のファイルが作った状態を使うものがある)
 # --- send(指揮官 → worker)
 export TB_DB=$TMP/send.db TB_CONFIG=$TMP/send.conf TB_ROUTES=$TMP/routes.conf TB_POLICY_A=$TMP/approvals-all.conf
-printf '* * * = allow\n' >"$TB_POLICY_A"   # この節は宛先ルールを確かめる(承認は後の approvals 節)
+printf '@default * * = allow\n' >"$TB_POLICY_A"   # この節は宛先ルールを確かめる(承認は後の approvals 節)
 printf '*=conductor\nsp=sp-conductor\n' >"$TB_CONFIG"; rm -f "$TB_ROUTES"
 : >"$FAKE_LOG"
 export FAKE_AGENTS='[{"pane_id":"wC:p1","name":"conductor","agent_session":{"value":"sc"}},{"pane_id":"wP:p1","name":"sp-conductor","agent_session":{"value":"sp"}},{"pane_id":"wW:p1","name":"worker1","agent_session":{"value":"s1"}},{"pane_id":"wW:p2","name":"worker2","agent_session":{"value":"s2"}},{"pane_id":"wS:p1","name":"setup","agent_session":{"value":"ss"}}]'
@@ -14,7 +14,7 @@ eq "send: fixed label, one line" "$(grep '^prompt' "$FAKE_LOG" | tail -1)" "$(pr
 eq "send: project conductor allowed by default" "$(HERDR_PANE_ID=wP:p1 rc $TB send worker2 --kind info --text hi)" "0"
 n=$(prompts)
 # 送り手で既定を変える固定の役割(指揮官)は無い。worker を止めるのも policy の行(ADR 0009 の層: worker* が * を上書き)
-printf '* * * = allow\nworker* send:* * = deny\n' >"$TMP/send-deny.conf"
+printf '@default * * = allow\n@agent:worker* send:* * = deny\n' >"$TMP/send-deny.conf"
 eq "send: worker → worker is refused by a policy row, not by a fixed role (exit 4)" "$(TB_POLICY_A=$TMP/send-deny.conf HERDR_PANE_ID=wW:p1 rc $TB send worker2 --text 'do X')" "4"
 eq "send: denied is recorded, not sent" "$(prompts) $(ssql "SELECT status FROM outbox ORDER BY id DESC LIMIT 1;")" "$n denied"
 eq "send: --from rejected" "$(HERDR_PANE_ID=wW:p1 rc $TB send worker2 --from conductor --text x)" "2"

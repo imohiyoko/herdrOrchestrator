@@ -12,3 +12,4 @@
 | [0008](0008-application-api-under-tb-and-webui.md) | tb と Web UI の下にアプリケーション API の層を置き、入口を薄くする | Proposed |
 | [0009](0009-specific-subject-rows-override-defaults.md) | 既定の表を一番下の層にし、細かい主体の行が広い行と既定を上書きする | Accepted |
 | [0010](0010-sleep-idle-agents-and-wake-on-demand.md) | 使われていない agent を眠らせ、用があるときに起こす | Accepted |
+| [0011](0011-role-priority-and-implicit-roles.md) | policy の主体を役割だけにし、役割の優先度で決める(全員の @default と agent 専用の @agent:<名前>) | Accepted |

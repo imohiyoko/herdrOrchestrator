@@ -60,40 +60,40 @@ eq "error: approve from an unknown pane list" "$(FAKE_LIST_FAIL=1 HERDR_PANE_ID=
 # ---- 判定(approvals / grants / org)
 eq "check: no approvals conf → default ask" "$(acerr $TB approval check send:task:w1)" $'ask\nrule: 既定 ask\nrc=20'
 cat >"$TB_POLICY_A" <<'A'
-* send:info * = allow
-* send:task @lead = allow
-* send:answer @worker+reviewer = allow
-* send:answer @worker+lead = ask
-* agent:stop w? = allow
-* role:[ab]* * = allow
+@default send:info * = allow
+@default send:task @lead = allow
+@default send:answer @worker+reviewer = allow
+@default send:answer @worker+lead = ask
+@default agent:stop w? = allow
+@default role:[ab]* * = allow
 A
-eq "check: send:info:w1" "$(acerr $TB approval send:info:w1)" $'allow\nrule: policy: * send:info * = allow\nrc=0'
-eq "check: send:task:lead1" "$(acerr $TB approval send:task:lead1)" $'allow\nrule: policy: * send:task @lead = allow\nrc=0'
+eq "check: send:info:w1" "$(acerr $TB approval send:info:w1)" $'allow\nrule: policy: @default send:info * = allow\nrc=0'
+eq "check: send:task:lead1" "$(acerr $TB approval send:task:lead1)" $'allow\nrule: policy: @default send:task @lead = allow\nrc=0'
 eq "check: send:task:w1" "$(acerr $TB approval send:task:w1)" $'ask\nrule: 既定 ask\nrc=20'
-eq "check: send:answer:w1" "$(acerr $TB approval send:answer:w1)" $'allow\nrule: policy: * send:answer @worker+reviewer = allow\nrc=0'
+eq "check: send:answer:w1" "$(acerr $TB approval send:answer:w1)" $'allow\nrule: policy: @default send:answer @worker+reviewer = allow\nrc=0'
 eq "check: send:answer:rev1" "$(acerr $TB approval send:answer:rev1)" $'allow\nrule: 既定 allow\nrc=0'
-eq "check: agent:stop:w1" "$(acerr $TB approval agent:stop:w1)" $'allow\nrule: policy: * agent:stop w? = allow\nrc=0'
+eq "check: agent:stop:w1" "$(acerr $TB approval agent:stop:w1)" $'allow\nrule: policy: @default agent:stop w? = allow\nrc=0'
 eq "check: agent:stop:w10" "$(acerr $TB approval agent:stop:w10)" $'ask\nrule: 既定 ask\nrc=20'
-eq "check: role:apply" "$(acerr $TB approval role:apply)" $'allow\nrule: policy: * role:[ab]* * = allow\nrc=0'
+eq "check: role:apply" "$(acerr $TB approval role:apply)" $'allow\nrule: policy: @default role:[ab]* * = allow\nrc=0'
 eq "check: role:change" "$(acerr $TB approval role:change)" $'ask\nrule: 既定 ask\nrc=20'
 eq "check: setup:hooks" "$(acerr $TB approval setup:hooks)" $'ask\nrule: 既定 ask\nrc=20'
 eq "check: @x" "$(acerr $TB approval @x)" $'ask\nrule: 既定 ask\nrc=20'
 cat >"$TB_POLICY_G" <<'G'
 @lead agent:read ~child = allow
-w1 agent:read ~sibling = allow
-rev1 agent:read ~parent = allow
-lead1 agent:peek ~descendant = allow
-w* send:task @reviewer = allow
+@agent:w1 agent:read ~sibling = allow
+@agent:rev1 agent:read ~parent = allow
+@agent:lead1 agent:peek ~descendant = allow
+@agent:w* send:task @reviewer = allow
 bad line here x
 lead1 role:change w1 extra
 G
 eq "check: grants agent:read:w1 --by lead1" "$(eval "acerr $TB approval check agent:read:w1 --by lead1")" $'allow\nrule: policy: @lead agent:read ~child = allow\nrc=0'
-eq "check: grants agent:read:w2 --by w1" "$(eval "acerr $TB approval check agent:read:w2 --by w1")" $'allow\nrule: policy: w1 agent:read ~sibling = allow\nrc=0'
-eq "check: grants agent:read:w1 --by rev1" "$(eval "acerr $TB approval check agent:read:w1 --by rev1")" $'allow\nrule: policy: rev1 agent:read ~parent = allow\nrc=0'
-eq "check: grants agent:peek:rev1 --by lead1" "$(eval "acerr $TB approval check agent:peek:rev1 --by lead1")" $'allow\nrule: policy: lead1 agent:peek ~descendant = allow\nrc=0'
+eq "check: grants agent:read:w2 --by w1" "$(eval "acerr $TB approval check agent:read:w2 --by w1")" $'allow\nrule: policy: @agent:w1 agent:read ~sibling = allow\nrc=0'
+eq "check: grants agent:read:w1 --by rev1" "$(eval "acerr $TB approval check agent:read:w1 --by rev1")" $'allow\nrule: policy: @agent:rev1 agent:read ~parent = allow\nrc=0'
+eq "check: grants agent:peek:rev1 --by lead1" "$(eval "acerr $TB approval check agent:peek:rev1 --by lead1")" $'allow\nrule: policy: @agent:lead1 agent:peek ~descendant = allow\nrc=0'
 eq "check: grants agent:peek:w1 --by w1" "$(eval "acerr $TB approval check agent:peek:w1 --by w1")" $'ask\nrule: 既定 ask\nrc=20'
-eq "check: grants send:task:rev1 --by w2" "$(eval "acerr $TB approval check send:task:rev1 --by w2")" $'allow\nrule: policy: w* send:task @reviewer = allow\nrc=0'
-eq "check: grants send:task:lead1 --by w2" "$(eval "acerr $TB approval check send:task:lead1 --by w2")" $'allow\nrule: policy: * send:task @lead = allow\nrc=0'
+eq "check: grants send:task:rev1 --by w2" "$(eval "acerr $TB approval check send:task:rev1 --by w2")" $'allow\nrule: policy: @agent:w* send:task @reviewer = allow\nrc=0'
+eq "check: grants send:task:lead1 --by w2" "$(eval "acerr $TB approval check send:task:lead1 --by w2")" $'allow\nrule: policy: @default send:task @lead = allow\nrc=0'
 eq "check: grants role:change:w1 --by lead1" "$(eval "acerr $TB approval check role:change:w1 --by lead1")" $'ask\nrule: 既定 ask\nrc=20'
 eq "check: grants agent:read:w1 --by human" "$(eval "acerr $TB approval check agent:read:w1 --by human")" $'allow\nrule: (人は常に通る)\nrc=0'
 cat >"$TB_ORG" <<'O'
@@ -101,11 +101,11 @@ w* -> lead1
 rev1 -> ~parent
 lead1 -> lead1
 O
-printf '@worker approve:send:* ~report = allow\nw1 agent:read ~manager = allow\nrev1 agent:read ~superior = allow\nw2 agent:read ~peer = allow\nlead1 agent:read ~subordinate = allow\n' >>"$TB_POLICY_G"
-eq "check: org agent:read:lead1 --by w1" "$(eval "acerr $TB approval check agent:read:lead1 --by w1")" $'allow\nrule: policy: w1 agent:read ~manager = allow\nrc=0'
-eq "check: org agent:read:lead1 --by rev1" "$(eval "acerr $TB approval check agent:read:lead1 --by rev1")" $'allow\nrule: policy: rev1 agent:read ~superior = allow\nrc=0'
-eq "check: org agent:read:w1 --by w2" "$(eval "acerr $TB approval check agent:read:w1 --by w2")" $'allow\nrule: policy: w2 agent:read ~peer = allow\nrc=0'
-eq "check: org agent:read:rev1 --by lead1" "$(eval "acerr $TB approval check agent:read:rev1 --by lead1")" $'allow\nrule: policy: lead1 agent:read ~subordinate = allow\nrc=0'
+printf '@worker approve:send:* ~report = allow\n@agent:w1 agent:read ~manager = allow\n@agent:rev1 agent:read ~superior = allow\n@agent:w2 agent:read ~peer = allow\n@agent:lead1 agent:read ~subordinate = allow\n' >>"$TB_POLICY_G"
+eq "check: org agent:read:lead1 --by w1" "$(eval "acerr $TB approval check agent:read:lead1 --by w1")" $'allow\nrule: policy: @agent:w1 agent:read ~manager = allow\nrc=0'
+eq "check: org agent:read:lead1 --by rev1" "$(eval "acerr $TB approval check agent:read:lead1 --by rev1")" $'allow\nrule: policy: @agent:rev1 agent:read ~superior = allow\nrc=0'
+eq "check: org agent:read:w1 --by w2" "$(eval "acerr $TB approval check agent:read:w1 --by w2")" $'allow\nrule: policy: @agent:w2 agent:read ~peer = allow\nrc=0'
+eq "check: org agent:read:rev1 --by lead1" "$(eval "acerr $TB approval check agent:read:rev1 --by lead1")" $'allow\nrule: policy: @agent:lead1 agent:read ~subordinate = allow\nrc=0'
 eq "check: org agent:read:w2 --by w2" "$(eval "acerr $TB approval check agent:read:w2 --by w2")" $'ask\nrule: 既定 ask\nrc=20'
 
 # ---- リスク評価(--to と --text)
@@ -119,21 +119,21 @@ eq "risk: Japanese right next to the word" "$(acerr $TB approval send:task:rev1 
 _ac_pa=$TB_POLICY_A _ac_pg=$TB_POLICY_G; unset TB_POLICY_A TB_POLICY_G
 export TB_POLICY=$TMP/ac-policy.conf
 rm -f "$TB_POLICY"
-eq "allow: no conf yet → one line" "$($TB approval allow send:task:w1; acts <"$TB_POLICY")" $'* send:task w1 = allow\n* send:task w1 = allow   # TS に人が追加(tb approval allow)'
+eq "allow: no conf yet → one line" "$($TB approval allow send:task:w1; acts <"$TB_POLICY")" $'@default send:task w1 = allow\n@default send:task w1 = allow   # TS に人が追加(tb approval allow)'
 : >"$TB_POLICY"
-eq "ask: empty conf → one line" "$($TB ask 'agent:stop:*'; acts <"$TB_POLICY")" $'* agent:stop * = ask\n* agent:stop * = ask   # TS に人が追加(tb approval ask)'
+eq "ask: empty conf → one line" "$($TB ask 'agent:stop:*'; acts <"$TB_POLICY")" $'@default agent:stop * = ask\n@default agent:stop * = ask   # TS に人が追加(tb approval ask)'
 printf '# コメントだけ\n\n# もう 1 つ\n\n\n' >"$TB_POLICY"
 eq "allow: role:change is refused (who gets it is written in policy by a human)" "$($TB allow role:change 2>&1; echo "rc=$?"; acts <"$TB_POLICY")" $'tb: tb allow: role:change は誰に許すかを決めて policy に直接書く(例: @<役割> role:change * = allow。tb config edit policy)\nrc=1\n# コメントだけ\n\n# もう 1 つ'
-eq "allow: comments only → appended" "$($TB allow 'agent:stop:*' >/dev/null; acts <"$TB_POLICY")" $'# コメントだけ\n\n# もう 1 つ\n* agent:stop * = allow   # TS に人が追加(tb approval allow)'
-printf '# 説明\n\n  # 字下げのコメント\n* send:task * = ask\n#* send:info * = allow\n* send:info * = ask  # 後で\n* send:info * = ask\n*  send:info  * =ask\n\n' >"$TB_POLICY"
-eq "allow: appended after the rows" "$($TB allow 'agent:stop:*' >/dev/null; acts <"$TB_POLICY")" $'# 説明\n\n  # 字下げのコメント\n* send:task * = ask\n#* send:info * = allow\n* send:info * = ask  # 後で\n* send:info * = ask\n*  send:info  * =ask\n* agent:stop * = allow   # TS に人が追加(tb approval allow)'
-eq "allow: rewrites every same line once, keeps blank lines" "$($TB approval allow 'send:info:*' >/dev/null; acts <"$TB_POLICY")" $'# 説明\n\n  # 字下げのコメント\n* send:task * = ask\n#* send:info * = allow\n* send:info * = allow   # TS に人が変更(tb approval allow)\n* agent:stop * = allow   # TS に人が追加(tb approval allow)'
-eq "allow: a stricter row still applies → warned" "$(printf '* send:* w1 = deny\n' >"$TB_POLICY"; $TB allow send:task:w1 2>&1 >/dev/null)" "tb: 注意: もっと厳しい行が当たるため、send:task:w1 はまだ deny です(policy: * send:* w1 = deny)"
+eq "allow: comments only → appended" "$($TB allow 'agent:stop:*' >/dev/null; acts <"$TB_POLICY")" $'# コメントだけ\n\n# もう 1 つ\n@default agent:stop * = allow   # TS に人が追加(tb approval allow)'
+printf '# 説明\n\n  # 字下げのコメント\n@default send:task * = ask\n#* send:info * = allow\n@default send:info * = ask  # 後で\n@default send:info * = ask\n@default  send:info  * =ask\n\n' >"$TB_POLICY"
+eq "allow: appended after the rows" "$($TB allow 'agent:stop:*' >/dev/null; acts <"$TB_POLICY")" $'# 説明\n\n  # 字下げのコメント\n@default send:task * = ask\n#* send:info * = allow\n@default send:info * = ask  # 後で\n@default send:info * = ask\n@default  send:info  * =ask\n@default agent:stop * = allow   # TS に人が追加(tb approval allow)'
+eq "allow: rewrites every same line once, keeps blank lines" "$($TB approval allow 'send:info:*' >/dev/null; acts <"$TB_POLICY")" $'# 説明\n\n  # 字下げのコメント\n@default send:task * = ask\n#* send:info * = allow\n@default send:info * = allow   # TS に人が変更(tb approval allow)\n@default agent:stop * = allow   # TS に人が追加(tb approval allow)'
+eq "allow: a stricter row still applies → warned" "$(printf '@default send:* w1 = deny\n' >"$TB_POLICY"; $TB allow send:task:w1 2>&1 >/dev/null)" "tb: 注意: もっと厳しい行が当たるため、send:task:w1 はまだ deny です(policy: @default send:* w1 = deny)"
 eq "approval_changes" "$(acsql "SELECT pattern||'='||value FROM approval_changes ORDER BY id;")" $'send:task:w1=allow\nagent:stop:*=ask\nagent:stop:*=allow\nagent:stop:*=allow\nsend:info:*=allow\nsend:task:w1=allow'
 _ac_pol=$TB_POLICY; unset TB_POLICY
-eq "allow: no file named → DB row" "$($TB allow setup:hooks; acsql "SELECT how||'|'||changed_by FROM config_changes WHERE key='policy';"; acsql "SELECT body FROM config WHERE key='policy';" | acts)" $'* setup:hooks * = allow\nallow|human\n* setup:hooks * = allow   # TS に人が追加(tb approval allow)'
+eq "allow: no file named → DB row" "$($TB allow setup:hooks; acsql "SELECT how||'|'||changed_by FROM config_changes WHERE key='policy';"; acsql "SELECT body FROM config WHERE key='policy';" | acts)" $'@default setup:hooks * = allow\nallow|human\n@default setup:hooks * = allow   # TS に人が追加(tb approval allow)'
 export TB_POLICY=$_ac_pol
-printf '* send:info * = allow\n* send:answer * = ask\n' >"$TB_POLICY"
+printf '@default send:info * = allow\n@default send:answer * = ask\n' >"$TB_POLICY"
 unset _ac_pol
 
 # ---- 承認したあとの届け方(delivery / routes / limits)
@@ -164,7 +164,7 @@ eq "approve: legacy routes deny" "$(acerr $TB approve "O-$o"; acsql "SELECT stat
 rm -f "$TB_ROUTES"
 printf 'conductor -> w1 : *=now\n' >"$TB_DELIVERY"
 o=$(ac_send conductor w1 'eight')
-eq "approve --always: rule then sent" "$(acerr $TB approve "O-$o" --always; grep -c '^\* send:task w1 = allow' "$TB_POLICY")" $'send:task:w1 = allow(今後は承認なし)\nO-8 approved and sent to w1\nrc=0\n1'
+eq "approve --always: rule then sent" "$(acerr $TB approve "O-$o" --always; grep -c '^@default send:task w1 = allow' "$TB_POLICY")" $'send:task:w1 = allow(今後は承認なし)\nO-8 approved and sent to w1\nrc=0\n1'
 printf '* -> *\n' >"$TB_DELIVERY"
 o=$(ac_send w1 lead1 'from a worker')
 printf 'w1 -> * : *=block\n' >"$TB_DELIVERY"   # 承認のあとに経路が block になった(送り手で既定を変える固定の役割は無い)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	appapproval "github.com/imohiyoko/herdrorchestrator/internal/app/approval"
 	appconfig "github.com/imohiyoko/herdrorchestrator/internal/app/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
@@ -17,6 +18,7 @@ import (
 // tb policy(サービス policy。認可の表 policy の変換と確かめ。ADR 0007。bash の cmd_policy)
 
 const policyUsageText = `tb policy import [--apply]   古い設定 approvals と grants を設定 policy の行に変換する(人だけ)。
+                             policy に残っている前の主体の行(* / agent 名)も、@default / @agent:<名前> に変える(ADR 0011)。
                              --apply が無ければ、足す行・変換しない行・確かめてほしい行を出すだけ。
                              --apply で policy に足し、古い設定を消す(checkout のファイルは退かす)
 `
@@ -218,8 +220,7 @@ func cmdPolicyImport(args []string, w, stderr io.Writer) error {
 		srcs = append(srcs, src{k, s})
 	}
 	if len(srcs) == 0 {
-		fmt.Fprintln(w, "古い権限の設定(approvals / grants)はありません。変換するものはありません")
-		return nil
+		return policyImportSubjects(db, apply, w, stderr)
 	}
 	srcList := make([]string, len(srcs))
 	for i, s := range srcs {
@@ -249,6 +250,7 @@ func cmdPolicyImport(args []string, w, stderr io.Writer) error {
 		shared = 0
 	}
 	rows, skip, warn := policyConvert(ab, gb)
+	rows, _ = appapproval.ConvertLegacy(rows)
 	fmt.Fprintln(w, "変換のもと: "+strings.Join(srcList, " "))
 	if rows != "" {
 		fmt.Fprint(w, "policy に足す行:\n"+indent(rows))
@@ -285,7 +287,7 @@ func cmdPolicyImport(args []string, w, stderr io.Writer) error {
 	default:
 		cur = ""
 	}
-	body := cur
+	body, _ := appapproval.ConvertLegacy(cur) // policy に残っている前の主体の行も一緒に変える(ADR 0011)
 	if rows != "" {
 		if body != "" {
 			body += "\n"
@@ -346,5 +348,46 @@ func cmdPolicyImport(args []string, w, stderr io.Writer) error {
 			fmt.Fprintf(w, "%s: %s は環境変数で指定したファイルなので消しません。環境変数を外してください\n", s.k, strings.TrimPrefix(s.s, "file:"))
 		}
 	}
+	return nil
+}
+
+// policyImportSubjects は approvals / grants が無いときの tb policy import: policy に残っている前の主体の行
+// (* / agent 名 / 名前の glob)を @default / @agent:<名前> に変える(ADR 0011)。
+func policyImportSubjects(db *app.DB, apply bool, w, stderr io.Writer) error {
+	cur, psrc, found, readErr := appconfig.LookupStrict(db.DB, db.Session, "policy")
+	if readErr != "" {
+		return die("設定 policy を読めません(%s)", readErr)
+	}
+	body, n := appapproval.ConvertLegacy(cur)
+	if !found || n == 0 {
+		fmt.Fprintln(w, "古い権限の設定(approvals / grants)も、前の主体の policy の行もありません。変換するものはありません")
+		return nil
+	}
+	fmt.Fprintf(w, "policy の前の主体の行を %d 行変えます(* → @default、agent 名 → @agent:<名前>):\n", n)
+	fmt.Fprint(w, indent(body))
+	if !apply {
+		fmt.Fprintln(w, "(まだ何も書いていません。--apply で書きます)")
+		return nil
+	}
+	if bad := appapproval.ValidatePolicy(body); bad != "" {
+		fmt.Fprint(stderr, bad)
+		return die("policy の本文に問題があるため書きませんでした")
+	}
+	info, _ := appconfig.Info("policy")
+	switch {
+	case os.Getenv(info.Env) != "":
+		if err := writeConfigFile(os.Getenv(info.Env), body); err != nil {
+			return err
+		}
+	case strings.HasPrefix(psrc, "file:"):
+		if err := writeConfigFile(strings.TrimPrefix(psrc, "file:"), body); err != nil {
+			return err
+		}
+	default:
+		if err := appconfig.DBPut(db.DB, db.Session, "policy", body, "import", psrc == "db:*", ""); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(w, "policy を書き換えました")
 	return nil
 }

@@ -1,12 +1,15 @@
 // Package perms は tb の認可(主体 × 操作 × 対象 → allow / ask / deny。ADR 0006 / ADR 0007。taskboard/lib/perms.sh)。
 // 既定は taskboard/perms/commands.tbl(コマンド)と ops.tbl(コマンドの中の操作)。どちらも埋め込み。人が変えるのは設定 policy の行だけ(<主体> <操作> <対象> = <効果>)。
-// 主体の細かい層(agent 名 > @役割・glob > *)が広い層と既定の表を上書きし、同じ層の中では当たる行のいちばん厳しい効果を採る(ADR 0009)。人は常に通る。
+// 主体は @<役割> だけ。当たる行のうち役割の優先度がいちばん高い行で決め、同じ優先度の中は厳しい方(ADR 0011)。
+// 既定の表は @default(いちばん低い役割)の組み込みの行。人は常に通る。
 package perms
 
 import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
 	"os"
 	"regexp"
 	"strings"
@@ -124,6 +127,28 @@ func (m Matcher) name(db *sql.DB, session, name, pat string) int {
 	if pat == "*" {
 		return 0
 	}
+	if strings.HasPrefix(name, "@") { // policy:<操作> の対象は行の主体(@<役割>)そのもの。役割の持ち主ではなく、書き方を glob で比べる
+		if util.Glob(pat, name) {
+			return 0
+		}
+		return 1
+	}
+	if strings.HasPrefix(pat, "@") { // @default と @agent:<名前> は台帳を見ずに決まる。残りの役割だけを台帳で確かめる
+		var rest []string
+		for _, w := range strings.Split(pat[1:], "+") {
+			if w == "" || ImplicitRole(name, w) {
+				continue
+			}
+			if w == DefaultRole || strings.HasPrefix(w, AgentRolePrefix) { // ほかの agent の専用の役割は持てない
+				return 1
+			}
+			rest = append(rest, w)
+		}
+		if len(rest) == 0 {
+			return 0
+		}
+		pat = "@" + strings.Join(rest, "+")
+	}
 	if m.Name != nil {
 		return m.Name(name, pat)
 	}
@@ -162,31 +187,107 @@ func (m Matcher) targetMatch(db *sql.DB, session, who, target, t string) int {
 	return m.name(db, session, target, t)
 }
 
-// 主体の書き方の層(広い順)。既定の表はこの下の層で、当たる行があれば必ず上書きされる。
+// 役割の優先度(ADR 0011)。policy の行の主体は @<役割> だけ(と system:<名前>)。当たる行のうち、主体の役割の優先度が
+// いちばん高い行で決め、同じ優先度の行どうしは厳しい方が勝つ。どの agent も @default(いちばん低い)と
+// @agent:<自分の名前>(いちばん高い)を必ず持ち、外せない。優先度は設定 role-priority(<役割> = <整数>。無ければ 0)。
 const (
-	LevelAll        = iota // *(system:* も)
-	LevelRole              // @<役割>、agent 名の glob(w*、system:sched* など)
-	LevelIndividual        // agent 名そのもの(system:scheduler も)
-	levels
+	PriorityDefault = math.MinInt32 // @default
+	PriorityAgent   = math.MaxInt32 // @agent:<名前>
 )
 
-// SubjectLevel は policy の行の主体 s の層。細かい層の行は、広い層の行と既定の表を上書きする(ADR 0009)。
-func SubjectLevel(s string) int {
-	n := strings.TrimPrefix(s, "system:")
-	switch {
-	case n == "*":
-		return LevelAll
-	case strings.HasPrefix(n, "@") || strings.ContainsAny(n, "*?["):
-		return LevelRole
+// DefaultRole はすべての agent が持つ、優先度がいちばん低い役割。既定の表(commands.tbl・ops.tbl)はこの役割の組み込みの行で、
+// policy の @default の行がそれを上書きする。
+const DefaultRole = "default"
+
+// AgentRolePrefix は agent ごとの専用の役割(@agent:<名前>。優先度がいちばん高い)。
+const AgentRolePrefix = "agent:"
+
+// ImplicitRole は agent name が必ず持つ役割に、役割の glob want が当たるか(@default と @agent:<name>)。
+func ImplicitRole(name, want string) bool {
+	return util.Glob(want, DefaultRole) || (name != "" && util.Glob(want, AgentRolePrefix+name))
+}
+
+// LegacySubject は ADR 0011 より前の主体(* / agent 名 / 名前の glob)。もう効かない(tb policy import が @default / @agent:<名前> に変える)。
+func LegacySubject(s string) bool {
+	return !strings.HasPrefix(s, "@") && !strings.HasPrefix(s, "system:") && s != "human"
+}
+
+// Priorities は設定 role-priority の値(役割名 → 優先度)。
+type Priorities map[string]int
+
+// LoadPriorities は設定 role-priority を読む(壊れた行は飛ばす)。readErr は読めなかったとき。
+func LoadPriorities(db *sql.DB, session string) (Priorities, string) {
+	p := Priorities{}
+	if db == nil {
+		return p, ""
 	}
-	return LevelIndividual
+	body, _, found, re := config.LookupStrict(db, session, "role-priority")
+	if re != "" || !found {
+		return p, re
+	}
+	for _, line := range config.Lines(body) {
+		l := config.Trim(config.StripComment(line))
+		k, v, ok := strings.Cut(l, "=")
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(config.Trim(v))
+		if err != nil {
+			continue
+		}
+		p[config.Trim(k)] = n
+	}
+	return p, ""
+}
+
+// Of は主体 @<役割>[+<役割>...] の行の優先度(いちばん高い役割のもの)。
+func (p Priorities) Of(subject string) int {
+	best, first := 0, true
+	for _, r := range strings.Split(strings.TrimPrefix(subject, "@"), "+") {
+		n := p[r]
+		switch {
+		case r == DefaultRole:
+			n = PriorityDefault
+		case strings.HasPrefix(r, AgentRolePrefix):
+			n = PriorityAgent
+		}
+		if first || n > best {
+			best, first = n, false
+		}
+	}
+	return best
+}
+
+// ValidatePriorities は設定 role-priority の本文の誤り(無ければ空)。
+func ValidatePriorities(body string) string {
+	var bad strings.Builder
+	for i, line := range config.Lines(body) {
+		l := config.Trim(config.StripComment(line))
+		if l == "" {
+			continue
+		}
+		k, v, ok := strings.Cut(l, "=")
+		k, v = config.Trim(k), config.Trim(v)
+		n, err := strconv.Atoi(v)
+		switch {
+		case !ok || k == "" || strings.ContainsAny(k, " \t@+"):
+			fmt.Fprintf(&bad, "%d 行目: <役割> = <整数> の形ではありません(役割に @ は付けない): %s\n", i+1, l)
+		case err != nil:
+			fmt.Fprintf(&bad, "%d 行目: 優先度は整数です: %s\n", i+1, v)
+		case k == DefaultRole || strings.HasPrefix(k, AgentRolePrefix):
+			fmt.Fprintf(&bad, "%d 行目: %s の優先度は固定です(default がいちばん低く、agent:<名前> がいちばん高い)\n", i+1, k)
+		case n == PriorityDefault || n == PriorityAgent:
+			fmt.Fprintf(&bad, "%d 行目: その値は default / agent:<名前> のために取ってあります: %d\n", i+1, n)
+		}
+	}
+	return bad.String()
 }
 
 // Judgement は設定 policy の行を当てた結果(bash の PJ_*)。
 type Judgement struct {
-	Best  int    // 確かめられた行のあるいちばん細かい層で、いちばん厳しい効果の順位(無ければ -1)
+	Best  int    // 確かめられた行のうち優先度がいちばん高い役割の行で、いちばん厳しい効果の順位(無ければ -1)
 	BRule string // その行
-	Unk   int    // 役割・関係を確かめられない行(Best の層とそれより細かい層)のいちばん厳しい順位(締める向きにだけ使う。無ければ -1)
+	Unk   int    // 役割・関係を確かめられない行(Best の優先度以上)のいちばん厳しい順位(締める向きにだけ使う。無ければ -1)
 	URule string
 	Human bool // 呼び出し元が人(行は見ない)
 }
@@ -208,43 +309,35 @@ func Judge(db *sql.DB, session, who string, whoFn func() (string, error), op, ta
 		j.Human = true
 		return j, "", nil
 	}
-	// 層ごと(主体の書き方の細かさ。SubjectLevel)に、いちばん厳しい効果を集める。最後に、確かめられた行のある
-	// いちばん細かい層で決める(細かい層が広い層と既定の表を上書きする。同じ層の中は厳しい方が勝つ)。
-	var lv [levels]struct {
-		best, unk    int
-		brule, urule string
+	// 当たる行を、主体の役割の優先度ごとに集める。最後に、確かめられた行のうち優先度がいちばん高いもので決める
+	// (同じ優先度の中は厳しい方が勝つ)。system: の行は system の主体にだけ当たり、優先度は持たない(0)。
+	type cand struct {
+		pri, rk int
+		rule    string
 	}
-	for i := range lv {
-		lv[i].best, lv[i].unk = -1, -1
-	}
-	hit := func(l, rk int, r string) {
-		if rk > lv[l].best {
-			lv[l].best, lv[l].brule = rk, r
-		}
-	}
-	unk := func(l, rk int, r string) {
-		if rk > lv[l].unk {
-			lv[l].unk, lv[l].urule = rk, r
-		}
-	}
+	var hits, unks []cand
+	hit := func(pri, rk int, r string) { hits = append(hits, cand{pri, rk, r}) }
+	unk := func(pri, rk int, r string) { unks = append(unks, cand{pri, rk, r}) }
 	fold := func() {
-		top := -1
-		for l := levels - 1; l >= 0; l-- {
-			if lv[l].best >= 0 {
-				top = l
-				break
+		top, found := 0, false
+		for _, c := range hits {
+			if !found || c.pri > top {
+				top, found = c.pri, true
 			}
 		}
-		if top >= 0 {
-			j.Best, j.BRule = lv[top].best, lv[top].brule
+		for _, c := range hits {
+			if c.pri == top && c.rk > j.Best {
+				j.Best, j.BRule = c.rk, c.rule
+			}
 		}
-		// 役割・関係を確かめられない行は、決めた層と、それより細かい層のものだけが締める(その行が決めた層を上書きしうるため)
-		for l := max(top, 0); l < levels; l++ {
-			if lv[l].unk > j.Unk {
-				j.Unk, j.URule = lv[l].unk, lv[l].urule
+		// 役割・関係を確かめられない行は、決めた優先度以上のものだけが締める(その行が決めた行を上書きしうるため)
+		for _, c := range unks {
+			if (!found || c.pri >= top) && c.rk > j.Unk {
+				j.Unk, j.URule = c.rk, c.rule
 			}
 		}
 	}
+	var pri Priorities
 	sys := func() (Judgement, string, error) { // system: の行が当たらなければ人と同じ
 		fold()
 		if j.Best < 0 && (strings.HasPrefix(who, "system:") || (who == Caller && identity.System != "")) {
@@ -261,6 +354,10 @@ func Judge(db *sql.DB, session, who string, whoFn func() (string, error), op, ta
 	}
 	if !found {
 		return sys()
+	}
+	pri, re = LoadPriorities(db, session)
+	if re != "" {
+		return j, re, nil
 	}
 	for _, line := range strings.Split(body, "\n") {
 		if i := strings.IndexByte(line, '#'); i >= 0 {
@@ -279,6 +376,18 @@ func Judge(db *sql.DB, session, who string, whoFn func() (string, error), op, ta
 		s, o, tg := f[0], f[1], f[2]
 		if !util.Glob(o, op) || s == "human" {
 			continue
+		}
+		if LegacySubject(s) { // 前の主体(* / agent 名)の行がこの操作に当たれば、黙って無視せず止める(fail-closed。人は通る)
+			if who == Caller {
+				if who, err = whoFn(); err != nil {
+					return j, "", err
+				}
+			}
+			if who == "human" && identity.System == "" {
+				j.Human = true
+				return j, "", nil
+			}
+			return j, "古い主体の行があります(" + legacyRows(body) + ")。人が tb policy import --apply で @default / @agent:<名前> に変えてください(ADR 0011)", nil
 		}
 		if who == Caller {
 			if who, err = whoFn(); err != nil {
@@ -300,12 +409,12 @@ func Judge(db *sql.DB, session, who string, whoFn func() (string, error), op, ta
 			if target != "*" && m.targetMatch(db, session, "", target, tg) != 0 {
 				continue
 			}
-			hit(SubjectLevel(s), Rank(v), "policy: "+s+" "+o+" "+tg+" = "+v)
+			hit(0, Rank(v), "policy: "+s+" "+o+" "+tg+" = "+v)
 			continue
 		}
 		mm := 0
-		if who == "" {
-			if s != "*" {
+		if who == "" { // 主体の無い判定(自動の解析など)は @default の行だけ
+			if s != "@"+DefaultRole {
 				continue
 			}
 		} else if mm = m.name(db, session, who, s); mm == 1 {
@@ -319,11 +428,11 @@ func Judge(db *sql.DB, session, who string, whoFn func() (string, error), op, ta
 				mm = 2
 			}
 		}
-		rk, l := Rank(v), SubjectLevel(s)
+		rk, pr := Rank(v), pri.Of(s)
 		if mm == 0 {
-			hit(l, rk, "policy: "+s+" "+o+" "+tg+" = "+v)
+			hit(pr, rk, "policy: "+s+" "+o+" "+tg+" = "+v)
 		} else if mm == 2 {
-			unk(l, rk, "policy: "+s+" "+o+" "+tg+" = "+v+"(役割・関係を確かめられない)")
+			unk(pr, rk, "policy: "+s+" "+o+" "+tg+" = "+v+"(役割・関係を確かめられない)")
 		}
 	}
 	return sys()
@@ -788,7 +897,7 @@ func RequirePolicyWriteAs(db *sql.DB, session, who, old, new, what string) error
 					note = d.Msg[i:]
 				}
 				d.Msg = what + " は実行できません(変わる行: " + c.Line + ")。" + op + " を対象 " + c.Subject +
-					" に許す行がありません(既定 deny。人が policy に書く: <agent> " + op + " " + c.Subject + " = allow)(agent '" + who + "')" + note
+					" に許す行がありません(既定 deny。人が policy に書く: @<役割> " + op + " " + c.Subject + " = allow)(agent '" + who + "')" + note
 			}
 			return err
 		}
@@ -830,7 +939,9 @@ func ValidatePolicy(body string) string {
 			fmt.Fprintf(&bad, "%d 行目: 効果は allow / ask / deny のどれかです: %s\n", i+1, v)
 			continue
 		}
-		if f[0] == "human" {
+		if LegacySubject(f[0]) {
+			fmt.Fprintf(&bad, "%d 行目: 主体は @<役割> だけです(全員は @default、1 体だけなら @agent:<名前>。ADR 0011): %s\n", i+1, f[0])
+		} else if f[0] == "human" {
 			fmt.Fprintf(&bad, "%d 行目: 主体 human の行は効きません(人は常に通る)\n", i+1)
 		} else if strings.HasPrefix(f[0], "system:") && !reSystemSubject.MatchString(f[0]) {
 			fmt.Fprintf(&bad, "%d 行目: system の主体は system:<名前>(英小文字・数字・-、glob の *)です: %s\n", i+1, f[0])
@@ -878,4 +989,58 @@ func OpsOf(op string) []string {
 		}
 	}
 	return out
+}
+
+// legacyRows は前の主体(* / agent 名 / 名前の glob)の行の最初の数行(無ければ空)。
+func legacyRows(body string) string {
+	var out []string
+	for _, line := range config.Lines(body) {
+		l := config.Trim(config.StripComment(line))
+		lhs, v, ok := strings.Cut(l, "=")
+		if !ok || !valid(config.Trim(v)) {
+			continue
+		}
+		if f := strings.Fields(lhs); len(f) == 3 && LegacySubject(f[0]) {
+			if len(out) == 3 {
+				out = append(out, "...")
+				break
+			}
+			out = append(out, strings.Join(f, " "))
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+// ConvertSubject は前の主体を ADR 0011 の主体にする(* → @default、agent 名・名前の glob → @agent:<名前>)。ほかはそのまま。
+func ConvertSubject(s string) string {
+	switch {
+	case !LegacySubject(s):
+		return s
+	case s == "*":
+		return "@" + DefaultRole
+	}
+	return "@" + AgentRolePrefix + s
+}
+
+// ConvertLegacy は policy の本文の、前の主体の行を変える(行の残りと注記はそのまま)。変えた行の数も返す。
+func ConvertLegacy(body string) (string, int) {
+	lines := strings.Split(body, "\n")
+	n := 0
+	for i, line := range lines {
+		lead := len(line) - len(strings.TrimLeft(line, " \t"))
+		rest := line[lead:]
+		if rest == "" || strings.HasPrefix(rest, "#") {
+			continue
+		}
+		end := strings.IndexAny(rest, " \t")
+		if end < 0 || !strings.Contains(rest, "=") {
+			continue
+		}
+		s := rest[:end]
+		if c := ConvertSubject(s); c != s {
+			lines[i] = line[:lead] + c + rest[end:]
+			n++
+		}
+	}
+	return strings.Join(lines, "\n"), n
 }

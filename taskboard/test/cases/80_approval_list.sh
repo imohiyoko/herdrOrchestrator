@@ -23,7 +23,7 @@ eq "approval list --json: one object per row with the detail" "$($TB approval li
 $lq {}"
 eq "approval priority: a person raises it → listed first" "$($TB approval priority "$lq" high) $($TB approval list | head -1 | cut -f1,2)" "$lq priority high $lq	high"
 eq "approval priority: another agent cannot change it" "$(HERDR_PANE_ID=wW:p2 rc $TB approval priority "$lq" low 2>/dev/null)" "1"
-printf 'worker1 cmd:agent:reject * = deny\n' >"$TB_POLICY"
+printf '@agent:worker1 cmd:agent:reject * = deny\n' >"$TB_POLICY"
 eq "approval reject Q- (agent op): the agent-reject entry gate still applies" "$(HERDR_PANE_ID=wW:p1 $TB approval reject "$lq" >/dev/null 2>"$TMP/al.err"; echo $?) $(grep -c 'cmd:agent:reject = deny' "$TMP/al.err")" "1 1"
 : >"$TB_POLICY"
 eq "approval reject Q- (agent op): the person rejects it" "$($TB approval reject "$lq" >/dev/null; alsql "SELECT status FROM agent_ops WHERE target='w2';")" "rejected"
@@ -32,56 +32,56 @@ eq "record: rejecting a send or an agent op via Q- also records who decided on t
 eq "approval list: decided rows drop out" "$($TB approval list)" ""
 
 # --- ask で止まったコマンドも Q- に積む(引数と標準入力ごと)。承認されると依頼した agent に知らせ、依頼者が tb approval run で 1 回だけ実行する
-printf 'worker1 cmd:config:set * = allow\nworker1 policy:send:* * = ask\nworker1 policy:send:* worker1 = deny\n' >"$TB_POLICY"
+printf '@agent:worker1 cmd:config:set * = allow\n@agent:worker1 policy:send:* * = ask\n@agent:worker1 policy:send:* @agent:worker1 = deny\n' >"$TB_POLICY"
 cp "$TB_POLICY" "$TMP/al.base"
-eq "cmd queue: an ask stops with 20 and names the Q-" "$(printf '%s\n' "$(cat "$TMP/al.base")" 'worker2 send:task * = allow' | TB_PRIORITY=high HERDR_PANE_ID=wW:p1 $TB config set policy >/dev/null 2>"$TMP/al.err"; echo $?) $(grep -c '承認待ち Q-[0-9]* に積みました' "$TMP/al.err")" "20 1"
+eq "cmd queue: an ask stops with 20 and names the Q-" "$(printf '%s\n' "$(cat "$TMP/al.base")" '@agent:worker2 send:task * = allow' | TB_PRIORITY=high HERDR_PANE_ID=wW:p1 $TB config set policy >/dev/null 2>"$TMP/al.err"; echo $?) $(grep -c '承認待ち Q-[0-9]* に積みました' "$TMP/al.err")" "20 1"
 cq=$(grep -o 'Q-[0-9]*' "$TMP/al.err" | head -1)
-eq "cmd queue: listed with the required permission, the requester and the priority" "$($TB approval list | cut -f1-5)" "$cq	high	policy:send:task	worker1	worker2"
-eq "cmd queue: nothing was written yet" "$(grep -c '^worker2' "$TB_POLICY")" "0"
+eq "cmd queue: listed with the required permission, the requester and the priority" "$($TB approval list | cut -f1-5)" "$cq	high	policy:send:task	worker1	@agent:worker2"
+eq "cmd queue: nothing was written yet" "$(grep -c '^@agent:worker2' "$TB_POLICY")" "0"
 eq "cmd queue: the requester cannot approve its own request" "$(HERDR_PANE_ID=wW:p1 rc $TB approval approve "$cq" 2>/dev/null)" "1"
 eq "cmd queue: an agent without approve: cannot approve" "$(HERDR_PANE_ID=wW:p2 $TB approval approve "$cq" 2>&1 >/dev/null | grep -c '承認する許可がありません')" "1"
 eq "cmd queue: the requester cannot run it before approval" "$(HERDR_PANE_ID=wW:p1 $TB approval run "$cq" 2>&1 >/dev/null | grep -c 'まだ承認されていません')" "1"
-eq "cmd queue: a person approves → not run yet, approved by human" "$($TB approval approve "$cq" >/dev/null 2>&1; echo $?) $(grep -c '^worker2 send:task' "$TB_POLICY") $(alsql "SELECT status||' '||decided_by FROM requests WHERE id=${cq#Q-};")" "0 0 approved human"
+eq "cmd queue: a person approves → not run yet, approved by human" "$($TB approval approve "$cq" >/dev/null 2>&1; echo $?) $(grep -c '^@agent:worker2 send:task' "$TB_POLICY") $(alsql "SELECT status||' '||decided_by FROM requests WHERE id=${cq#Q-};")" "0 0 approved human"
 eq "cmd queue: the requester's pane gets the one-time command (not stopped by the default delivery rules)" "$(grep -c "^prompt worker1	\[tb approval / $cq / human\] $cq は human に承認されました。tb approval run $cq" "$FAKE_LOG") $(alsql "SELECT count(*) FROM messages WHERE kind='approval' AND ref='$cq' AND target='worker1' AND result='sent';") $(alsql "SELECT notified_at IS NOT NULL FROM requests WHERE id=${cq#Q-};")" "1 1 1"
-eq "cmd queue: another agent cannot run someone else's request" "$(HERDR_PANE_ID=wW:p2 $TB approval run "$cq" 2>&1 >/dev/null | grep -c '依頼した agent だけ') $(grep -c '^worker2' "$TB_POLICY")" "1 0"
-eq "cmd queue: the requester runs it → the command runs with the saved stdin" "$(HERDR_PANE_ID=wW:p1 $TB approval run "$cq" >/dev/null 2>&1; echo $?) $(grep -c '^worker2 send:task' "$TB_POLICY") $(alsql "SELECT status FROM requests WHERE id=${cq#Q-};")" "0 1 done"
+eq "cmd queue: another agent cannot run someone else's request" "$(HERDR_PANE_ID=wW:p2 $TB approval run "$cq" 2>&1 >/dev/null | grep -c '依頼した agent だけ') $(grep -c '^@agent:worker2' "$TB_POLICY")" "1 0"
+eq "cmd queue: the requester runs it → the command runs with the saved stdin" "$(HERDR_PANE_ID=wW:p1 $TB approval run "$cq" >/dev/null 2>&1; echo $?) $(grep -c '^@agent:worker2 send:task' "$TB_POLICY") $(alsql "SELECT status FROM requests WHERE id=${cq#Q-};")" "0 1 done"
 eq "cmd queue: the run is one-time (a second run is refused)" "$(HERDR_PANE_ID=wW:p1 $TB approval run "$cq" 2>&1 >/dev/null | grep -c 'もう実行しました')" "1"
 eq "cmd queue: an approved request cannot be approved again" "$($TB approval approve "$cq" 2>&1 >/dev/null | grep -c '承認待ちではありません')" "1"
 eq "cmd queue: the run key is not stored in the clear" "$(alsql "SELECT count(*) FROM requests WHERE run_key IS NOT NULL;")" "0"
 eq "cmd queue: the token cannot be reused by hand" "$(TB_APPROVED_REQUEST=$cq HERDR_PANE_ID=wW:p1 rc $TB config set policy </dev/null 2>/dev/null)" "1"
 # agent の承認者: approve:<操作>:<対象> <依頼者> の行で決まる
 # 承認者は承認の権限だけを持つ(config set も policy: も持たない)。実行は依頼者 worker1 が自分の権限で行う
-cp "$TMP/al.base" "$TB_POLICY"; printf 'lead1 approve:policy:send:task:* worker1 = allow\n' >>"$TB_POLICY"
-printf '%s\n' "$(cat "$TB_POLICY")" 'worker3 send:task * = allow' | HERDR_PANE_ID=wW:p1 $TB config set policy >/dev/null 2>"$TMP/al.err"
+cp "$TMP/al.base" "$TB_POLICY"; printf '@agent:lead1 approve:policy:send:task:* worker1 = allow\n' >>"$TB_POLICY"
+printf '%s\n' "$(cat "$TB_POLICY")" '@agent:worker3 send:task * = allow' | HERDR_PANE_ID=wW:p1 $TB config set policy >/dev/null 2>"$TMP/al.err"
 cq2=$(grep -o 'Q-[0-9]*' "$TMP/al.err" | head -1)
-eq "approvers: the agent that can decide it is told once (requester, permission, target; no command args)" "$(grep -c "^prompt lead1	\[tb approval / $cq2\] worker1 からの承認待ちです(policy:send:task worker3)。tb approval approve $cq2 か tb approval reject $cq2" "$FAKE_LOG") $(grep "^prompt lead1	\[tb approval / $cq2\]" "$FAKE_LOG" | grep -c 'worker3 send:task')" "1 0"
+eq "approvers: the agent that can decide it is told once (requester, permission, target; no command args)" "$(grep -c "^prompt lead1	\[tb approval / $cq2\] worker1 からの承認待ちです(policy:send:task @agent:worker3)。tb approval approve $cq2 か tb approval reject $cq2" "$FAKE_LOG") $(grep "^prompt lead1	\[tb approval / $cq2\]" "$FAKE_LOG" | grep -c 'worker3 send:task')" "1 0"
 eq "approvers: the requester itself is not told" "$(grep -c "^prompt worker1	\[tb approval / $cq2\]" "$FAKE_LOG")" "0"
 eq "list --mine: the approver sees what it can decide" "$(HERDR_PANE_ID=wW:p2 $TB approval list --mine | cut -f1)" "$cq2"
 eq "list --mine: the requester does not see its own request" "$(HERDR_PANE_ID=wW:p1 $TB approval list --mine)" ""
 eq "list --mine: a person sees everything pending" "$($TB approval list --mine | cut -f1)" "$($TB approval list | cut -f1)"
 eq "list --mine --json" "$(HERDR_PANE_ID=wW:p2 $TB approval list --mine --json | jq -r .id)" "$cq2"
-eq "cmd queue: an agent with only approve:<op>:<target> <requester> approves; the requester runs it" "$(HERDR_PANE_ID=wW:p2 $TB approval approve "$cq2" >/dev/null 2>&1; HERDR_PANE_ID=wW:p1 $TB approval run "$cq2" >/dev/null 2>&1; echo $?) $(grep -c '^worker3 send:task' "$TB_POLICY") $(alsql "SELECT decided_by FROM requests WHERE id=${cq2#Q-};")" "0 1 lead1"
+eq "cmd queue: an agent with only approve:<op>:<target> <requester> approves; the requester runs it" "$(HERDR_PANE_ID=wW:p2 $TB approval approve "$cq2" >/dev/null 2>&1; HERDR_PANE_ID=wW:p1 $TB approval run "$cq2" >/dev/null 2>&1; echo $?) $(grep -c '^@agent:worker3 send:task' "$TB_POLICY") $(alsql "SELECT decided_by FROM requests WHERE id=${cq2#Q-};")" "0 1 lead1"
 cp "$TMP/al.base" "$TB_POLICY"
-printf '%s\n' "$(cat "$TB_POLICY")" 'worker4 send:task * = allow' | HERDR_PANE_ID=wW:p1 $TB config set policy >/dev/null 2>"$TMP/al.err"
+printf '%s\n' "$(cat "$TB_POLICY")" '@agent:worker4 send:task * = allow' | HERDR_PANE_ID=wW:p1 $TB config set policy >/dev/null 2>"$TMP/al.err"
 cq3=$(grep -o 'Q-[0-9]*' "$TMP/al.err" | head -1)
 eq "cmd queue: reject → not run" "$($TB approval reject "$cq3") $(grep -c '^worker4' "$TB_POLICY") $(alsql "SELECT status FROM requests WHERE id=${cq3#Q-};")" "$cq3 rejected 0 rejected"
 eq "cmd queue: reject → the requester is told" "$(grep -c "^prompt worker1	\[tb approval / $cq3 / human\] $cq3 は human に却下されました" "$FAKE_LOG")" "1"
 eq "cmd queue: a rejected request cannot be run" "$(HERDR_PANE_ID=wW:p1 $TB approval run "$cq3" 2>&1 >/dev/null | grep -c '承認されていません')" "1"
-printf '%s\n' "$(cat "$TB_POLICY")" 'worker5 send:task * = allow' | HERDR_PANE_ID=wW:p1 $TB config set policy >/dev/null 2>"$TMP/al.err"
+printf '%s\n' "$(cat "$TB_POLICY")" '@agent:worker5 send:task * = allow' | HERDR_PANE_ID=wW:p1 $TB config set policy >/dev/null 2>"$TMP/al.err"
 cq4=$(grep -o 'Q-[0-9]*' "$TMP/al.err" | head -1)
 eq "cmd queue: the requester is gone → not approved, stays pending, says to reject or revive" "$(FAKE_AGENTS='[{"pane_id":"wW:p2","name":"lead1","agent_session":{"value":"s2"}}]' $TB approval approve "$cq4" 2>&1 >/dev/null | grep -c "依頼者 worker1 が herdr にいないため承認しません") $(alsql "SELECT status||' '||(decided_by IS NULL) FROM requests WHERE id=${cq4#Q-};")" "1 pending 1"
-eq "cmd queue: the requester is busy → approved, not run, the approver is told the notice did not go out" "$(FAKE_STATUS=working $TB approval approve "$cq4" 2>&1 >/dev/null | grep -c '知らせを届けられませんでした'; grep -c '^worker5' "$TB_POLICY") $(alsql "SELECT status||' '||(notified_at IS NULL) FROM requests WHERE id=${cq4#Q-};")" "1
+eq "cmd queue: the requester is busy → approved, not run, the approver is told the notice did not go out" "$(FAKE_STATUS=working $TB approval approve "$cq4" 2>&1 >/dev/null | grep -c '知らせを届けられませんでした'; grep -c '^@agent:worker5' "$TB_POLICY") $(alsql "SELECT status||' '||(notified_at IS NULL) FROM requests WHERE id=${cq4#Q-};")" "1
 0 approved 1"
 
 # --- deny も Q- に残る。開けられるのは人だけ。人が承認すると、依頼者が 1 回だけ実行できる(承認者 lead1 の行は先に書いておく)
-printf 'lead1 approve:policy:send:task:* worker1 = allow\n' >>"$TB_POLICY"
-eq "deny: stops with 1 and is recorded as a denied Q-" "$(printf '%s\n' "$(cat "$TB_POLICY")" 'worker1 send:task * = allow' | HERDR_PANE_ID=wW:p1 $TB config set policy >/dev/null 2>"$TMP/al.err"; echo $?) $(grep -c '記録 Q-[0-9]*(例外は人が tb approval approve Q-[0-9]* で許可できます)' "$TMP/al.err")" "1 1"
+printf '@agent:lead1 approve:policy:send:task:* worker1 = allow\n' >>"$TB_POLICY"
+eq "deny: stops with 1 and is recorded as a denied Q-" "$(printf '%s\n' "$(cat "$TB_POLICY")" '@agent:worker1 send:task * = allow' | HERDR_PANE_ID=wW:p1 $TB config set policy >/dev/null 2>"$TMP/al.err"; echo $?) $(grep -c '記録 Q-[0-9]*(例外は人が tb approval approve Q-[0-9]* で許可できます)' "$TMP/al.err")" "1 1"
 dq=$(grep -o 'Q-[0-9]*' "$TMP/al.err" | head -1)
-eq "deny: the record says who asked, what and which rule" "$(alsql "SELECT tier||' '||status||' '||requester||' '||op||' '||decided_by||' '||rule FROM requests WHERE id=${dq#Q-};")" "deny denied worker1 policy:send:task policy policy: worker1 policy:send:* worker1 = deny"
+eq "deny: the record says who asked, what and which rule" "$(alsql "SELECT tier||' '||status||' '||requester||' '||op||' '||decided_by||' '||rule FROM requests WHERE id=${dq#Q-};")" "deny denied worker1 policy:send:task policy policy: @agent:worker1 policy:send:* @agent:worker1 = deny"
 eq "deny: not in the pending list" "$($TB approval list | grep -c "^$dq	")" "0"
 eq "deny: the requester cannot run it" "$(HERDR_PANE_ID=wW:p1 $TB approval run "$dq" 2>&1 >/dev/null | grep -c '承認されていません')" "1"
 eq "deny: an agent with approve: still cannot open a deny" "$(HERDR_PANE_ID=wW:p2 rc $TB approval approve "$dq" 2>/dev/null) $(alsql "SELECT status FROM requests WHERE id=${dq#Q-};")" "1 denied"
-eq "deny: a person approves the exception → the requester runs it once" "$($TB approval approve "$dq" >/dev/null 2>&1; HERDR_PANE_ID=wW:p1 $TB approval run "$dq" >/dev/null 2>&1; echo $?) $(grep -c '^worker1 send:task' "$TB_POLICY") $(alsql "SELECT status||' '||decided_by FROM requests WHERE id=${dq#Q-};")" "0 1 done human"
+eq "deny: a person approves the exception → the requester runs it once" "$($TB approval approve "$dq" >/dev/null 2>&1; HERDR_PANE_ID=wW:p1 $TB approval run "$dq" >/dev/null 2>&1; echo $?) $(grep -c '^@agent:worker1 send:task' "$TB_POLICY") $(alsql "SELECT status||' '||decided_by FROM requests WHERE id=${dq#Q-};")" "0 1 done human"
 eq "deny: rejecting a deny record is refused (it is already refused)" "$($TB approval reject "$dq" 2>&1 >/dev/null | grep -c '承認待ちではありません')" "1"
 
 # --- allow も Q- に残る(policy が許可。承認は要らない)。history で誰が依頼し、何が・誰が決めたかを見る
@@ -90,12 +90,12 @@ eq "allow: not in the pending list" "$($TB approval list)" "$(alsql "SELECT 'Q-'
 eq "allow: a person's own calls are not recorded" "$(alsql "SELECT count(*) FROM requests WHERE requester='human';")" "0"
 eq "history --mine: the requester sees its own records, newest first" "$(HERDR_PANE_ID=wW:p1 $TB approval history --mine --limit 1 | cut -f1-4,7)" "$(alsql "SELECT 'Q-'||id||char(9)||tier||char(9)||status||char(9)||requester||char(9)||decided_by FROM requests WHERE requester='worker1' ORDER BY id DESC LIMIT 1;")"
 eq "history --by: shows ask, deny and allow with who decided" "$($TB approval history --by worker1 --limit 1000 | awk -F'\t' '{print $2" "$7}' | sort -u | tr '\n' ',')" "allow policy,ask human,ask lead1,deny human,deny policy,"
-eq "history --json: rule and result are there" "$($TB approval history --json --limit 1000 | jq -r "select(.id==\"$dq\") | [.rule, (.result|startswith(\"exit 0\"))] | @tsv")" "policy: worker1 policy:send:* worker1 = deny	true"
+eq "history --json: rule and result are there" "$($TB approval history --json --limit 1000 | jq -r "select(.id==\"$dq\") | [.rule, (.result|startswith(\"exit 0\"))] | @tsv")" "policy: @agent:worker1 policy:send:* @agent:worker1 = deny	true"
 eq "history --json: another agent does not see the requester's command output" "$(HERDR_PANE_ID=wW:p2 $TB approval history --json --limit 1000 | jq -r "select(.id==\"$dq\") | .result")" ""
 eq "history --json: the requester sees its own command output" "$(HERDR_PANE_ID=wW:p1 $TB approval history --json --limit 1000 | jq -r "select(.id==\"$dq\") | (.result|startswith(\"exit 0\"))")" "true"
 eq "allow: scheduler (system:) allows are not recorded" "$(TB_SYSTEM=sched $TB list >/dev/null 2>&1; alsql "SELECT count(*) FROM requests WHERE requester LIKE 'system:%';")" "0"
 # --- 会話(tb conv)の文面は、allow / deny の記録にも残さない
-printf 'worker1 cmd:conv:voice-check * = deny\n' >"$TB_POLICY"
+printf '@agent:worker1 cmd:conv:voice-check * = deny\n' >"$TB_POLICY"
 cv=CANARYCONV$$
 eq "conv: a denied voice-check stops (1) and is recorded" "$(printf -- '- %s\n' "$cv" | HERDR_PANE_ID=wW:p1 rc $TB conv-voice-check direct 2>/dev/null) $(alsql "SELECT count(*) FROM requests WHERE op='cmd:conv:voice-check' AND tier='deny';")" "1 1"
 HERDR_PANE_ID=wW:p1 $TB conv-route --text "$cv" >/dev/null 2>&1

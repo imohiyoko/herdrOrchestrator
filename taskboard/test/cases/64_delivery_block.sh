@@ -6,7 +6,7 @@ export TB_DB=$TMP/block.db TB_CONFIG=$TMP/block-projects.conf TB_ROUTES=$TMP/blo
 export TB_DELIVERY=$TMP/block-delivery.conf
 printf 'bl=coordinator\n' >"$TB_CONFIG"
 printf 'coordinator -> *\n@worker -> *\nreviewer -> *\n' >"$TB_ROUTES"
-printf '* * * = allow\n' >"$TB_POLICY_A"
+printf '@default * * = allow\n' >"$TB_POLICY_A"
 bsql() { sqlite3 "$TB_DB" "$@"; }
 bag() { printf '{"pane_id":"w%s:p1","name":"%s","agent_session":{"value":"s-%s"}}' "$1" "$1" "$1"; }
 export FAKE_AGENTS="[$(bag coordinator),$(bag reviewer),$(bag worker1),$(bag worker2)]"
@@ -33,7 +33,7 @@ HERDR_PANE_ID=wreviewer:p1 $TB send worker1 --kind info --text 'question for you
 eq "block: a verified reply passes with reply=now" "$(BW send reviewer --kind answer --reply-to O-6 --text yes | tail -1)" "O-7 sent to reviewer"
 
 # 承認のあとで止めたら、送信者の pane に知らせる(tb send はもう終わっている)
-printf '* send:task reviewer = ask\n* * * = allow\n' >"$TB_POLICY_A"
+printf '@default send:task reviewer = ask\n@default * * = allow\n' >"$TB_POLICY_A"
 eq "block: blocked at send time without asking for approval" "$(BW send reviewer --text nope 2>/dev/null | tail -1) $(bsql "SELECT status FROM outbox WHERE id=8;")" "O-8 blocked by reviewer denied"
 _bl_rules=$(cat "$TB_DELIVERY"); printf '@worker -> reviewer : *=now\n' >"$TB_DELIVERY"
 eq "block: pending first" "$(BW send reviewer --text later 2>/dev/null | tail -1 | sed -E 's/Q-[0-9]+/Q-n/g')" "O-9 pending-approval Q-n"
@@ -41,7 +41,7 @@ printf '%s\n' "$_bl_rules" >"$TB_DELIVERY"
 n=$(prompts)
 eq "block: approve → blocked, notice typed into the sender" "$($TB approve O-9) $(($(prompts) - n)) $(grep -c "^prompt worker1	\[tb: blocked / O-9\]" "$FAKE_LOG")" "O-9 approved but blocked by reviewer 1 1"
 eq "block: approve → not typed into the target" "$(grep -c '^prompt reviewer	.*later' "$FAKE_LOG")" "0"
-printf '* * * = allow\n' >"$TB_POLICY_A"
+printf '@default * * = allow\n' >"$TB_POLICY_A"
 
 # flush: queued の送信も同じ規則で止め、同じ宛先の後続も続けて判定する
 printf '' >"$TB_DELIVERY"
@@ -73,9 +73,9 @@ eq "merged: '!' line blocks (before the allow line)" "$(BC send setup1 --text s 
 # 経路の行が無ければ届け方は now で、送れるかは policy が決める(送り手で既定を変える固定の役割は無い)
 eq "merged: no matching line → now; policy decides (here * * * = allow)" "$(BW send worker2 --text x 2>/dev/null | tail -1) $(bsql "SELECT reason LIKE 'default: 経路の行が無い%' FROM outbox WHERE id=17;")" "O-17 sent to worker2 1"
 printf '' >"$TB_DELIVERY"
-printf '* * * = allow\n@worker send:* * = deny\n' >"$TB_POLICY_A"
+printf '@default * * = allow\n@worker send:* * = deny\n' >"$TB_POLICY_A"
 eq "merged: empty table → a policy row refuses the workers" "$(BC send worker1 --text y | tail -1) $(BW send reviewer --text z 2>/dev/null | tail -1)" "O-18 sent to worker1 O-19 denied"
-printf '* * * = allow\n' >"$TB_POLICY_A"
+printf '@default * * = allow\n' >"$TB_POLICY_A"
 unset TB_DELIVERY
 
 export TB_CONFIG=${_bl_saved[0]} TB_ROUTES=${_bl_saved[1]} TB_POLICY_A=${_bl_saved[2]}

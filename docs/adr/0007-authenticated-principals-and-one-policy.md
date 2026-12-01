@@ -1,6 +1,7 @@
 # ADR 0007: 認証した主体に認可を与える 1 つのモデルにし、過去の権限の仕組みをなくす
 
 - 状態: Accepted(2026-11-22。人が「全部推奨で進めて」と決定。段 2 から実装)
+- 追記: 主体の書き方と決め方は ADR 0009 を経て ADR 0011(主体は @役割 だけ。@default と @agent:<名前> は外せない。役割の優先度で決める)に置き換えた
 - 日付: 2026-11-22
 - 置き換えるもの: ADR 0006 の「変えるのは approvals の cmd: の行」と、approvals / grants / routes / delivery の許可・拒否 / protect / spawn-policy の自動承認 / require_human / proxy check の allow 判定。ADR 0005 の「ask / allow は approvals と grants で決める」
 

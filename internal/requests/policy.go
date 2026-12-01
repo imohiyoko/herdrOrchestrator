@@ -85,7 +85,7 @@ func SetApprovalChecked(db *store.DB, val, pat string, w, stderr io.Writer, chec
 		hit := ""
 		if isRule && len(f) == 3 && f[2] == target {
 			for _, o := range ops {
-				if f[0] == "*" && f[1] == o {
+				if f[0] == "@default" && f[1] == o {
 					hit = o
 				}
 			}
@@ -97,7 +97,7 @@ func SetApprovalChecked(db *store.DB, val, pat string, w, stderr io.Writer, chec
 		if done[hit] {
 			continue
 		}
-		b.WriteString("* " + hit + " " + target + " = " + eff + "   # " + ts + " に人が変更(tb approval " + val + ")\n")
+		b.WriteString("@default " + hit + " " + target + " = " + eff + "   # " + ts + " に人が変更(tb approval " + val + ")\n")
 		done[hit] = true
 	}
 	body := strings.TrimSuffix(b.String(), "\n")
@@ -105,7 +105,7 @@ func SetApprovalChecked(db *store.DB, val, pat string, w, stderr io.Writer, chec
 		if done[o] {
 			continue
 		}
-		row := "* " + o + " " + target + " = " + eff + "   # " + ts + " に人が追加(tb approval " + val + ")"
+		row := "@default " + o + " " + target + " = " + eff + "   # " + ts + " に人が追加(tb approval " + val + ")"
 		if body == "" {
 			body = row
 		} else {
@@ -137,7 +137,7 @@ func SetApprovalChecked(db *store.DB, val, pat string, w, stderr io.Writer, chec
 		return err
 	}
 	for _, o := range ops {
-		fmt.Fprintf(w, "* %s %s = %s\n", o, target, eff)
+		fmt.Fprintf(w, "@default %s %s = %s\n", o, target, eff)
 	}
 	if val == "allow" && !strings.ContainsAny(pat, "*?") {
 		if tier, rule := approval.NewJudge(db.DB, db.Session).Authorize(pat, ""); tier != "allow" {

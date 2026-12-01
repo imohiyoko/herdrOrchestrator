@@ -59,6 +59,7 @@ func Validators(st tickets.StatusSet) map[string]kconfig.Validator {
 		"role-models":   agents.ValidateRoleModels,
 		"org":           approval.ValidateOrg,
 		"policy":        perms.ValidatePolicy,
+		"role-priority": perms.ValidatePriorities,
 	}
 }
 

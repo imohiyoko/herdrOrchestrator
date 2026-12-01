@@ -58,3 +58,6 @@ func OpsAllowDefaults() []string { return perms.OpsAllowDefaults() }
 
 // Glob は policy の操作のパターンの照合(* と ?)。
 func Glob(pattern, s string) bool { return util.Glob(pattern, s) }
+
+// ConvertLegacy は policy の本文の前の主体の行を @default / @agent:<名前> に変える(ADR 0011)。
+func ConvertLegacy(body string) (string, int) { return perms.ConvertLegacy(body) }

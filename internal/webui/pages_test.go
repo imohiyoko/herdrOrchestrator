@@ -59,8 +59,8 @@ INSERT INTO requests (herdr_session, source, requester, op, target, priority, de
  ('default', 'cmd', 'alpha', 'cmd:ticket:cancel', 'T-p-2', 1, 'decided', 'done', '2026-01-01T05:00:00Z'),
  ('other', 'cmd', 'alpha', 'cmd:ticket:cancel', 'T-p-3', 1, 'other session', 'pending', '2026-01-01T05:00:00Z');
 INSERT INTO requests (herdr_session, source, source_id, requester, op, target, priority, detail, status, created_at, tier, rule, decided_by, decided_at, result) VALUES
- ('default', 'cmd', NULL, 'beta', 'cmd:task:list', '*', 1, 'tb task list', 'allowed', '2026-01-01T06:00:00Z', 'allow', '* cmd:task * = allow', 'policy', '2026-01-01T06:00:00Z', NULL),
- ('default', 'cmd', NULL, 'beta', 'cmd:git:push', 'origin', 1, 'tb git push <origin>', 'denied', '2026-01-01T06:10:00Z', 'deny', '* cmd:git:push * = deny', 'policy', '2026-01-01T06:10:00Z', NULL),
+ ('default', 'cmd', NULL, 'beta', 'cmd:task:list', '*', 1, 'tb task list', 'allowed', '2026-01-01T06:00:00Z', 'allow', '@default cmd:task * = allow', 'policy', '2026-01-01T06:00:00Z', NULL),
+ ('default', 'cmd', NULL, 'beta', 'cmd:git:push', 'origin', 1, 'tb git push <origin>', 'denied', '2026-01-01T06:10:00Z', 'deny', '@default cmd:git:push * = deny', 'policy', '2026-01-01T06:10:00Z', NULL),
  ('default', 'cmd', NULL, 'alpha', 'cmd:ticket:cancel', 'T-a-9', 0, 'tb ticket cancel T-a-9', 'rejected', '2026-01-01T06:20:00Z', 'ask', NULL, 'human', '2026-01-01T06:30:00Z', NULL),
  ('default', 'cmd', NULL, 'alpha', 'cmd:ticket:cancel', 'T-a-10', 1, 'tb ticket cancel T-a-10', 'done', '2026-01-01T06:40:00Z', 'ask', NULL, 'gamma', '2026-01-01T06:50:00Z', 'ok <done>'),
  ('default', 'outbox', 4, 'alpha', 'send:info', 'beta', 1, 'sent', 'pending', '2026-01-01T07:00:00Z', 'ask', NULL, NULL, NULL, NULL),
@@ -97,22 +97,22 @@ INSERT INTO comments (task_id, kind, text, from_name, from_pane, from_session, c
  ('T-p-1', 'blocked', 'resolved with note', 'alpha', 'p1', 's', '2026-01-02T00:00:00Z', '2026-01-02T02:00:00Z', 'メモ <i>', 'default'),
  ('T-p-1', 'progress', 'just info', 'alpha', 'p1', 's', '2026-01-02T00:00:00Z', NULL, NULL, 'default');
 INSERT INTO config (herdr_session, key, body, updated_by, updated_at) VALUES
- ('default', 'policy', '* send:info * = allow   # 既定どおり <b>
-* send:task worker1 = allow
-* send:task @lead = ask-human
-* send:task @lead+hr = deny
-* agent:* * = allow
-* send:task ~child = deny
-* send:task worker? = allow
-worker2 send:task * = allow
+ ('default', 'policy', '@default send:info * = allow   # 既定どおり <b>
+@default send:task worker1 = allow
+@default send:task @lead = ask-human
+@default send:task @lead+hr = deny
+@default agent:* * = allow
+@default send:task ~child = deny
+@default send:task worker? = allow
+@agent:worker2 send:task * = allow
 human * * = allow
 human send:[ab] * = deny
 system:x * * = deny
-* proxy:write * = deny
-* bogus:op * = allow
-* cmd:git * = allow
-* setup:hooks * = ask-any
-* agent:slash:compact * = allow
+@default proxy:write * = deny
+@default bogus:op * = allow
+@default cmd:git * = allow
+@default setup:hooks * = ask-any
+@default agent:slash:compact * = allow
 bad line
 * a b c = maybe', 'human', '2026-01-01T00:00:00Z'),
  ('default', 'role-map', 'worker* = lead  # 既定
