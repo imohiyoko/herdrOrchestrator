@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -382,12 +383,29 @@ func startAnalyst(db *store.DB, id int64) int {
 		extra = []string{"--model", model}
 	}
 	// 起動のやり直しの間隔は TB_ANALYST_RETRY_SEC(プロセスの環境は書き換えない。Web UI では並行して呼ばれる)
+	// 起動の直前に台帳へ載せて起動枠を確保する(ADR 0010 の 3。確保と書き込みは 1 つのトランザクション)。
+	// 確保できなければ起動せず queued に戻す。起動に失敗したら、この起動で足した行は消し、前からあった行は止まったことにする
+	var had int
+	_ = db.QueryRow(`SELECT COUNT(*) FROM main.agents WHERE herdr_session=? AND name=?`, db.Session, name).Scan(&had)
+	if err := agent.Register(db, name, cwd, model, "", "tb", "unknown", "", agent.KindDefault); err != nil {
+		var ns *agent.NoSlotError
+		if errors.As(err, &ns) {
+			queued(db, id, ns.Why+"のため待機")
+			return 0
+		}
+		queued(db, id, err.Error())
+		return 11
+	}
 	sp, ok := transport.SpawnAt(env.TBDB(), agent.KindDefault, name, cwd, extra, transport.Place{RetryEnv: "TB_ANALYST_RETRY_SEC"})
 	if !ok {
+		if had == 0 {
+			_, _ = db.Exec(`DELETE FROM main.agents WHERE herdr_session=? AND name=?`, db.Session, name)
+		} else {
+			_, _ = db.Exec(`UPDATE main.agents SET state='stopped', stopped_at=? WHERE herdr_session=? AND name=?`, requests.Now(), db.Session, name)
+		}
 		queued(db, id, sp.Err)
 		return 11
 	}
-	_ = agent.Register(db, name, cwd, model, "", "tb", "unknown", "", agent.KindDefault)
 	_, _ = db.Exec(`UPDATE main.alerts SET status='analyzing', analyst=?, analysis_started_at=?, note=NULL WHERE herdr_session=? AND id=?`, name, requests.Now(), db.Session, id)
 	prompt := "[from: tb / alert / A-" + ids + " / task] " + config.Msg(db.DB, db.Session, "alert.analyze",
 		"あなたはアラート A-{id} を解析する agent です。まず tb alerts A-{id} で全文を読み、原因の仮説・根拠・影響範囲・推奨対応をまとめ、緊急度を決めて、tb alert-result A-{id} --severity critical|high|medium|low --summary '<要約>' --report <報告ファイル> で返してください。", "id="+ids)

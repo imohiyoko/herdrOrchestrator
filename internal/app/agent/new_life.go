@@ -82,6 +82,9 @@ func NewWith(ctx context.Context, db *store.DB, spec NewSpec, stderr io.Writer) 
 		why = "作成時に指定"
 	}
 	if err := Register(db, name, cwd, model, role, by, kill, why, kind); err != nil {
+		if r, ok := noSlot(err, name); ok {
+			return r
+		}
 		return Result{Code: 1, Out: err.Error()}
 	}
 	if spec.Team != "" {
