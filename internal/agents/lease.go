@@ -22,7 +22,7 @@ func LeaseTTL() time.Duration {
 }
 
 // LeaseWork は借用を持つ操作の ctx の期限: 借用の期限より短くする(期限を過ぎた持ち主が herdr を呼ぶ前に止まるように)。
-// 借用の期限の 8 割(最低でも 1 秒短い)。
+// 借用の期限の 8 割。ただし借用の期限より少なくとも 1 秒短くし(例: 2 秒なら 1 秒)、それができない(1 秒以下)なら半分。
 func LeaseWork(ttl time.Duration) time.Duration {
 	w := ttl * 8 / 10
 	if ttl-w < time.Second {
@@ -40,8 +40,8 @@ func NewHolder(by string) string {
 }
 
 // AcquireLease は name の借用を holder が取る。空いているか期限が切れているときだけ取れる(取れたら true)。
-// purpose は何のための借用か(deliver / sleep / wake)。
-func AcquireLease(db *sql.DB, session, name, holder, purpose string, ttl time.Duration) bool {
+// purpose は何のための借用か(deliver / sleep / wake)。DB に書けなければ err(ほかの持ち主がいるのとは分ける)。
+func AcquireLease(db *sql.DB, session, name, holder, purpose string, ttl time.Duration) (bool, error) {
 	now := time.Now().UTC()
 	n, e := now.Format(leaseTS), now.Add(ttl).Format(leaseTS)
 	res, err := db.Exec(`INSERT INTO main.agent_leases (herdr_session, name, holder, purpose, acquired_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -49,11 +49,18 @@ func AcquireLease(db *sql.DB, session, name, holder, purpose string, ttl time.Du
 	    acquired_at=excluded.acquired_at, expires_at=excluded.expires_at
 	  WHERE agent_leases.expires_at <= ?5`, session, name, holder, purpose, n, e)
 	if err != nil {
-		return false
+		return false, err
 	}
-	c, _ := res.RowsAffected()
-	return c == 1
+	c, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return c == 1, nil
 }
+
+// LiveLeaseSQL は「name の借用がまだ切れていない」の SQL(agents の行の中で使う)。
+const LiveLeaseSQL = `EXISTS (SELECT 1 FROM main.agent_leases l WHERE l.herdr_session=agents.herdr_session AND l.name=agents.name
+    AND l.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
 
 // ReleaseLease は holder が持っている name の借用を返す(ほかの持ち主に移っていれば何もしない)。
 func ReleaseLease(db *sql.DB, session, name, holder string) {

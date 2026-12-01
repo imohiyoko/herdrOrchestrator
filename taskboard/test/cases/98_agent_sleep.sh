@@ -59,16 +59,23 @@ eq "sleep: a protected agent can sleep" "$(rc $TB agent sleep sl-lead) $(sl_row 
 # ---- 眠っている親は居るものとして数える(子は orphan にならない)。止まった親なら orphan
 export FAKE_AGENTS="[$SL_KID]"
 eq "shed: a sleeping parent keeps the child from being an orphan" "$($TB agent-shed | grep -c 'orphan.*sl-kid')" "0"
-sl_sql "UPDATE agents SET state='waking' WHERE name='sl-lead';"
+sl_sql "UPDATE agents SET state='waking' WHERE name='sl-lead';
+  INSERT INTO agent_leases (herdr_session, name, holder, purpose, acquired_at, expires_at) VALUES ('default','sl-lead','w:1:1','wake','t', strftime('%Y-%m-%dT%H:%M:%fZ','now','+60 seconds'));"
 eq "shed: a waking parent also counts" "$($TB agent-shed | grep -c 'orphan.*sl-kid')" "0"
-sl_sql "UPDATE agents SET state='stopped' WHERE name='sl-lead';"
+sl_sql "DELETE FROM agent_leases; UPDATE agents SET state='stopped' WHERE name='sl-lead';"
 eq "shed: a stopped parent → orphan" "$($TB agent-shed | grep -c '^orphan *sl-kid')" "1"
 
-# ---- 起こしている途中(waking)は、herdr に現れても同期で running にしない
-sl_sql "UPDATE agents SET state='waking' WHERE name='sl-lead';"
-export FAKE_AGENTS="[$SL_LEAD,$SL_KID]"
-eq "sync: waking stays waking while it shows up in herdr" "$($TB agents >/dev/null; sl_sql "SELECT state FROM agents WHERE name='sl-lead';")" "waking"
-sl_sql "UPDATE agents SET state='sleeping', pane_id=NULL WHERE name='sl-lead';"
+# ---- 起こしている途中(waking)は、借用が生きているあいだ herdr に現れても同期で running にしない
+sl_sql "UPDATE agents SET state='waking' WHERE name='sl-lead';
+  INSERT INTO agent_leases (herdr_session, name, holder, purpose, acquired_at, expires_at) VALUES ('default','sl-lead','w:1:1','wake','t', strftime('%Y-%m-%dT%H:%M:%fZ','now','+60 seconds'));"
+sl_reset; export FAKE_AGENTS="[$SL_LEAD,$SL_KID]"
+eq "sync: waking (live lease) stays waking while it shows up in herdr" "$($TB agents >/dev/null; sl_sql "SELECT state FROM agents WHERE name='sl-lead';")" "waking"
+# 起こす側が落ちて借用が切れた waking は、同期が片付ける(一覧にいれば running、いなければ stopped)
+sl_sql "UPDATE agent_leases SET expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 seconds');"
+eq "sync: a waking row whose lease expired and is listed → running" "$($TB agents >/dev/null; sl_sql "SELECT state FROM agents WHERE name='sl-lead';")" "running"
+sl_sql "UPDATE agents SET state='waking' WHERE name='sl-lead';"; export FAKE_AGENTS="[$SL_KID]"
+eq "sync: a waking row whose lease expired and is not listed → stopped" "$($TB agents >/dev/null; sl_sql "SELECT state FROM agents WHERE name='sl-lead';")" "stopped"
+sl_sql "DELETE FROM agent_leases; UPDATE agents SET state='sleeping', pane_id=NULL WHERE name='sl-lead';"
 
 # ---- 起こさない・起こせない
 export FAKE_AGENTS="[$SL_KID]"; sl_reset

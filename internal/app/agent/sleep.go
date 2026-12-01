@@ -140,7 +140,11 @@ func stateOf(db *store.DB, name string) string {
 func leased(ctx context.Context, db *store.DB, name, by, purpose string, f func(ctx context.Context) Result) Result {
 	ttl := agents.LeaseTTL()
 	holder := agents.NewHolder(by)
-	if !agents.AcquireLease(db.DB, db.Session, name, holder, purpose, ttl) {
+	ok, err := agents.AcquireLease(db.DB, db.Session, name, holder, purpose, ttl)
+	if err != nil {
+		return Result{Code: 1, Out: name + " の借用を取れません(台帳に書けない: " + err.Error() + ")"}
+	}
+	if !ok {
 		h, p := agents.LeaseHolder(db.DB, db.Session, name)
 		return Result{Code: 1, Out: name + " はほかの操作の途中です(" + p + " " + h + ")。終わってからもう一度"}
 	}
@@ -225,7 +229,7 @@ func SleepContext(ctx context.Context, db *store.DB, name, by string) Result {
 			}
 			return Result{Code: 11, Out: "pane " + pane + " を閉じられません"}
 		}
-		return Result{Code: 0, Out: name + " sleeping (session " + sess + "。届け物があれば仕組みが起こします。手で起こすなら tb agent wake " + name + ")"}
+		return Result{Code: 0, Out: name + " sleeping (session " + sess + "。起こすときは tb agent wake " + name + "。届け物での自動の起こしはまだありません)"}
 	})
 }
 
@@ -253,7 +257,8 @@ func ReserveWake(db *store.DB, name string) (why string, ok bool) {
 		}
 	}()
 	var n int
-	if err := c.QueryRowContext(ctx, `SELECT COUNT(*) FROM main.agents WHERE herdr_session=? AND state IN (`+agents.Occupying+`)`, db.Session).Scan(&n); err != nil {
+	// 起こしている途中(waking)は、借用が生きているものだけ数える(起こす側が落ちて残った行は、次の同期が片付ける)
+	if err := c.QueryRowContext(ctx, `SELECT COUNT(*) FROM main.agents WHERE herdr_session=? AND (state='running' OR (state='waking' AND `+agents.LiveLeaseSQL+`))`, db.Session).Scan(&n); err != nil {
 		return err.Error(), false
 	}
 	if limits.Exceeds(n+1, max, lim) {
@@ -326,10 +331,20 @@ func WakeContext(ctx context.Context, db *store.DB, name, prompt, by string, std
 		}
 		ts := nowTS()
 		// 眠りは同じ命の続きなので、止めてよいかの判定は起こす前の値に戻す(stale の判定は session と活動の時刻で続けて効く)
-		_, _ = db.Exec(`UPDATE main.agents SET state='running', woke_at=?, wake_count=wake_count+1, updated_at=?,
+		res, err := db.Exec(`UPDATE main.agents SET state='running', woke_at=?, wake_count=wake_count+1, updated_at=?,
 		    sleep_workspace_id=NULL, sleep_tab_id=NULL,
 		    killable=COALESCE(?, killable), killable_reason=?, killable_by=?, killable_at=?, killable_session=?
-		    WHERE herdr_session=? AND name=?`, ts, ts, kill, kreason, kby, kat, ksess, db.Session, name)
+		    WHERE herdr_session=? AND name=? AND state='waking'`, ts, ts, kill, kreason, kby, kat, ksess, db.Session, name)
+		if err == nil {
+			if k, e := res.RowsAffected(); e != nil {
+				err = e
+			} else if k != 1 {
+				err = fmt.Errorf("台帳の行が waking ではありません")
+			}
+		}
+		if err != nil { // 起動はしている。借用を返したあとの同期が、一覧にいるので running にする
+			return Result{Code: 1, Out: name + " を起動しました(pane " + r.Pane + ")が、台帳を running にできませんでした(" + err.Error() + ")。次の tb agent list で running になります"}
+		}
 		out := strings.Replace(r.Out, name+" revived", name+" woke", 1)
 		return Result{Code: r.Code, Out: out, Note: r.Note, Pane: r.Pane, WS: r.WS}
 	})

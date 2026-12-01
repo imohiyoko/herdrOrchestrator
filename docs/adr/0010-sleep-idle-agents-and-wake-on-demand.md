@@ -168,13 +168,14 @@
 
 ## 段 A で入れたもの(2026-12-01)
 
-- 台帳: `agents.state` に `sleeping` / `waking`(スキーマ 032)。眠らせたときの置き場所(`sleep_workspace_id` / `sleep_tab_id`)、`slept_at` / `woke_at` / `wake_count`。`agent_ops.op` に `sleep` / `wake`。借用の表 `agent_leases`(`internal/agents/lease.go`。期限は `TB_AGENT_LEASE_SEC`、既定 300 秒。操作の ctx は借用の期限の 8 割)。
+- 台帳: `agents.state` に `sleeping` / `waking`(スキーマ 032)。眠らせたときの置き場所(`sleep_workspace_id` / `sleep_tab_id`)、`slept_at` / `woke_at` / `wake_count`。`agent_ops.op` に `sleep` / `wake`。借用の表 `agent_leases`(`internal/agents/lease.go`。期限は `TB_AGENT_LEASE_SEC`、既定 300 秒。操作の ctx は借用の期限の 8 割。ただし借用の期限より少なくとも 1 秒短くし(例: 2 秒なら 1 秒)、それができない 1 秒以下では半分)。借用を DB に書けないときは、ほかの持ち主がいるのとは分けて失敗にする。
 - 操作: `agent.sleep` / `agent.wake`(`internal/app/agent/sleep.go`)と `tb agent sleep <名前>` / `tb agent wake <名前> [--prompt P]`。権限は `agent:sleep:<名前>` / `agent:wake:<名前>`(既定の表は deny。人と `system:*` は通る。承認待ちには積まない)。
   - 眠らせるのは、動いていて idle / done で、kind が resume に対応し、session が分かる agent だけ。session は herdr から取り直して台帳に書く。protect は眠りを止めない。
-  - 起こすのは `sleeping` だけ。借用 → 枠の確保(`max_running_agents` を `running` と `waking` で数え、`min_free_memory_pct` も見る。`BEGIN IMMEDIATE` の中で `sleeping → waking`)→ `--resume` で起動 → 最初の指示 → `running`。session・cwd が無い、起動に失敗したら新しい会話にはせず `stopped` にして人に知らせる。上限なら `sleeping` のまま(終了コード 4)。止めてよいかの判定(killable)は起こす前の値に戻す。
+  - 起こすのは `sleeping` だけ。借用 → 枠の確保(`max_running_agents` を `running` と `waking` で数え、`min_free_memory_pct` も見る。`BEGIN IMMEDIATE` の中で `sleeping → waking`)→ `--resume` で起動 → 最初の指示 → `running`。session・cwd が無い、起動に失敗したら新しい会話にはせず `stopped` にして人に知らせる(起動したが pane が人の操作を待っているときは、pane が残るので `running` にして人に知らせる)。上限なら `sleeping` のまま(終了コード 4)。止めてよいかの判定(killable)は起こす前の値に戻す。
   - herdr を期限で止めて pane を閉じたか分からないときは、台帳を `stopped` にして人に知らせる(1a)。
 - `pane_id` を眠りで空にし、`Killable` の stale 判定で `pane_id` の一致を見るのは `running` の agent だけにした。
-- 同期(`agents.syncRows`)と `Register` は `waking` を `running` にしない。`running` でない `sleeping` / `waking` は一覧にいなくても `stopped` にしない(今までどおり `running` だけを見る)。
+- 同期(`agents.syncRows`)と `Register` は `waking` を `running` にしない。同期は借用を取らないので、一覧を読む前の時刻より後に眠った `sleeping` の行は、その一覧では変えない(閉じる前に読んだ古い一覧で `running` に戻さない)。
+- 起こす側が途中で落ちて `waking` のまま残り、借用も切れた行は、同期が片付ける(一覧にいれば `running`、いなければ `stopped`。自動では起こし直さない)。枠の確保は、借用の生きている `waking` だけを数える。`running` でない `sleeping` / `waking` は一覧にいなくても `stopped` にしない(今までどおり `running` だけを見る)。
 - orphan(`tb agent shed`)は、親が `running` / `sleeping` / `waking` のどれかなら居るものとして数える。`tb agent list` は `sleeping` / `waking` も出す。動作中の数(上限の判定)は `waking` も数える。
 - 段 A に入れなかったもの:
   - 起こす先の置き場所: 今は `agent.revive` と同じく専用の workspace に起こす(残した workspace / tab に戻すのは、herdr で既存の workspace に足す口を確かめてから)。
