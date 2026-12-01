@@ -6,6 +6,7 @@ package agent
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -158,6 +159,11 @@ const KillKeep = "keep"
 // Register は agent_register: 台帳に登録する(新しい命のたびに判定フラグは付け直し)。
 // 起こしている途中(waking)の行は waking のまま(起こす側が起動と最初の指示のあとで running にする)。
 // kill が KillKeep なら、止めてよいかの判定(killable とその理由・判定者・時刻・session)を今の行のまま残す(起こすのは同じ命の続き)。
+//
+// 登録は起動枠の確保を兼ねる(ADR 0010 の 3「ふつうの起動も起動の直前に同じ枠の確保を通す」): 起動する前に呼び、
+// 動作中の数(running と waking。自分の行は除く)と空きメモリを、行を running にする書き込みと同じトランザクション
+// (BEGIN IMMEDIATE。DB 全体で直列)で確かめる。足りなければ何も書かず *NoSlotError を返す。台帳にまだ行の無い起動
+// (new・spawn)は、この INSERT がそのまま予約になる。すでに waking の行(ReserveWake で確保済み)は数え直さない。
 func Register(db *store.DB, name, cwd, model, role, by, kill, why, kind string) error {
 	ts := nowTS()
 	keep := 0
@@ -168,7 +174,40 @@ func Register(db *store.DB, name, cwd, model, role, by, kill, why, kind string) 
 	if kill != "unknown" {
 		kby, kat = by, ts
 	}
-	_, err := db.Exec(`INSERT INTO main.agents (name, kind, herdr_session, cwd, model, role, state, killable, killable_reason, killable_by, killable_at, created_by, created_at, updated_at)
+	set := limits.Load(db.DB, db.Session)
+	max, lim := set.Max("max_running_agents")
+	ctx := context.Background()
+	c, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if _, err := c.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	done := false
+	defer func() {
+		if !done {
+			_, _ = c.ExecContext(ctx, "ROLLBACK")
+		}
+	}()
+	var cur string
+	if err := c.QueryRowContext(ctx, `SELECT state FROM main.agents WHERE herdr_session=? AND name=?`, db.Session, name).Scan(&cur); err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if cur != "waking" {
+		if w := MemoryShort(set); w != "" {
+			return &NoSlotError{Why: w}
+		}
+		var n int
+		if err := c.QueryRowContext(ctx, `SELECT COUNT(*) FROM main.agents WHERE herdr_session=? AND name<>? AND state IN (`+agents.Occupying+`)`, db.Session, name).Scan(&n); err != nil {
+			return err
+		}
+		if limits.Exceeds(n+1, max, lim) {
+			return &NoSlotError{Why: fmt.Sprintf("動作中の agent が上限です(動作中 %d、上限 max_running_agents=%d)", n, max)}
+		}
+	}
+	if _, err := c.ExecContext(ctx, `INSERT INTO main.agents (name, kind, herdr_session, cwd, model, role, state, killable, killable_reason, killable_by, killable_at, created_by, created_at, updated_at)
     VALUES (?, ?, ?, NULLIF(?,''), NULLIF(?,''), NULLIF(?,''), 'running', ?, NULLIF(?,''), ?, ?, ?, ?, ?)
     ON CONFLICT(herdr_session, name) DO UPDATE SET state=CASE WHEN state='waking' THEN 'waking' ELSE 'running' END, stopped_at=NULL, pane_id=NULL, kind=excluded.kind,
       cwd=COALESCE(excluded.cwd, cwd), model=COALESCE(excluded.model, model), role=COALESCE(excluded.role, role),
@@ -177,8 +216,28 @@ func Register(db *store.DB, name, cwd, model, role, by, kill, why, kind string) 
       killable_by=CASE WHEN ? THEN killable_by ELSE excluded.killable_by END,
       killable_at=CASE WHEN ? THEN killable_at ELSE excluded.killable_at END,
       killable_session=CASE WHEN ? THEN killable_session ELSE NULL END, updated_at=excluded.updated_at`,
-		name, kind, db.Session, cwd, model, role, kill, why, kby, kat, by, ts, ts, keep, keep, keep, keep, keep)
-	return err
+		name, kind, db.Session, cwd, model, role, kill, why, kby, kat, by, ts, ts, keep, keep, keep, keep, keep); err != nil {
+		return err
+	}
+	if _, err := c.ExecContext(ctx, "COMMIT"); err != nil {
+		return err
+	}
+	done = true
+	return nil
+}
+
+// NoSlotError は Register が起動枠を確保できなかったとき(動作中の上限か空きメモリ)。台帳は何も変えていない。
+type NoSlotError struct{ Why string }
+
+func (e *NoSlotError) Error() string { return e.Why }
+
+// noSlot は Register の失敗が起動枠の不足なら、終了コード 4 の結果を返す。
+func noSlot(err error, name string) (Result, bool) {
+	var ns *NoSlotError
+	if !errors.As(err, &ns) {
+		return Result{}, false
+	}
+	return Result{Code: 4, Out: ns.Why + "。" + name + " を起動しません(台帳は変えていません)。止める候補は tb agent-shed、上限を変えるのは人(tb limits set max_running_agents <数>)"}, true
 }
 
 // FirstPrompt は first_prompt: 起動直後の agent に最初の指示を送る。送れない・確かめられないときは理由(FP_NOTE)。
@@ -393,6 +452,9 @@ func ReviveAt(ctx context.Context, db *store.DB, name string, fresh bool, model,
 		why = "復活時に指定"
 	}
 	if err := Register(db, name, cwd, lmodel, "", by, kill, why, row.Kind); err != nil {
+		if r, ok := noSlot(err, name); ok {
+			return r
+		}
 		return Result{Code: 1, Out: err.Error()}
 	}
 	if ctx.Err() != nil {

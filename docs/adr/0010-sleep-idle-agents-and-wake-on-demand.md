@@ -196,9 +196,18 @@
 - scheduler のプロンプト型は、宛先が herdr の一覧にいなくても台帳で `sleeping` なら失敗にせず、`tb system-send` に回す(そこで起こす)。`waking` は状態 `waking` として `skipped_state`。
 - 起こす速さの上限(追記の決定 4): limits に `wake_max_concurrent`(既定 2)と `wake_min_interval_sec`(既定 5)を足し、枠の確保(`ReserveWake`。`BEGIN IMMEDIATE` の中)で見る。間隔は台帳の `agents.wake_started_at`(スキーマ 033。確保のときに書く)の最新から測る。手で起こす(`tb agent wake`)も同じ。
 - 段 B に入れなかったもの:
-  - ふつうの起動(`agent.revive`・`agent.new`・`agent.spawn`)を起動の直前に同じ枠の確保に通すこと: まだ台帳に行の無い起動(new・spawn)の予約のしかたを決める必要があるので、別の PR にする。
+  - ふつうの起動(`agent.revive`・`agent.new`・`agent.spawn`)を起動の直前に同じ枠の確保に通すこと: まだ台帳に行の無い起動(new・spawn)の予約のしかたを決める必要があるので、別の PR にする。→ 下の「ふつうの起動の枠の確保」で入れた。
   - 承認の結果を outbox に残すこと: 今の承認の結果は outbox を通らずに送るので、起こせなかったときは今までどおり届かなかったことを残すだけ(送り直しは無い)。
   - 眠らせる job(`agent-sleep`)・always-on の指定・Web UI: 段 C。
+
+## ふつうの起動の枠の確保(2026-12-01)
+
+- 台帳への登録(`agent.Register`)が起動枠の確保を兼ねる。起動(`transport.SpawnAt`)の直前に呼び、動作中の数(`running` と `waking`。自分の行は除く)と空きメモリ(`min_free_memory_pct`)を、行を `running` にする書き込みと同じトランザクション(`BEGIN IMMEDIATE`)で確かめる。足りなければ台帳を何も変えずに終了コード 4。
+  - 台帳にまだ行の無い起動(`agent.new`・`agent.spawn`・承認後の作成)は、この INSERT がそのまま予約になる(予約のための別の行や表は作らない)。起動に失敗したら今までどおり行を消す(new)か `stopped` にする(revive)ので、枠は戻る。
+  - `ReserveWake` で確保済みの `waking` の行(起こす途中)は数え直さない。
+  - 申請のとき・承認のときの `RefuseRunning` の検査はそのまま残す(早めに断るため)。確保はその後の最後の検査で、同時に起動しても上限を越えない。
+  - 起こす速さの上限(`wake_max_concurrent`・`wake_min_interval_sec`)は、ふつうの起動には掛けない(人や agent セットが続けて作るのを止めないため。届け物で起こす経路だけに効く)。チームの上限(`team:<名前>` の `max_running_agents`)は今までどおり申請のときに見るだけ。
+- アラートの解析役(`analyst-A<n>`)は、起動してから台帳に載せていたのを、載せて(確保して)から起動するように変えた。確保できなければ起動せず `queued` に戻す。
 
 ## 検討した代替案
 
