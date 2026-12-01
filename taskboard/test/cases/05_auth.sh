@@ -29,6 +29,9 @@ printf 'system:scheduler cmd:config:unset * = deny\nsystem:* cmd:config:list * =
 eq "auth: a system: row restricts the scheduler (inner check)" "$(TB_SYSTEM=scheduler au env -u HERDR_PANE_ID $TB config unset projects) $(grep -c "system:scheduler" "$TMP/auth.err")" "1 1"
 eq "auth: a system:* glob row restricts at the entry" "$(TB_SYSTEM=scheduler au env -u HERDR_PANE_ID $TB config)" "20"
 eq "auth: rows for * (agents) do not apply to system" "$(TB_SYSTEM=scheduler au env -u HERDR_PANE_ID $TB list)" "0"
+# 前の主体(* / agent 名)の行は system に当たらなかったので、変換前でも scheduler は止めない(agent は止まる。ADR 0011)
+printf '* cmd:ticket:list * = deny\n' >"$TMP/auth-legacy.policy"
+eq "auth: a legacy * row does not stop the scheduler" "$(TB_POLICY=$TMP/auth-legacy.policy TB_SYSTEM=scheduler au env -u HERDR_PANE_ID $TB list)" "0"
 eq "auth: without TB_SYSTEM the person's terminal is not restricted by system: rows" "$(au env -u HERDR_PANE_ID -u TB_SYSTEM $TB config unset projects)" "0"
 eq "auth: TB_SYSTEM inside an agent pane is ignored (still the agent)" "$(TB_SYSTEM=scheduler HERDR_PANE_ID=wW:p1 au $TB config unset projects) $(grep -c "worker1" "$TMP/auth.err")" "1 1"
 eq "auth: a malformed TB_SYSTEM → unknown (rc 3)" "$(TB_SYSTEM='Bad name' au env -u HERDR_PANE_ID $TB list)" "3"

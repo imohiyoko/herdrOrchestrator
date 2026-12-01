@@ -377,18 +377,6 @@ func Judge(db *sql.DB, session, who string, whoFn func() (string, error), op, ta
 		if !util.Glob(o, op) || s == "human" {
 			continue
 		}
-		if LegacySubject(s) { // 前の主体(* / agent 名)の行がこの操作に当たれば、黙って無視せず止める(fail-closed。人は通る)
-			if who == Caller {
-				if who, err = whoFn(); err != nil {
-					return j, "", err
-				}
-			}
-			if who == "human" && identity.System == "" {
-				j.Human = true
-				return j, "", nil
-			}
-			return j, "古い主体の行があります(" + legacyRows(body) + ")。人が tb policy import --apply で @default / @agent:<名前> に変えてください(ADR 0011)", nil
-		}
 		if who == Caller {
 			if who, err = whoFn(); err != nil {
 				return j, "", err
@@ -400,6 +388,12 @@ func Judge(db *sql.DB, session, who string, whoFn func() (string, error), op, ta
 				j.Human = true
 				return j, "", nil
 			}
+		}
+		if LegacySubject(s) { // 前の主体(* / agent 名)の行がこの操作に当たれば、黙って無視せず止める(fail-closed。人は上で通る)
+			if strings.HasPrefix(who, "system:") {
+				continue // 前の主体の行は、前から system の主体には当たらない(system: の行だけ)
+			}
+			return j, "古い主体の行があります(" + legacyRows(body) + ")。人が tb policy import --apply で @default / @agent:<名前> に変えてください(ADR 0011)", nil
 		}
 		if strings.HasPrefix(who, "system:") || strings.HasPrefix(s, "system:") { // system の主体には system: の行だけ。関係(~ / self)は持たない
 			if !strings.HasPrefix(who, "system:") || !strings.HasPrefix(s, "system:") || !util.Glob(s, who) ||
