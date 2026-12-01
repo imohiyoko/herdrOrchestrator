@@ -330,7 +330,7 @@ tb reminder nudge [--wake <分類|状態>[,...]] [--idle-min 15] [--max 3] [--js
 ```
 
 - **対象**: 既定は全員(固定の除外は無い)。除外は設定 `nudge` に 1 行 1 つ `ignore <@役割の glob | agent 名の glob>` と書く(人だけが `tb config edit nudge`。例は `config/nudge.conf.example`)。**宛先を明示した場合(`tb reminder nudge <agent 名の glob | @役割の glob> ...`)は ignore も適用しない**(指定が意思表示)。ほかの除外条件(下)は常に効く
-- **移行**: 設定 `nudge` が無い(ファイルも DB の行も無い)あいだは、以前の既定の除外(指揮役 = 既定の宛先と `projects` の値、保護 `protect`)をそのまま保つ。設定 `nudge` を置けば(空でも)全員が対象になり、除外は `ignore` の行だけで決まる。指揮役や保護された agent も除きたいときは、それらを `ignore` に書いてから置く(`--dry-run` で対象を確かめる)
+- **移行**: 設定 `nudge` が無い(ファイルも DB の行も無い)あいだは、保護 `protect` の agent だけを除く(報告先の agent を指揮役として除く固定の除外はもう無い。除きたいなら `ignore` に書く)。設定 `nudge` を置けば(空でも)全員が対象になり、除外は `ignore` の行だけで決まる。保護された agent も除きたいときは、それも `ignore` に書いてから置く(`--dry-run` で対象を確かめる)
 - **催促する状態(`wake`)**: 設定 `nudge` に `wake <分類 | 状態> ...` と書くと、その状態のチケットを握っている agent も催促する(複数行は足し合わせる)。分類の名前(`todo` / `active` / `review` / `blocked`)ならその分類の状態すべて、ほかは状態の名前(設定 `statuses`)。`wake` を書かなければ `active` だけ(今までどおり)。`wake` を書くなら `active` も書かないと作業中は催促しない。閉じた分類(`done` / `cancelled`)は書けない。例: `wake active todo review blocked`。実行ごとに変えたいとき(scheduler のジョブを agent や状態ごとに分けて、それぞれ `--idle-min` を変えるなど)は `tb reminder nudge --wake todo,review` のように渡すと、その実行だけ設定の `wake` の代わりに使う(カンマ区切り・複数回は足し合わせる。ignore と移行は設定のまま。閉じた分類や、今の分類にも状態にも無い名前は使い方の誤り(終了コード 2))。着手前(todo の分類)のチケットには「止まっています・続きを」ではなく、`tb claim` で着手するよう促す文面(設定 `messages` の `nudge.start`)を送る
 - **設定の検査**: `tb config set nudge` / `edit nudge` は、`ignore <パターン>` / `wake <名前> ...` の形でない行、閉じた状態、今の分類にも状態にも無い名前があれば書かない(あとで設定 `statuses` から外した名前は、実行時に当たらないだけで止めない)。`@役割` の ignore で役割を確かめられない agent は、送らずに skip する
 - **`--pool`**: チケットを握っていない agent に、自分の team ラベル(`team:<x>`。領域の役割 `domain-<x>` から決め、無ければ名前の接尾辞 `-lead` を除いたもの。本人から決まらなければ組織図(設定 `org`)で上司をたどり、最初に team が決まる上司のもの)の担当なし `todo` を、優先度順(highest→lowest、同順位は古い順)の先頭 1 件取りに行かせる。文面には `tb claim <ID> --owner <本人> --session <本人の session>` を入れる。同じ回で同じ候補を案内するのは 1 人だけ。自分が担当の `todo`・`review`・`blocked`(と、`wake` に無くても active)がある agent、アラート・提案のチケット、先行チケット待ちの todo は対象にしない
@@ -361,7 +361,7 @@ coordinator -> assistant : info=hold answer=hold task=now
 
 - パターンは routes と同じ(glob と `@<役割>`)。種別は `task` / `info` / `answer`、`*` はそれ以外の全部。送信者と宛先が一致し、その種別(無ければ `*`)を書いた最初の行で決まる。どの行にも当たらなければ now
 - `:` の無い行は全種別(reply も)now、行頭 `!` は全種別 block
-- **どの行にも当たらなければ**(キーが無いときも)、送信者が指揮官なら now、ほかは止める(終了コード 4、`O-<n> denied`)。役割を確かめられない行に当たったら hold に倒す
+- **どの行にも当たらなければ**(キーが無いときも)、届け方は now で、送れるかは policy の `send:<種別>` で決まる(送り手で既定を変える固定の役割は無い)。役割を確かめられない行に当たったら hold に倒す
 - 判定は受け付け時(止めるものは承認を求めない)→ policy → 届ける直前(承認待ちの送信は、承認したあとにこの規則でもう一度決まる。`tb message flush` でも同じ)
 - hold の送信は宛先の入力に打ち込まず `inbox` 表に置き、送信は成功(終了コード 0、出力は `O-<n> held for <宛先> (I-<m>)`)。outbox の行は `sent` になり、`reason` に `→ inbox I-<m>` が残る。messages には種別 `hold` で残る
 - inbox に書けなかったときは終了コード 12 で送信者に知らせ、outbox は `queued` のまま(次の `tb message flush` で再び保留を試す。黙って捨てない)
