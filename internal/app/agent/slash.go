@@ -15,7 +15,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/transport"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/util"
-	"github.com/imohiyoko/herdrorchestrator/internal/message"
 )
 
 // スラッシュコマンドを agent に送る部品(tb slash と、その承認待ち L-<n> の承認後。ADR 0008)。
@@ -109,7 +108,6 @@ func (c *SlashCtx) LiveOf(name string) (herdr.Agent, bool) {
 
 // Resolve は 宛先を名前と除く理由の並びにする。
 func (c *SlashCtx) Resolve(all bool, self string, targets []string) []SlashTarget {
-	conductors := " " + strings.Join(message.ConductorNames(c.DB.DB, c.DB.Session), " ") + " "
 	var names []string
 	for _, a := range c.Live {
 		if a.Name != "" {
@@ -123,7 +121,7 @@ func (c *SlashCtx) Resolve(all bool, self string, targets []string) []SlashTarge
 			return
 		}
 		seen += n + " "
-		if n == self || strings.Contains(conductors, " "+n+" ") {
+		if n == self {
 			out = append(out, SlashTarget{n, "skip(excluded)"})
 			return
 		}

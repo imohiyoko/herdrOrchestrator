@@ -56,14 +56,14 @@ eq "working: outside the team, the global value (0 = unlimited) applies" "$(grep
 # ---- routes: 送り手のチームの行を全体より先に見る。team:<名前> は宛先のパターンに書ける
 torsn() { tosql "SELECT status || ' ' || reason FROM outbox WHERE id=(SELECT MAX(id) FROM outbox);"; }
 HERDR_PANE_ID=wT:p1 $TB send too-3 --kind task --text x >/dev/null 2>&1
-eq "routes: without team routes, a worker is refused by default" "$(torsn | cut -d' ' -f1-2)" "denied default:"
+eq "routes: without team routes, the default is now and the policy decides (ask)" "$(torsn | cut -d' ' -f1-2)" "pending default:"
 printf 'members = tow-*\nroutes = tow-* -> too-*\nroutes = !tow-* -> tocon\n' | $TB team set toweb >/dev/null
 HERDR_PANE_ID=wT:p1 $TB send too-3 --kind task --text x >/dev/null 2>&1
 eq "routes: the team line lets it through (then the policy decides)" "$(torsn | grep -c 'team:toweb tow-\* -> too-\* : task=now')" "1"
 HERDR_PANE_ID=wT:p1 $TB send tocon --kind task --text x >/dev/null 2>&1
 eq "routes: a ! line blocks" "$(torsn | grep -c 'team:toweb !tow-\* -> tocon : task=block')" "1"
 HERDR_PANE_ID=wO:p1 $TB send too-3 --kind task --text x >/dev/null 2>&1
-eq "routes: senders outside the team are not affected" "$(torsn | cut -d' ' -f1-2)" "denied default:"
+eq "routes: senders outside the team are not affected" "$(torsn | cut -d' ' -f1-2)" "pending default:"
 printf 'tocon -> team:toweb : task=hold\n' | $TB config set delivery >/dev/null
 HERDR_PANE_ID=wC:p1 $TB send tow-1 --kind task --text x >/dev/null 2>&1
 eq "routes: team:<name> as a target pattern in delivery" "$(torsn | grep -c 'delivery: tocon -> team:toweb : task=hold')" "1"

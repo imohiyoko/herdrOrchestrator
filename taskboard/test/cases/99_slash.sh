@@ -39,7 +39,7 @@ eq "slash: dry-run sends nothing" "$(sl_all) $(slsql "SELECT COUNT(*) FROM agent
 eq "slash: dry-run idle target would-send" "$(grep -c '^worker1 would-send' <<<"$out")" "1"
 eq "slash: busy targets skipped with the state" "$(grep -c '^worker2 skip(working)' <<<"$out") $(grep -c '^watcher skip(blocked)' <<<"$out")" "1 1"
 eq "slash: unsupported kind reported" "$(grep -c '^worker3 not-supported(kind=codex)' <<<"$out")" "1"
-eq "slash: conductor excluded, unknown name reported" "$(grep -c '^conductor skip(excluded)' <<<"$out") $(grep -c '^nobody skip(not found' <<<"$out")" "1 1"
+eq "slash: the report target is not special (no fixed role), unknown name reported" "$(grep -c '^conductor would-send' <<<"$out") $(grep -c '^nobody skip(not found' <<<"$out")" "1 1"
 
 # ---- 人の端末から --apply: idle の宛先にだけ送り、記録する
 : >"$FAKE_LOG"
@@ -98,9 +98,9 @@ eq "slash: --all held op targets *" "$(slsql "SELECT target||' '||status FROM ag
 eq "slash: --all cannot be approved with --always" "$(rc $TB agent-approve "$lid" --always) $(sl_all)" "1 0"
 before=$(slsql "SELECT COUNT(*) FROM agent_ops WHERE op='slash' AND target!='*';")
 out=$($TB agent-approve "$lid" 2>&1); r=$?
-eq "slash: approved --all sends to idle supported non-conductor agents" "$r $(sl_sent worker1 /mcp) $(sl_sent sweeper /mcp) $(sl_all)" "0 1 1 2"
-eq "slash: approved --all skips busy / unsupported / conductor" "$(grep -c '^worker2 skip(working)' <<<"$out") $(grep -c '^worker3 not-supported' <<<"$out") $(grep -c '^conductor skip(excluded)' <<<"$out")" "1 1 1"
-eq "slash: approved --all recorded per target and summarized" "$(($(slsql "SELECT COUNT(*) FROM agent_ops WHERE op='slash' AND target!='*';") - before)) $(slsql "SELECT status FROM agent_ops WHERE id=${lid#L-};")" "2 done"
+eq "slash: approved --all sends to idle supported agents (the report target too)" "$r $(sl_sent worker1 /mcp) $(sl_sent sweeper /mcp) $(sl_sent conductor /mcp) $(sl_all)" "0 1 1 1 3"
+eq "slash: approved --all skips busy / unsupported" "$(grep -c '^worker2 skip(working)' <<<"$out") $(grep -c '^worker3 not-supported' <<<"$out")" "1 1"
+eq "slash: approved --all recorded per target and summarized" "$(($(slsql "SELECT COUNT(*) FROM agent_ops WHERE op='slash' AND target!='*';") - before)) $(slsql "SELECT status FROM agent_ops WHERE id=${lid#L-};")" "3 done"
 lid=$(HERDR_PANE_ID=wS:p1 $TB slash mcp --all --apply 2>/dev/null | sed -n 's/^\(L-[0-9]*\) pending.*/\1/p')
 eq "slash: --all from an agent is held too" "${lid:+L} $(slsql "SELECT requested_by FROM agent_ops WHERE id=${lid#L-};")" "L sweeper"
 

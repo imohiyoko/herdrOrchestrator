@@ -289,12 +289,8 @@ func (n *Nudge) Run() ([]NudgeRow, error) {
 	wakeNames := n.wakeNames(wake)
 	wakeSQL := n.sqlList(wakeNames)
 	closed := n.St.SQLList("done", "cancelled")
-	// 移行: 設定 nudge がまだ無いあいだは、以前の既定の除外(指揮役・保護 protect)を保つ
+	// 移行: 設定 nudge がまだ無いあいだは、以前の既定の除外(保護 protect)を保つ
 	legacy := !has
-	var conds []string
-	if legacy {
-		conds = message.ConductorNames(n.DB, n.Session)
-	}
 	owners := map[string]bool{}
 	rs, err := n.DB.Query(`SELECT DISTINCT owner_agent FROM tasks WHERE status IN (` + wakeSQL + `) AND owner_agent IS NOT NULL AND owner_agent!=''`)
 	if err != nil {
@@ -353,10 +349,6 @@ func (n *Nudge) Run() ([]NudgeRow, error) {
 				continue
 			}
 			if legacy {
-				if slices.Contains(conds, owner) {
-					row(owner, "-", "skip", "指揮役(設定 nudge が無いあいだの以前の除外。tb config edit nudge で置くと対象になる)")
-					continue
-				}
 				if w, ok := n.protectReason(owner); ok {
 					row(owner, "-", "skip", "保護("+w+"。設定 nudge が無いあいだの以前の除外)")
 					continue

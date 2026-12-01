@@ -23,7 +23,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/transport"
-	"github.com/imohiyoko/herdrorchestrator/internal/message"
 )
 
 // 文脈が大きくなった待機中の agent に /compact を送る(tb compact-check。taskboard/lib/compact.sh)。LLM は使わない。
@@ -241,7 +240,6 @@ func compactCheck(env *app.Env, db *store.DB, who string, apply bool) (CompactRe
 	if who != "human" && !strings.HasPrefix(who, "system:") {
 		self = who
 	}
-	conductors := " " + strings.Join(message.ConductorNames(db.DB, db.Session), " ") + " "
 	excl := " " + ex + " "
 	j := approval.NewJudge(db.DB, db.Session)
 	for _, a := range live {
@@ -251,7 +249,7 @@ func compactCheck(env *app.Env, db *store.DB, who string, apply bool) (CompactRe
 		}
 		st, _ := a.AgentStatus.(string)
 		sid := a.AgentSession.Value
-		if strings.Contains(conductors, " "+name+" ") || strings.Contains(excl, " "+name+" ") || name == self {
+		if strings.Contains(excl, " "+name+" ") || name == self {
 			w.addf("%s - skip(excluded)", name)
 			continue
 		}

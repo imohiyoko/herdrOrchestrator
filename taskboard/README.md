@@ -312,7 +312,7 @@ tb message outbox [--status queued|sent|denied] [--json]
 ```
 
 - 送信者は `HERDR_PANE_ID` + `herdr agent list` から決まる(`--from` などはエラー)。宛先は herdr にいる agent 名だけ
-- 届けるか・保留するか・止めるかは設定 `delivery` の 1 つの表で決まる(次の節)。どの行にも当たらなければ「指揮官(既定の宛先と `projects` の値。`proposal` の行を除く)→ 誰にでも」だけ届け、ほかは止める
+- 届けるか・保留するか・止めるかは設定 `delivery` の 1 つの表で決まる(次の節)。どの行にも当たらなければ届け方は now で、送れるかは policy の `send:<種別>` で決まる(送り手によって既定を変える固定の役割は無い。止めたい送り手は policy に `@worker send:* * = deny` のように書く。ADR 0009)
 - 旧 `routes`(`routes.conf`)は互換で読む(残っていれば先にその行で経路を決める)。行はそのまま `delivery` に移せるので、移したら `tb config unset routes`
 - 届く文面は `[from: <名前> / <pane> / <task-id か -> / <kind> / O-<n>] <本文>`(確かめた返信は `/ O-<n> re O-<元>`)(1 行化、`[from:` の偽装は無効化、`TB_SEND_MAX` 字まで)
 - 宛先が `idle` / `done` 以外なら `outbox` に積み、`tb message flush` で古い順に届ける(同じ宛先の後続は追い越さない)
@@ -330,7 +330,7 @@ tb reminder nudge [--wake <分類|状態>[,...]] [--idle-min 15] [--max 3] [--js
 ```
 
 - **対象**: 既定は全員(固定の除外は無い)。除外は設定 `nudge` に 1 行 1 つ `ignore <@役割の glob | agent 名の glob>` と書く(人だけが `tb config edit nudge`。例は `config/nudge.conf.example`)。**宛先を明示した場合(`tb reminder nudge <agent 名の glob | @役割の glob> ...`)は ignore も適用しない**(指定が意思表示)。ほかの除外条件(下)は常に効く
-- **移行**: 設定 `nudge` が無い(ファイルも DB の行も無い)あいだは、以前の既定の除外(指揮役 = 既定の宛先と `projects` の値、保護 `protect`)をそのまま保つ。設定 `nudge` を置けば(空でも)全員が対象になり、除外は `ignore` の行だけで決まる。指揮役や保護された agent も除きたいときは、それらを `ignore` に書いてから置く(`--dry-run` で対象を確かめる)
+- **移行**: 設定 `nudge` が無い(ファイルも DB の行も無い)あいだは、保護 `protect` の agent だけを除く(報告先の agent を指揮役として除く固定の除外はもう無い。除きたいなら `ignore` に書く)。設定 `nudge` を置けば(空でも)全員が対象になり、除外は `ignore` の行だけで決まる。保護された agent も除きたいときは、それも `ignore` に書いてから置く(`--dry-run` で対象を確かめる)
 - **催促する状態(`wake`)**: 設定 `nudge` に `wake <分類 | 状態> ...` と書くと、その状態のチケットを握っている agent も催促する(複数行は足し合わせる)。分類の名前(`todo` / `active` / `review` / `blocked`)ならその分類の状態すべて、ほかは状態の名前(設定 `statuses`)。`wake` を書かなければ `active` だけ(今までどおり)。`wake` を書くなら `active` も書かないと作業中は催促しない。閉じた分類(`done` / `cancelled`)は書けない。例: `wake active todo review blocked`。実行ごとに変えたいとき(scheduler のジョブを agent や状態ごとに分けて、それぞれ `--idle-min` を変えるなど)は `tb reminder nudge --wake todo,review` のように渡すと、その実行だけ設定の `wake` の代わりに使う(カンマ区切り・複数回は足し合わせる。ignore と移行は設定のまま。閉じた分類や、今の分類にも状態にも無い名前は使い方の誤り(終了コード 2))。着手前(todo の分類)のチケットには「止まっています・続きを」ではなく、`tb claim` で着手するよう促す文面(設定 `messages` の `nudge.start`)を送る
 - **設定の検査**: `tb config set nudge` / `edit nudge` は、`ignore <パターン>` / `wake <名前> ...` の形でない行、閉じた状態、今の分類にも状態にも無い名前があれば書かない(あとで設定 `statuses` から外した名前は、実行時に当たらないだけで止めない)。`@役割` の ignore で役割を確かめられない agent は、送らずに skip する
 - **`--pool`**: チケットを握っていない agent に、自分の team ラベル(`team:<x>`。領域の役割 `domain-<x>` から決め、無ければ名前の接尾辞 `-lead` を除いたもの。本人から決まらなければ組織図(設定 `org`)で上司をたどり、最初に team が決まる上司のもの)の担当なし `todo` を、優先度順(highest→lowest、同順位は古い順)の先頭 1 件取りに行かせる。文面には `tb claim <ID> --owner <本人> --session <本人の session>` を入れる。同じ回で同じ候補を案内するのは 1 人だけ。自分が担当の `todo`・`review`・`blocked`(と、`wake` に無くても active)がある agent、アラート・提案のチケット、先行チケット待ちの todo は対象にしない
@@ -361,7 +361,7 @@ coordinator -> assistant : info=hold answer=hold task=now
 
 - パターンは routes と同じ(glob と `@<役割>`)。種別は `task` / `info` / `answer`、`*` はそれ以外の全部。送信者と宛先が一致し、その種別(無ければ `*`)を書いた最初の行で決まる。どの行にも当たらなければ now
 - `:` の無い行は全種別(reply も)now、行頭 `!` は全種別 block
-- **どの行にも当たらなければ**(キーが無いときも)、送信者が指揮官なら now、ほかは止める(終了コード 4、`O-<n> denied`)。役割を確かめられない行に当たったら hold に倒す
+- **どの行にも当たらなければ**(キーが無いときも)、届け方は now で、送れるかは policy の `send:<種別>` で決まる(送り手で既定を変える固定の役割は無い)。役割を確かめられない行に当たったら hold に倒す
 - 判定は受け付け時(止めるものは承認を求めない)→ policy → 届ける直前(承認待ちの送信は、承認したあとにこの規則でもう一度決まる。`tb message flush` でも同じ)
 - hold の送信は宛先の入力に打ち込まず `inbox` 表に置き、送信は成功(終了コード 0、出力は `O-<n> held for <宛先> (I-<m>)`)。outbox の行は `sent` になり、`reason` に `→ inbox I-<m>` が残る。messages には種別 `hold` で残る
 - inbox に書けなかったときは終了コード 12 で送信者に知らせ、outbox は `queued` のまま(次の `tb message flush` で再び保留を試す。黙って捨てない)
@@ -545,7 +545,7 @@ tb agent-approve L-<n> [--always] / tb agent-reject L-<n>      # 人だけ
 - **再起動**(`tb agent-restart <名前> [--prompt P]`): MCP の接続が切れた agent を、pane を閉じて `claude --resume` で同じ会話に戻して張り直す。killable の代わりに次の安全条件を全部見る
   (`--force` は無い): 現在の herdr セッションで動いている / herdr の状態が `idle` か `done`(`working`・`blocked` は拒否) / in_progress のタスクを持たない
   (持つときは `--prompt` の再開メモがあるときだけ) / session と cwd が台帳にあり会話を再開できる(だめなら止めずに拒否) / 動作中が `max_running_agents` を超えない。
-  人はいつでも実行できる。agent の pane からは自分自身と指揮官を除き、`agent:stop:<名前>` と `agent:revive:<名前>` が**両方 allow** のときだけ(それ以外は何もせず終了コード 4。承認待ちには積まない)。
+  人はいつでも実行できる。agent の pane からは自分自身を除き、`agent:stop:<名前>` と `agent:revive:<名前>` が**両方 allow** のときだけ(それ以外は何もせず終了コード 4。承認待ちには積まない)。
   `--prompt` が無ければ「MCP を再接続した。前の作業を続け、MCP のツールが使えることを確かめ、まだなら tb comment で報告」という既定の一文を送る(準備完了を待ち、受け付けられたかも確かめる)。
   復活に失敗したら停止のまま残し、`tb agent-revive <名前> [--fresh]` を出して 0 以外で終わる(新しい会話は勝手に作らない)。
   `agent_ops` には op=revive、args.restart=1 の 1 行で、依頼者・停止と復活の結果・session が変わらなかったか・所要秒を残す。再開したが最初の指示を確認できないときは終了コード 10
@@ -567,7 +567,7 @@ tb model-set <名前 | @役割 | --all> --reset [--dry-run]
 - **仕組み**: idle / done の agent だけを、止めて同じ会話を `--model <モデル>` 付きで復活させる。ユーザー単位の設定(`~/.claude/settings.json` など)は変えない。
   Claude Code の会話中の `/model` は、選んだモデルをユーザー単位の既定として保存し、以後に起動するすべての agent に効いてしまうので使わない。
   切り替えると、その会話のプロンプトキャッシュは使えなくなる(切り替えた直後の 1 回は費用が大きい)。そのことを 1 行で出す
-- **1 体ごとに 1 行**: `changed (…)` / `skipped (理由)` / `not supported (…)` / `pending L-<n>`。working・blocked は飛ばす。実行した本人と指揮官は対象から外す。
+- **1 体ごとに 1 行**: `changed (…)` / `skipped (理由)` / `not supported (…)` / `pending L-<n>`。working・blocked は飛ばす。実行した本人は対象から外す(報告先の agent も特別扱いしない。外したい相手は policy の agent:model の行で決める)。
   止まっている agent は台帳のモデルだけを変える(次の `tb agent-revive` から効く)
 - **kind ごとの方法**: `internal/tbcli/modelset.go` の kind ごとの方法。いまは claude だけ(revive)。方法の無い kind は何も変えず `not supported`(終了コード 12)
 - **承認**: 操作名は `agent:model:<名前>`(既定 ask。`agent:model:@worker = allow` のように役割でも書ける)。agent の pane からは allow のときだけ実行し、ask なら `L-<n>` で人の承認待ち。
@@ -742,7 +742,7 @@ tb slash mcp --all --apply              # 全 agent。L-<n> を積むだけで�
 ```
 
 - 送れるのは許可リスト(`config/slash.conf`。無ければ `slash.conf.example`、`tb config` で DB に置ける)に `allow` で載っているコマンドだけ。載っていない名前と `deny` の行(`/model` など、ユーザーの既定も変わる副作用の大きいもの)は送らない。呼び出す側は引数を足せない(固定の引数だけ)
-- 宛先は agent 名・`@<役割>`・`--all`。いまの herdr セッションの agent だけ。実行者自身と指揮官は常に除く。idle/done でない agent は理由つきで飛ばす。kind が対応していなければ `not-supported`
+- 宛先は agent 名・`@<役割>`・`--all`。いまの herdr セッションの agent だけ。実行者自身は常に除く(報告先の agent も特別扱いしない)。idle/done でない agent は理由つきで飛ばす。kind が対応していなければ `not-supported`
 - 承認: 人の端末からはそのまま送る。agent の pane からは policy の `agent:slash:<コマンド>`(対象は宛先。`@<役割>` も可、既定 ask)を見て、ask なら宛先ごとに `L-<n>`(終了コード 20)
 - 送り方は `tb compact-check` と同じ(状態を見直してから送り、受け付けを確かめる)。確認はコマンドごと: `busy` は動き出したか(動かなければ Enter を 1 回だけ補う)、`screen` は Enter を補わずに画面を読み、エラーの行(`Unknown command` / `Error:` / `failed`)や成功の印を見る
 - 記録は `agent_ops`(op=slash。宛先・依頼者・時刻・結果)。画面の出力は 200 字以内の状態の 1 行だけで、本文は残さない(`tb agent-ops` で見る)
@@ -971,7 +971,7 @@ tb が `herdr agent prompt` で送ろうとしたものは、結果にかかわ�
 設定 `projects`(`project=指示役の agent 名` の行。下の「設定」の順で引く)に書く。
 
 - `*=<名前>` は既定の宛先。書いていない project と、project に属さない観測(`tb digest` のアラート・spawn・scheduler の観測、アラートの解析結果)はここへ送る。`*` の行も無ければ宛先が決まらず、送らずに pending に残す(コードに既定の名前は無い。setup で `*` を書く)
-- `proposal=<名前>` は改善提案(`tb proposal`)の宛先と、提案チケットの担当。無ければ `*` の行の名前。この名前は指揮官(下の delivery の既定・nudge の除外)には数えない
+- `proposal=<名前>` は改善提案(`tb proposal`)の宛先と、提案チケットの担当。無ければ `*` の行の名前。報告の宛先を決めるだけで、権限や送信の既定には関わらない
 
 `report` は宛先の状態を `herdr agent get` で見て、`idle` / `done` のときだけ送る。
 `working` / `blocked` のほか、`unknown` や取得失敗でも送らない(既定は「割り込まずに pending に積む」)。

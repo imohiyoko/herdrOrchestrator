@@ -167,10 +167,11 @@ o=$(ac_send conductor w1 'eight')
 eq "approve --always: rule then sent" "$(acerr $TB approve "O-$o" --always; grep -c '^\* send:task w1 = allow' "$TB_POLICY")" $'send:task:w1 = allow(今後は承認なし)\nO-8 approved and sent to w1\nrc=0\n1'
 printf '* -> *\n' >"$TB_DELIVERY"
 o=$(ac_send w1 lead1 'from a worker')
+printf 'w1 -> * : *=block\n' >"$TB_DELIVERY"   # 承認のあとに経路が block になった(送り手で既定を変える固定の役割は無い)
+eq "approve: a delivery block row after the approval still blocks" "$(acerr $TB approve "O-$o"; acsql "SELECT status||' '||reason FROM outbox WHERE id=$o;" | acts)" $'O-9 approved but blocked by lead1\nrc=0\ndenied delivery: * -> * : task=now / 認可: 既定 ask / risk: allow(参考。score 0/2) / 人が承認 TS / delivery: w1 -> * : task=block → blocked'
 rm -f "$TB_DELIVERY"
-eq "approve: default deny for a non-conductor" "$(acerr $TB approve "O-$o"; acsql "SELECT status||' '||reason FROM outbox WHERE id=$o;" | acts)" $'O-9 approved but blocked by lead1\nrc=0\ndenied delivery: * -> * : task=now / 認可: 既定 ask / risk: allow(参考。score 0/2) / 人が承認 TS / default: w1 は指揮官ではない(worker からの報告は tb comment、依頼はチケットを使う) → blocked'
 o=$(ac_send conductor w2 'nine')
-eq "reject" "$(acerr $TB approval reject "O-$o"; acsql "SELECT status||' '||reason FROM outbox WHERE id=$o;" | acts)" $'O-10 rejected\nrc=0\ndenied default: conductor conductor / 認可: 既定 ask / risk: ask(参考。score 3/2) [unknown:sender.role +ask sender.role が不明(設定 ask); unknown:sender.model +1 sender.model が不明(設定 risk:1); R-06 +2 宛先が停止中] / 人が却下 TS'
+eq "reject" "$(acerr $TB approval reject "O-$o"; acsql "SELECT status||' '||reason FROM outbox WHERE id=$o;" | acts)" $'O-10 rejected\nrc=0\ndenied default: 経路の行が無い(now。送れるかは policy) / 認可: 既定 ask / risk: ask(参考。score 3/2) [unknown:sender.role +ask sender.role が不明(設定 ask); unknown:sender.model +1 sender.model が不明(設定 risk:1); R-06 +2 宛先が停止中] / 人が却下 TS'
 eq "reject: twice" "$(acerr $TB reject "O-$o")" $'tb: O-10 は承認待ちではありません\nrc=1'
 eq "approve: not pending" "$(acerr $TB approve "O-$o")" $'tb: O-10 は承認待ちではありません(denied)\nrc=1'
 

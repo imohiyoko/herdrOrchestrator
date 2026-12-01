@@ -55,3 +55,20 @@ rev1     gh:merge    my-org/app = ask
 | 設定を読めないときは deny | `internal/kernel/perms` | fail-closed |
 
 一方、`git:push-force`・`gh:api`・`gh:secret-*`・`gh:auth-*`・`approve:*`・`policy:*`・`agent:flag` などの既定 deny は **既定の表の値** なので、この ADR で役割・個別の行から allow にできる。強制 push や token を出せる操作は危ないので、許すなら主体と対象(`owner/repo`)を絞って書く。
+
+## 追記(2026-12-01): 固定の役割(指揮官)をなくす
+
+人の依頼「固定ロールの概念は消したい。スキルで構築する時の目安にはしても固定ロールは全部消す」。設定 `projects` に書いた報告の宛先(いわゆる指揮官)を、コードが特別な役割として扱っていた箇所を消した。`projects` は報告の宛先を決めるだけになる。
+
+| 前の振る舞い | 今 |
+|---|---|
+| delivery / routes のどの行にも当たらなければ、指揮官からの送信だけ届け、ほかは止める(`default: <送り手> は指揮官ではない`) | 届け方は now。送れるかは policy の `send:<種別>`(既定の表: info・answer は allow、task は ask)。止めたい送り手は policy に書く(例: `@worker send:* * = deny`) |
+| agent から指揮官は再起動できない(`tb agent-restart`・レシピの stop / revive。許可があっても) | policy の `agent:stop` / `agent:revive` だけで決める。守りたい agent は policy の deny か `protect` |
+| `tb model-set` / `tb slash` / `tb compact-check` の一括で指揮官を除く | 除かない。外したい相手は policy の行か、各コマンドの除外の設定 |
+| `tb agent shed` の候補から指揮官を除く | `protect` の agent だけ除く |
+| 設定 nudge が無いあいだは指揮官を催促しない | 除かない(`protect` は今までどおり除く) |
+| 文面の識別子 `send.denied.default` | 使われないので消した |
+
+**振る舞いが緩くなる所**: 経路の行を書いていない環境では、指揮官以外の agent も、既定の表どおり info・answer を誰にでもすぐ送れ、task は承認待ちになる。前と同じにするなら policy に、止める役割の deny の行を書く。
+
+役割の名前(conductor・worker など)は、スキルで組織を作るときの目安として例(`setup/examples`)に残す。コードはどの役割の名前も特別に扱わない。

@@ -35,10 +35,11 @@ ms_reset; eq "model-set: same model again → skipped, rc 1, nothing closed" "$(
 ms_reset; out=$($TB model-set worker1 opus --dry-run)
 eq "model-set --dry-run: plan only" "$(grep -c '^worker1 would change (sonnet -> opus' <<<"$out") $(grep -c 'dry-run: 何も変えていません' <<<"$out") $(grep -c '^pane-close\|^start' "$FAKE_LOG") $(ms_model worker1)" "1 1 0 sonnet"
 
-# ---- 作業中は飛ばす。指揮官と自分自身は除く
+# ---- 作業中は飛ばす。自分自身は除く(報告先の agent を特別扱いする固定の役割は無い)
 ms_reset; out=$($TB model-set worker2 opus 2>&1; echo "rc=$?")
 eq "model-set: working agent skipped with the reason" "$(grep -c '^worker2 skipped (working' <<<"$out") $(tail -1 <<<"$out") $(grep -c '^pane-close' "$FAKE_LOG")" "1 rc=1 0"
-eq "model-set: conductor excluded" "$($TB model-set conductor opus 2>&1 | grep -c '^conductor skipped (指揮官は')" "1"
+ms_reset; out=$($TB model-set conductor opus 2>&1; echo "rc=$?")
+eq "model-set: the report target is not excluded by a fixed role" "$(grep -c '^conductor changed' <<<"$out") $(grep -c '指揮官' <<<"$out") $(tail -1 <<<"$out") $(ms_model conductor)" "1 0 rc=0 opus"
 eq "model-set: caller excluded" "$(HERDR_PANE_ID=wW:p1 $TB model-set worker1 opus 2>&1 | grep -c '^worker1 skipped (自分自身は')" "1"
 eq "model-set: unknown agent → 1" "$(rc $TB model-set nobody opus)" "1"
 eq "model-set: bad model name → 2" "$(rc $TB model-set worker1 'x;y')" "2"
@@ -83,7 +84,7 @@ ms_reset; export FAKE_AGENTS="[$MS_C,$(ms_ag worker1 wW:p1 idle s1),$(ms_ag work
 n0=$(mssql "SELECT COUNT(*) FROM agent_ops WHERE status='pending';")
 out=$($TB model-set --all opus 2>&1; echo "rc=$?")
 eq "model-set --all: held for approval even for a human, nothing changed" "$(tail -1 <<<"$out") $(grep -c 'pending L-' <<<"$out") $(grep -c '^pane-close' "$FAKE_LOG") $(ms_model worker1)" "rc=20 4 0 sonnet"
-eq "model-set --all: conductor excluded" "$(grep -c '^conductor skipped' <<<"$out") $(( $(mssql "SELECT COUNT(*) FROM agent_ops WHERE status='pending';") - n0 ))" "1 4"
+eq "model-set --all: the report target is not excluded (already opus from the earlier change)" "$(grep -c '^conductor skipped (すでに opus)' <<<"$out") $(( $(mssql "SELECT COUNT(*) FROM agent_ops WHERE status='pending';") - n0 ))" "1 4"
 eq "model-set --all --dry-run: plan only" "$($TB model-set --all opus --dry-run | grep -c 'would hold for approval') $(( $(mssql "SELECT COUNT(*) FROM agent_ops WHERE status='pending';") - n0 ))" "4 4"
 mssql "UPDATE agent_ops SET status='rejected' WHERE status='pending';"
 

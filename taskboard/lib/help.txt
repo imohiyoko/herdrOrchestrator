@@ -90,7 +90,7 @@ tb reminder nudge [<宛先> ...] [--pool] [--dry-run] [--wake <分類|状態>[,.
          <宛先>: agent 名の glob か @役割の glob(複数は和集合)。明示した宛先には ignore を適用しない。当たる agent がいなければ skip の行を出す
          --wake: この実行で催促するチケットの状態(分類 todo/active/review/blocked か状態の名前。カンマ区切り・複数回は足し合わせる)。設定 nudge の wake の代わりに使い、ignore は設定のまま。scheduler のジョブごとに状態と --idle-min を分けるときに使う
          --pool: チケットを握っておらず、担当の todo/active/review/blocked も無い agent に、自分の team ラベル(team:<x>。役割 domain-<x> → 名前の -lead → 組織図の上司の順で決める)の担当なし todo を優先度順に 1 件取りに行かせる(同じ回で同じ候補は 1 人だけ)
-         飛ばす: working / blocked・設定 nudge の ignore(設定 nudge が無いあいだは以前どおり指揮役・保護 protect)・人の返事待ち(未対応の question/blocked。そのチケットだけ外し、残りが無ければ agent ごと)・先行チケット待ち・delivery が now でない・この休みで催促済み・同じチケットで --max 回催促済み
+         飛ばす: working / blocked・設定 nudge の ignore(設定 nudge が無いあいだは以前どおり保護 protect)・人の返事待ち(未対応の question/blocked。そのチケットだけ外し、残りが無ければ agent ごと)・先行チケット待ち・delivery が now でない・この休みで催促済み・同じチケットで --max 回催促済み
          複数を握っていれば active を先に、優先度の高い 1 枚を名指しし、ほかの active は todo に戻すよう書く。出力は agent チケット 結果(sent|would|skip|held|blocked) 理由
   別名(古い名前): tb nudge 
 tb message outbox [--status pending|queued|sent|denied] [--json]
@@ -139,7 +139,7 @@ tb recipe history [<名前>] [--json]   登録の変更(時刻 名前 add|update
   別名(古い名前): tb recipe-history
 tb recipe run <名前> [--target A] [--task T-..] [--dry-run] [<名前>=<値> ...]   汎用の入口。判定は recipe:<名前>:<対象>(既定の対象は依頼者。人の端末は --target が要る)、続けて部品ごと
   別名(古い名前): tb recipe-run
-         (人だけの部品は agent から止まる。部品の操作名も policy で判定。agent から指揮官は止めない)。全部を判定してから、依頼者が agent で pane の外で行う部品があれば
+         (人だけの部品は agent から止まる。部品の操作名も policy で判定。報告先の agent も特別扱いしない)。全部を判定してから、依頼者が agent で pane の外で行う部品があれば
          検査済みの並びだけを待ち行列に置く(R-<n> queued。外の実行役 tb recipe-runner が実行する)。人の依頼と、外の部品が無い並びはその場で実行する。記録は tb events(recipe_run / recipe_step / recipe_end)
          定期ジョブ(SCHED_JOB)からはジョブの持ち主(OWNER → SCHED_OWNER)の権限で判定し、持ち主が無ければ実行しない
          終了コード 0=済んだ・置いた 1=途中の部品が失敗(残りは続行しない)2=使い方 4=実行しない(未登録・検査を通らない・人だけ・まだ実行できない部品・持ち主の無い定期ジョブ)20=人の承認が要る
@@ -239,7 +239,7 @@ tb agent kinds   kind(claude / codex / gemini)ごとの対応項目の表(起動
   別名(古い名前): tb agent-kinds
 tb agent restart <名前> [--prompt P]   MCP が切れた agent の復旧: 停止 + 同じ会話での復活。idle/done で in_progress のタスクが無いときだけ
   別名(古い名前): tb agent-restart
-         (持つなら --prompt の再開メモが要る)。人はいつでも。agent からは agent:stop と agent:revive が両方 allow の名前だけ(自分・指揮官は不可)。--force は無い
+         (持つなら --prompt の再開メモが要る)。人はいつでも。agent からは agent:stop と agent:revive が両方 allow の名前だけ(自分は不可)。--force は無い
          終了コード: 0 再起動済み 1 拒否・前提違い 4 上限・許可なし 10 再開したが最初の指示を確認できない 11 herdr の失敗
 tb agent model set <名前|@役割|--all> <モデル> [--dry-run]   idle/done の agent を止めて同じ会話を --model 付きで復活(--all は人の承認待ち。policy の agent:model <名前>)
   別名(古い名前): tb model-set
@@ -252,7 +252,7 @@ tb agent compact check [--dry-run] [--apply]   idle/done で文脈が大きい a
   別名(古い名前): tb compact-check
 tb agent slash <コマンド> <agent 名|@役割>... [--apply]   許可リスト(config/slash.conf)のスラッシュコマンドを idle/done の agent に送る(既定 dry-run)。
   別名(古い名前): tb slash
-         自分と指揮官は除く。agent からは policy の agent:slash:<コマンド> <宛先>(ask なら Q-<n>、deny なら送らない)。記録は agent_ops(op=slash)
+         自分は除く。agent からは policy の agent:slash:<コマンド> <宛先>(ask なら Q-<n>、deny なら送らない)。記録は agent_ops(op=slash)
 tb agent slash <コマンド> --all [--apply]   全 agent へ。--apply しても Q-<n> を積むだけで、人が tb approval approve するまで送らない
   別名(古い名前): tb slash
 tb agent slash --list   許可リストを出す(deny の行は送らない)

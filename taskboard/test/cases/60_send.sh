@@ -13,7 +13,9 @@ eq "send: conductor → worker (no routes.conf) sent" "$r|$out" "0|O-1 sent to w
 eq "send: fixed label, one line" "$(grep '^prompt' "$FAKE_LOG" | tail -1)" "$(printf 'prompt worker1\t[from: conductor / wC:p1 / %s / task / O-1] 調べて 二行目' "$st")"
 eq "send: project conductor allowed by default" "$(HERDR_PANE_ID=wP:p1 rc $TB send worker2 --kind info --text hi)" "0"
 n=$(prompts)
-eq "send: worker → worker denied by default (exit 4)" "$(HERDR_PANE_ID=wW:p1 rc $TB send worker2 --text 'do X')" "4"
+# 送り手で既定を変える固定の役割(指揮官)は無い。worker を止めるのも policy の行(ADR 0009 の層: worker* が * を上書き)
+printf '* * * = allow\nworker* send:* * = deny\n' >"$TMP/send-deny.conf"
+eq "send: worker → worker is refused by a policy row, not by a fixed role (exit 4)" "$(TB_POLICY_A=$TMP/send-deny.conf HERDR_PANE_ID=wW:p1 rc $TB send worker2 --text 'do X')" "4"
 eq "send: denied is recorded, not sent" "$(prompts) $(ssql "SELECT status FROM outbox ORDER BY id DESC LIMIT 1;")" "$n denied"
 eq "send: --from rejected" "$(HERDR_PANE_ID=wW:p1 rc $TB send worker2 --from conductor --text x)" "2"
 eq "send: no pane → exit 3, not saved" "$(HERDR_PANE_ID= rc $TB send worker1 --text x) $(ssql "SELECT COUNT(*) FROM outbox;")" "3 3"

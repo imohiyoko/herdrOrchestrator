@@ -22,11 +22,11 @@ eq "projects *: an unlisted project goes to the * line, not conductor" "$(lastp)
 : >"$FAKE_LOG"; HERDR_PANE_ID=wwk1:p1 $TB comment "$t2" --kind question --text q >/dev/null 2>&1
 eq "projects *: the project's own line wins over *" "$(lastp)" "prompt rnx-lead"
 
-# 送信の既定の規則: 指揮官 = 既定の宛先と projects の値(proposal は除く)
+# 送信の既定: 経路の行が無ければ now。報告先(projects の値)を送り手として特別扱いする固定の役割は無い(送れるかは policy)
 eq "delivery default: the * lead sends" "$(HERDR_PANE_ID=wlead1:p1 rc $TB send wk1 --kind info --text hi)" "0"
-eq "delivery default: conductor is no longer a lead once * is set" "$(HERDR_PANE_ID=wconductor:p1 rc $TB send wk1 --kind info --text hi)" "4"
-eq "delivery default: an earlier * line is not a lead (the last * wins)" "$(HERDR_PANE_ID=wold-lead:p1 rc $TB send wk1 --kind info --text hi)" "4"
-eq "delivery default: the proposal handler is not a lead" "$(HERDR_PANE_ID=wcfg1:p1 rc $TB send wk1 --kind info --text hi)" "4"
+eq "delivery default: any sender goes to the policy, not to a fixed lead" "$(HERDR_PANE_ID=wconductor:p1 rc $TB send wk1 --kind info --text hi)" "0"
+eq "delivery default: an earlier * line does not matter for sending" "$(HERDR_PANE_ID=wold-lead:p1 rc $TB send wk1 --kind info --text hi)" "0"
+eq "delivery default: the proposal handler sends like anyone else" "$(HERDR_PANE_ID=wcfg1:p1 rc $TB send wk1 --kind info --text hi)" "0"
 
 # 提案: proposal=<名前> が宛先・担当・閉じる者
 : >"$FAKE_LOG"
@@ -67,7 +67,7 @@ printf 'rnx=rnx-lead\n' >"$TB_CONFIG"; : >"$TB_POLICY_G"
 : >"$FAKE_LOG"; out=$(HERDR_PANE_ID=wwk1:p1 $TB comment "$t1" --kind question --text q2 2>&1)
 eq "no * line: a report has no destination, is not sent to conductor and says what to write" "$(grep -c '^prompt' "$FAKE_LOG") $(grep -c '設定 projects に \*=<名前>' <<<"$out")" "0 1"
 eq "no * line: the project's own line still works" "$(: >"$FAKE_LOG"; HERDR_PANE_ID=wwk1:p1 $TB comment "$t2" --kind question --text q3 >/dev/null 2>&1; lastp)" "prompt rnx-lead"
-eq "no * line: conductor is not a lead by its name" "$(HERDR_PANE_ID=wconductor:p1 rc $TB send wk1 --kind info --text hi)" "4"
+eq "no * line: conductor has no special role by its name (policy decides)" "$(HERDR_PANE_ID=wconductor:p1 rc $TB send wk1 --kind info --text hi)" "0"
 eq "no * line: hr is not the proposal handler by its name" "$(: >"$FAKE_LOG"; HERDR_PANE_ID=waud1:p1 $TB proposal --role - --title t2 --text x 2>/dev/null; grep -c '^prompt' "$FAKE_LOG")" "$(printf 'P-2 saved-undelivered\n0')"
 printf '*=lead1\n' >"$TB_CONFIG"
 eq "proposal: without a proposal= line it goes to the * line" "$(: >"$FAKE_LOG"; HERDR_PANE_ID=waud1:p1 $TB proposal --role - --title t3 --text x; lastp)" "$(printf 'P-3 delivered\nprompt lead1')"

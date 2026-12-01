@@ -70,9 +70,12 @@ export FAKE_AGENTS="[$(bag coordinator),$(bag reviewer),$(bag worker1),$(bag wor
 $TB agents >/dev/null 2>&1
 eq "merged: a line without ':' allows every kind" "$(BC send worker2 --kind info --text a | tail -1) $(BW send coordinator --kind info --text up | tail -1)" "O-14 sent to worker2 O-15 sent to coordinator"
 eq "merged: '!' line blocks (before the allow line)" "$(BC send setup1 --text s 2>/dev/null; echo "rc=$?") $(bsql "SELECT reason LIKE 'delivery: !coordinator -> setup* : task=block%' FROM outbox WHERE id=16;")" "$(printf 'O-16 blocked by setup1\nrc=4') 1"
-eq "merged: no matching line and not a conductor → denied (as before routes.conf)" "$(BW send worker2 --text x 2>/dev/null | tail -1) $(bsql "SELECT reason LIKE 'default: worker1 は指揮官ではない%' FROM outbox WHERE id=17;")" "O-17 denied 1"
+# 経路の行が無ければ届け方は now で、送れるかは policy が決める(送り手で既定を変える固定の役割は無い)
+eq "merged: no matching line → now; policy decides (here * * * = allow)" "$(BW send worker2 --text x 2>/dev/null | tail -1) $(bsql "SELECT reason LIKE 'default: 経路の行が無い%' FROM outbox WHERE id=17;")" "O-17 sent to worker2 1"
 printf '' >"$TB_DELIVERY"
-eq "merged: empty table → conductor only" "$(BC send worker1 --text y | tail -1) $(BW send reviewer --text z 2>/dev/null | tail -1)" "O-18 sent to worker1 O-19 denied"
+printf '* * * = allow\n@worker send:* * = deny\n' >"$TB_POLICY_A"
+eq "merged: empty table → a policy row refuses the workers" "$(BC send worker1 --text y | tail -1) $(BW send reviewer --text z 2>/dev/null | tail -1)" "O-18 sent to worker1 O-19 denied"
+printf '* * * = allow\n' >"$TB_POLICY_A"
 unset TB_DELIVERY
 
 export TB_CONFIG=${_bl_saved[0]} TB_ROUTES=${_bl_saved[1]} TB_POLICY_A=${_bl_saved[2]}

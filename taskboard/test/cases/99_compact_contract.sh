@@ -29,7 +29,7 @@ eq "compact: bad arg" "$(ccerr $TB compact-check --nope)" $'tb: compact-check: �
 eq "compact: no config" "$(rm -f "$TB_COMPACT_CONF"; ccerr $TB compact-check)" $'compact-check: disabled (config/compact.conf の enabled = 1 で有効)\nrc=0'
 printf '# c\nenabled = 0\n' >"$TB_COMPACT_CONF"
 eq "compact: disabled" "$(ccerr $TB compact-check --apply)" $'compact-check: disabled (config/compact.conf の enabled = 1 で有効)\nrc=0'
-eq "compact: env enables" "$(TB_COMPACT_ENABLED=1 ccerr $TB compact-check | head -3)" $'conductor - skip(excluded)\nbig 200300 would-compact(dry-run)\ntop 160000 would-compact(dry-run)'
+eq "compact: env enables" "$(TB_COMPACT_ENABLED=1 ccerr $TB compact-check | head -3)" $'conductor - skip(no transcript usage)\nbig 200300 would-compact(dry-run)\ntop 160000 would-compact(dry-run)'
 printf 'enabled = 1 # on\nthreshold_tokens = 150000\nmin_interval_sec = 600\nexclude = skipme conductor\n' >"$TB_COMPACT_CONF"
 eq "compact: bad threshold" "$(TB_COMPACT_THRESHOLD_TOKENS=1e5 ccerr $TB compact-check)" $'tb: compact.conf の threshold_tokens / min_interval_sec は 0 以上の整数\nrc=1'
 eq "compact: bad interval" "$(printf 'enabled=1\nmin_interval_sec = -1\n' >"$TMP/cc2.conf"; TB_COMPACT_CONF=$TMP/cc2.conf ccerr $TB compact-check)" $'tb: compact.conf の threshold_tokens / min_interval_sec は 0 以上の整数\nrc=1'
@@ -41,7 +41,7 @@ eq "compact: apply" "$(ccerr $TB compact-check --apply)" $'conductor - skip(excl
 eq "compact: sent" "$(grep '^prompt ' "$FAKE_LOG")" $'prompt big\t/compact\nprompt top\t/compact\nprompt nulls\t/compact\nprompt led\t/compact'
 eq "compact: apply again is held by min_interval" "$(ccerr $TB compact-check --apply | grep -v ' - ' | sed 's/compacted [0-9]*s ago/compacted Ns ago/')" $'big 200300 skip(compacted Ns ago, min_interval 600s)\ntop 160000 skip(compacted Ns ago, min_interval 600s)\nnulls 170000 skip(compacted Ns ago, min_interval 600s)\nsmall 10 skip(below threshold 150000)\nled 180000 skip(compacted Ns ago, min_interval 600s)\ndone 190000 skip(approval: agent:compact:done is ask; add \'* agent:compact * = allow\' to policy)\nrc=0'
 printf 'enabled = 1\nmin_interval_sec = 0\nexclude =\n' >"$TB_COMPACT_CONF"
-eq "compact: send fails" "$(FAKE_PROMPT_RC=3 ccerr $TB compact-check --apply | grep -E '^(big|conductor|skipme) ')" $'conductor - skip(excluded)\nbig 200300 skip(busy or send failed)\nskipme - skip(no transcript usage)'
+eq "compact: send fails" "$(FAKE_PROMPT_RC=3 ccerr $TB compact-check --apply | grep -E '^(big|conductor|skipme) ')" $'conductor - skip(no transcript usage)\nbig 200300 skip(busy or send failed)\nskipme - skip(no transcript usage)'
 eq "compact: not started" "$(TB_PROMPT_VERIFY_SEC=1 ccerr $TB compact-check --apply | grep -E '^(big|top) ')" $'big 200300 sent (処理の開始を確認できない。pane を見てください)\ntop 160000 sent (処理の開始を確認できない。pane を見てください)'
 eq "compact: started" "$(FAKE_PROMPT_MODE=work TB_PROMPT_VERIFY_SEC=1 ccerr $TB compact-check --apply | grep -E '^big '; rm -f "$FAKE_LOG.working")" $'big 200300 sent'
 eq "compact: tail fallback" "$(COMPACT_TAIL_BYTES=20 ccerr $TB compact-check | grep -E '^(big|top) ')" $'big 200300 would-compact(dry-run)\ntop 160000 would-compact(dry-run)'

@@ -12,7 +12,6 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/approval"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
-	"github.com/imohiyoko/herdrorchestrator/internal/message"
 	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
 
@@ -159,7 +158,7 @@ func restartArgs(in RestartReq) string {
 	return jsonArgs(kv...)
 }
 
-// restartGate は再起動の門: 承認待ちにはしない。agent からは、自分・指揮官でなく、
+// restartGate は再起動の門: 承認待ちにはしない。agent からは、自分でなく、
 // policy の agent:stop と agent:revive が両方 allow のときだけ(だめなら却下の行を残して 4)。上限を既に超えていれば 4。
 func restartGate(_ context.Context, env *app.Env, who string, v any) app.Decision {
 	in := v.(RestartReq)
@@ -174,12 +173,9 @@ func restartGate(_ context.Context, env *app.Env, who string, v any) app.Decisio
 			why := ""
 			if who == in.Name {
 				why = "自分自身は再起動できません"
-			} else {
-				for _, n := range message.ConductorNames(db.DB, db.Session) {
-					if n == in.Name {
-						why = "指揮官(" + in.Name + ")は agent から再起動できません(人が実行します)"
-					}
-				}
+			}
+			if p, ok := agents.NewRoles(db.DB, db.Session).ProtectReason(in.Name); ok && why == "" { // 停止と同じく保護は越えない
+				why = "protect: " + p + "(人が設定 protect から外すまで再起動できません)"
 			}
 			if why == "" {
 				j := approval.NewJudge(db.DB, db.Session)

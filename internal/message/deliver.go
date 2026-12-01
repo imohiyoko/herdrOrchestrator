@@ -76,21 +76,6 @@ func TargetFor(db *sql.DB, session, project string) string {
 	return t
 }
 
-// ConductorNames は conductor_names(指揮官として扱う名前 = 設定 projects に書いた宛先。proposal の行は除く)。
-func ConductorNames(db *sql.DB, session string) []string {
-	var out []string
-	if t := TargetFor(db, session, "*"); t != "" {
-		out = append(out, t)
-	}
-	for _, p := range projectsPairs(db, session) {
-		if p[0] == "proposal" || p[0] == "*" {
-			continue
-		}
-		out = append(out, p[1])
-	}
-	return out
-}
-
 // Delivery は delivery_mode の結果。Gate は経路そのものを止めた(既定の拒否・旧 routes)。
 type Delivery struct {
 	Mode, Rule string
@@ -134,12 +119,8 @@ func Mode(j *approval.Judge, from, to, kind string, reply bool) Delivery {
 	if legacy {
 		return Delivery{"now", routeReason + " / delivery: 一致する行がない(now)", false}
 	}
-	for _, n := range ConductorNames(j.DB, j.Session) {
-		if from == n {
-			return Delivery{"now", "default: conductor " + n, false}
-		}
-	}
-	return Delivery{"block", "default: " + config.Msg(j.DB, j.Session, "send.denied.default", "{sender} は指揮官ではない(worker からの報告は tb comment、依頼はチケットを使う)", "sender="+from), true}
+	// 経路の行が無ければすぐ届ける。誰が誰に送れるかは policy の send:<種別> で決める(固定の役割で既定を変えない)
+	return Delivery{"now", "default: 経路の行が無い(now。送れるかは policy)", false}
 }
 
 // teamRoute はチームの routes の行で決まった届け方(理由の頭をチームの設定にする)。
