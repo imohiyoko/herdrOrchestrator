@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/app/rowfmt"
+	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 func countOf(r []rowfmt.Row) (int64, bool) {
@@ -181,7 +182,7 @@ func ChildCounts(q rowfmt.Q) []rowfmt.Row {
 
 // HasSprintTable は DB にスプリントの表があるか。
 func HasSprintTable(q rowfmt.Q) bool {
-	r, _ := q("SELECT name FROM sqlite_master WHERE name='sprints'")
+	r, _ := q(store.HasTableSQL(), "sprints")
 	return len(r) > 0
 }
 

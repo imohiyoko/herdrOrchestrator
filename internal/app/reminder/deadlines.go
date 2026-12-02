@@ -45,10 +45,8 @@ func deadlinesOp(env *app.Env) app.Op {
 
 // Deadlines は期限ファイルの各行を、日付が正しいか・取り込み済みかと合わせて返す。
 func Deadlines(db *store.DB) DeadlinesResult {
-	var hasDue int
-	_ = db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name='due'`).Scan(&hasDue)
 	env := reminder.LoadEnv()
-	res := DeadlinesResult{File: env.Deadlines, NoDue: hasDue == 0}
+	res := DeadlinesResult{File: env.Deadlines, NoDue: !store.HasColumn(db, "tasks", "due")}
 	if res.NoDue {
 		return res
 	}

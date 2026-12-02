@@ -243,30 +243,18 @@ func OpenSessionRO(path, sess string, busyMS int) *sql.DB {
 		typ  string
 		want map[string]bool
 	}{{"table", nameSet(store.SessionTables())}, {"view", nameSet(store.SessionViews())}} {
-		var names []string
-		rows, err := db.Query("SELECT m.name FROM main.sqlite_master m WHERE m.type=? AND EXISTS "+
-			"(SELECT 1 FROM pragma_table_info(m.name) p WHERE p.name='herdr_session')", kind.typ)
+		// 途中で読めなくなったら、包めない表が残るので開かない
+		all, err := store.WithColumn(db, kind.typ, "herdr_session")
 		if err != nil {
 			db.Close()
 			return nil
 		}
-		bad := false
-		for rows.Next() {
-			var n string
-			if rows.Scan(&n) != nil {
-				bad = true
-				break
-			}
+		var names []string
+		for _, n := range all {
 			if kind.want[n] {
 				names = append(names, n)
 			}
 		}
-		if bad || rows.Err() != nil { // 途中で読めなくなったら、包めない表が残るので開かない
-			rows.Close()
-			db.Close()
-			return nil
-		}
-		rows.Close()
 		for _, t := range names {
 			if _, err := db.Exec("CREATE TEMP VIEW " + t + " AS SELECT * FROM main." + t + " WHERE herdr_session=" + lit); err != nil {
 				db.Close()

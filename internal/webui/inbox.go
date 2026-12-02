@@ -124,12 +124,7 @@ const (
 )
 
 func (v *sv) hasInbox() bool {
-	for _, r := range v.q("PRAGMA table_info(inbox)") {
-		if r["name"] == "recipient" {
-			return true
-		}
-	}
-	return false
+	return v.hasColumn("inbox", "recipient")
 }
 
 // cleanRow は id・outbox_id 以外を clean した文字列にする(None は空)。
