@@ -225,3 +225,30 @@ func TestWriteTxCommitsAndRollsBack(t *testing.T) {
 		t.Fatalf("after rollback: %d rows, want 1", n)
 	}
 }
+
+func TestWriteTxRollsBackAfterCancel(t *testing.T) {
+	fsys := fstest.MapFS{"001_t.sql": &fstest.MapFile{Data: []byte("CREATE TABLE t (v INTEGER);\n")}}
+	db := open(t, filepath.Join(t.TempDir(), "tasks.db"), "s", &Options{Schema: fsys, NoSession: true})
+	ctx, cancel := context.WithCancel(context.Background())
+	err := WriteTx(ctx, db.DB, func(c *sql.Conn) error {
+		if _, err := c.ExecContext(ctx, `INSERT INTO t VALUES (1)`); err != nil {
+			return err
+		}
+		cancel()
+		return ctx.Err()
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	// 取り消しが流れていれば、同じ(唯一の)接続で次のトランザクションを始められ、行は残っていない
+	if err := WriteTx(context.Background(), db.DB, func(c *sql.Conn) error {
+		_, err := c.ExecContext(context.Background(), `INSERT INTO t VALUES (2)`)
+		return err
+	}); err != nil {
+		t.Fatalf("WriteTx after cancel: %v", err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM t`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("rows = %d (%v), want 1", n, err)
+	}
+}

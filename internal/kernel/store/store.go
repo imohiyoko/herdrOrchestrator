@@ -274,7 +274,8 @@ func WriteTx(ctx context.Context, db *sql.DB, fn func(c *sql.Conn) error) (err e
 	done := false
 	defer func() {
 		if !done {
-			_, _ = c.ExecContext(ctx, "ROLLBACK")
+			// ctx が取り消されていても取り消しの SQL は流す(流せないと開いたままの接続がプールに戻る)
+			_, _ = c.ExecContext(context.WithoutCancel(ctx), "ROLLBACK")
 		}
 	}()
 	if err = fn(c); err != nil {
