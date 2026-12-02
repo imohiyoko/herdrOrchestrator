@@ -1,6 +1,9 @@
 package store
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,5 +187,68 @@ func TestCompatViewsAreSessionScoped(t *testing.T) {
 	}
 	if _, err := a.Exec(`UPDATE main.alerts SET status='closed' WHERE id=2`); err == nil {
 		t.Error("update of other session's alert was not stopped")
+	}
+}
+
+func TestWriteTxCommitsAndRollsBack(t *testing.T) {
+	fsys := fstest.MapFS{"001_t.sql": &fstest.MapFile{Data: []byte("CREATE TABLE t (v INTEGER);\n")}}
+	db := open(t, filepath.Join(t.TempDir(), "tasks.db"), "s", &Options{Schema: fsys, NoSession: true})
+	ctx := context.Background()
+	count := func() int {
+		var n int
+		// 接続は 1 本なので、WriteTx が接続を返していなければここで止まる
+		if err := db.QueryRow(`SELECT COUNT(*) FROM t`).Scan(&n); err != nil {
+			t.Fatalf("count: %v", err)
+		}
+		return n
+	}
+	if err := WriteTx(ctx, db.DB, func(c *sql.Conn) error {
+		_, err := c.ExecContext(ctx, `INSERT INTO t VALUES (1)`)
+		return err
+	}); err != nil {
+		t.Fatalf("WriteTx: %v", err)
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("after commit: %d rows, want 1", n)
+	}
+	boom := errors.New("boom")
+	err := WriteTx(ctx, db.DB, func(c *sql.Conn) error {
+		if _, err := c.ExecContext(ctx, `INSERT INTO t VALUES (2)`); err != nil {
+			return err
+		}
+		return boom
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want boom", err)
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("after rollback: %d rows, want 1", n)
+	}
+}
+
+func TestWriteTxRollsBackAfterCancel(t *testing.T) {
+	fsys := fstest.MapFS{"001_t.sql": &fstest.MapFile{Data: []byte("CREATE TABLE t (v INTEGER);\n")}}
+	db := open(t, filepath.Join(t.TempDir(), "tasks.db"), "s", &Options{Schema: fsys, NoSession: true})
+	ctx, cancel := context.WithCancel(context.Background())
+	err := WriteTx(ctx, db.DB, func(c *sql.Conn) error {
+		if _, err := c.ExecContext(ctx, `INSERT INTO t VALUES (1)`); err != nil {
+			return err
+		}
+		cancel()
+		return ctx.Err()
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	// 取り消しが流れていれば、同じ(唯一の)接続で次のトランザクションを始められ、行は残っていない
+	if err := WriteTx(context.Background(), db.DB, func(c *sql.Conn) error {
+		_, err := c.ExecContext(context.Background(), `INSERT INTO t VALUES (2)`)
+		return err
+	}); err != nil {
+		t.Fatalf("WriteTx after cancel: %v", err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM t`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("rows = %d (%v), want 1", n, err)
 	}
 }

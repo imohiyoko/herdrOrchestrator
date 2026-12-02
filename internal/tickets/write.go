@@ -303,34 +303,21 @@ func ReopenComment(db *store.DB, ref, tid, note, actor, now string) error {
 	var hasEv int
 	_ = db.QueryRow(`SELECT COUNT(*) FROM main.sqlite_master WHERE type='table' AND name='task_events'`).Scan(&hasEv)
 	ctx := context.Background()
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return err
-	}
-	commit := false
-	defer func() {
-		if !commit {
-			_, _ = conn.ExecContext(ctx, "ROLLBACK")
-		}
-	}()
-	var at sql.NullString
-	_ = conn.QueryRowContext(ctx, `SELECT resolved_at FROM comments WHERE id=?`, ref).Scan(&at)
-	if _, err := conn.ExecContext(ctx, `UPDATE main.comments SET resolved_at=NULL, resolved_note=NULL WHERE herdr_session=? AND id=? AND resolved_at IS NOT NULL`, db.Session, ref); err != nil {
-		return err
-	}
-	if hasEv > 0 {
-		if _, err := conn.ExecContext(ctx, `INSERT INTO main.task_events (herdr_session, task_id, kind, old, new, actor, ref, created_at)
-			SELECT ?, ?, 'comment_reopened', ?, NULLIF(?,''), ?, ?, ? WHERE changes() > 0`, db.Session, tid, at.String, note, actor, "C-"+ref, now); err != nil {
+	if err := store.WriteTx(ctx, db.DB, func(conn *sql.Conn) error {
+		var at sql.NullString
+		_ = conn.QueryRowContext(ctx, `SELECT resolved_at FROM comments WHERE id=?`, ref).Scan(&at)
+		if _, err := conn.ExecContext(ctx, `UPDATE main.comments SET resolved_at=NULL, resolved_note=NULL WHERE herdr_session=? AND id=? AND resolved_at IS NOT NULL`, db.Session, ref); err != nil {
 			return err
 		}
-	}
-	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		if hasEv > 0 {
+			if _, err := conn.ExecContext(ctx, `INSERT INTO main.task_events (herdr_session, task_id, kind, old, new, actor, ref, created_at)
+			SELECT ?, ?, 'comment_reopened', ?, NULLIF(?,''), ?, ?, ? WHERE changes() > 0`, db.Session, tid, at.String, note, actor, "C-"+ref, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
-	commit = true
 	return nil
 }

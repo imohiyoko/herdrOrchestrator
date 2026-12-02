@@ -14,6 +14,7 @@ import (
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/capv"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/herdr"
+	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/transport"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/util"
 	"github.com/imohiyoko/herdrorchestrator/internal/limits"
@@ -421,42 +422,26 @@ func blockNotice(db *sql.DB, sess string, oid int64, target, kind, rule string) 
 // hold は outbox_hold: inbox に置き、outbox を sent(届け先 inbox)にする。1 つのトランザクション。
 func hold(db *sql.DB, sess string, oid int64, from, to, kind, task, text, rule, msg string, stderr io.Writer) Result {
 	id := "O-" + strconv.FormatInt(oid, 10)
-	iid, err := func() (string, error) {
-		ctx := context.Background()
-		c, err := db.Conn(ctx)
-		if err != nil {
-			return "", err
-		}
-		defer c.Close()
-		if _, err := c.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-			return "", err
-		}
-		ok := false
-		defer func() {
-			if !ok {
-				_, _ = c.ExecContext(ctx, "ROLLBACK")
-			}
-		}()
+	var iid string
+	ctx := context.Background()
+	err := store.WriteTx(ctx, db, func(c *sql.Conn) error {
 		ts := now()
 		if _, err := c.ExecContext(ctx, `INSERT INTO main.inbox (herdr_session, outbox_id, recipient, from_name, kind, task_id, text, rule, created_at)
 		    SELECT ?, ?, ?, ?, ?, NULLIF(?,''), ?, ?, ? WHERE EXISTS (SELECT 1 FROM outbox WHERE id=? AND status='queued')`,
 			sess, oid, to, from, kind, task, text, rule, ts, oid); err != nil {
-			return "", err
+			return err
 		}
 		if _, err := c.ExecContext(ctx, `UPDATE main.outbox SET status='sent', sent_at=?, reason=reason||' / '||?||' → inbox I-'||(SELECT id FROM inbox WHERE outbox_id=?)
 		    WHERE herdr_session=? AND id=? AND status='queued' AND EXISTS (SELECT 1 FROM inbox WHERE outbox_id=?)`, ts, rule, oid, sess, oid, oid); err != nil {
-			return "", err
+			return err
 		}
-		var iid sql.NullString
-		if err := c.QueryRowContext(ctx, `SELECT 'I-'||id FROM inbox WHERE outbox_id=?`, oid).Scan(&iid); err != nil && err != sql.ErrNoRows {
-			return "", err
+		var got sql.NullString
+		if err := c.QueryRowContext(ctx, `SELECT 'I-'||id FROM inbox WHERE outbox_id=?`, oid).Scan(&got); err != nil && err != sql.ErrNoRows {
+			return err
 		}
-		if _, err := c.ExecContext(ctx, "COMMIT"); err != nil {
-			return "", err
-		}
-		ok = true
-		return iid.String, nil
-	}()
+		iid = got.String
+		return nil
+	})
 	if err != nil || !strings.HasPrefix(iid, "I-") {
 		why := id + " は queued ではありません"
 		if err != nil {
