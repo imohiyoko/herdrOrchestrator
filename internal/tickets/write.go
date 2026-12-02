@@ -300,8 +300,7 @@ func AddComment(db *store.DB, sp CommentSpec, dels []string, by Reporter, now st
 // ReopenComment は報告 C-<ref>(チケット tid)の対応済みを外し、外したことを履歴の comment_reopened に残す(actor は戻した者)。
 // 読んでから書くまでの間に resolve し直されても、実際に外した時刻を old に残す(外すものが無ければ履歴は作らない)。
 func ReopenComment(db *store.DB, ref, tid, note, actor, now string) error {
-	var hasEv int
-	_ = db.QueryRow(`SELECT COUNT(*) FROM main.sqlite_master WHERE type='table' AND name='task_events'`).Scan(&hasEv)
+	hasEv := store.HasTable(db, "task_events")
 	ctx := context.Background()
 	if err := store.WriteTx(ctx, db.DB, func(conn *sql.Conn) error {
 		var at sql.NullString
@@ -309,7 +308,7 @@ func ReopenComment(db *store.DB, ref, tid, note, actor, now string) error {
 		if _, err := conn.ExecContext(ctx, `UPDATE main.comments SET resolved_at=NULL, resolved_note=NULL WHERE herdr_session=? AND id=? AND resolved_at IS NOT NULL`, db.Session, ref); err != nil {
 			return err
 		}
-		if hasEv > 0 {
+		if hasEv {
 			if _, err := conn.ExecContext(ctx, `INSERT INTO main.task_events (herdr_session, task_id, kind, old, new, actor, ref, created_at)
 			SELECT ?, ?, 'comment_reopened', ?, NULLIF(?,''), ?, ?, ? WHERE changes() > 0`, db.Session, tid, at.String, note, actor, "C-"+ref, now); err != nil {
 				return err

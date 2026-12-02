@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/imohiyoko/herdrorchestrator/internal/app"
 	"github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
 )
 
@@ -189,12 +190,8 @@ func shortTS(ts any) string {
 }
 
 func (v *sv) hasColumn(table, col string) bool {
-	for _, r := range v.q("PRAGMA table_info(" + table + ")") {
-		if r["name"] == col {
-			return true
-		}
-	}
-	return false
+	db := v.conn()
+	return db != nil && app.HasColumn(db, table, col)
 }
 
 func priorityHTML(p any) string {

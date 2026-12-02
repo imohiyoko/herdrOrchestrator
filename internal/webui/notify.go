@@ -30,12 +30,7 @@ type item struct {
 }
 
 func (v *sv) hasResolution() bool {
-	for _, r := range v.q("PRAGMA table_info(comments)") {
-		if r["name"] == "resolved_at" {
-			return true
-		}
-	}
-	return false
+	return v.hasColumn("comments", "resolved_at")
 }
 
 type human struct {

@@ -12,12 +12,8 @@ import (
 // 同じトランザクションで task_events に 1 件ずつ残す(変えた者 actor を埋め込む)。task_events が無い DB では何もしない。
 // 2 回目に呼ぶと前のトリガーを作り直す(変えた者を引き直したとき)。
 func SetupEvents(db *sql.DB, actor string) error {
-	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM main.sqlite_master WHERE type='table' AND name='task_events'`).Scan(&n); err != nil {
+	if ok, err := store.TableExists(db, "task_events"); err != nil || !ok {
 		return err
-	}
-	if n == 0 {
-		return nil
 	}
 	for _, t := range []string{"_tb_ev_tasks_i", "_tb_ev_tasks_u", "_tb_ev_comments_i", "_tb_ev_links_i", "_tb_ev_links_d"} {
 		if _, err := db.Exec("DROP TRIGGER IF EXISTS temp." + t); err != nil {
