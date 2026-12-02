@@ -383,6 +383,7 @@ reminder.check           cmd:reminder:check           allow       allow       en
 reminder.publish         cmd:reminder:publish         allow       allow       entry
 reminder.scan            cmd:ticket:due-scan          allow       allow       entry
 reminder.nudge           cmd:reminder:nudge           deny        allow       inner
+reminder.parents         cmd:reminder:parents         deny        allow       inner
 reminders                cmd:reminder:list            allow       allow       entry
 deadlines-import         cmd:reminder:deadlines-import deny       allow       inner
 nudge                    cmd:reminder:nudge           deny        allow       inner
