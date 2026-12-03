@@ -96,8 +96,11 @@ func TestDashboardLanes(t *testing.T) {
 	defer v.close()
 	got := v.dashLanes(pageCtx{csrf: "X"})
 	for _, x := range []string{
-		`<div class="lane lane-todo"><h3>未着手 <span class=note>2</span></h3>`,
-		`<div class="lane lane-active"><h3>進行中 <span class=note>1</span></h3>`,
+		`<div class="lane lane-todo" data-to="todo"><h3>未着手 <span class=note>2</span></h3>`,
+		`<div class="lane lane-active" data-to="in_progress"><h3>進行中 <span class=note>1</span></h3>`,
+		`<div class=tcard draggable=true data-id="T-p-2" data-status="in_progress">`,
+		`<form method=post action="/task-status" id=dndform hidden><input type=hidden name=csrf value="X"><input type=hidden name=id value="">` +
+			`<input type=hidden name=status value=""><input type=hidden name=back value="/dashboard"></form>`,
 		`<input type=hidden name=id value="T-p-2"><input type=hidden name=back value="/dashboard">` +
 			`<button type=submit name=status value="review" class="mv mv-review" title="review へ">レビューへ</button>` +
 			`<button type=submit name=status value="done" class="mv mv-done" title="done へ">完了</button></form>`,
@@ -111,7 +114,7 @@ func TestDashboardLanes(t *testing.T) {
 	if strings.Contains(got, "T-p-1") || strings.Contains(got, "T-p-4") || strings.Contains(got, "T-p-9") {
 		t.Errorf("閉じたチケット・他のセッションが出る: %s", got)
 	}
-	if ro := v.dashLanes(pageCtx{}); strings.Contains(ro, "<form") {
+	if ro := v.dashLanes(pageCtx{}); strings.Contains(ro, "<form") || strings.Contains(ro, "draggable") || strings.Contains(ro, "data-to") {
 		t.Errorf("CSRF の無い画面にフォーム: %s", ro)
 	}
 }
