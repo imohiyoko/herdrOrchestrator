@@ -142,3 +142,33 @@ func ProxyPendingHuman(q rowfmt.Q) []rowfmt.Row {
 	r, _ := q("SELECT * FROM proxy_requests WHERE status='pending-human' ORDER BY id DESC LIMIT 100")
 	return r
 }
+
+// FlowRows はダッシュボードの累積フロー用に、チケットごとの作った時刻・今の状態・担当・更新時刻と、
+// 履歴(task_events)から引いた着手の時刻(todo の分類から初めて出た)・閉じた時刻(最後に閉じた)を返す。
+// 履歴の表が無い DB では、着手・閉じた時刻を NULL にして返す(呼び手が更新時刻で埋める)。
+func FlowRows(q rowfmt.Q, session string) []rowfmt.Row {
+	const base = "SELECT t.id, t.status, t.owner_agent, t.created_at, t.updated_at"
+	r, ok := q(base+`,
+ (SELECT MIN(e.created_at) FROM main.task_events e WHERE e.herdr_session=? AND e.task_id=t.id AND e.kind='status' AND e.new NOT IN (__TODO_STATUSES__)) AS started_at,
+ (SELECT MAX(e.created_at) FROM main.task_events e WHERE e.herdr_session=? AND e.task_id=t.id AND e.kind='status' AND e.new IN (__CLOSED_STATUSES__)) AS closed_at
+ FROM tasks t`, session, session)
+	if ok {
+		return r
+	}
+	r, _ = q(base + ", NULL AS started_at, NULL AS closed_at FROM tasks t")
+	return r
+}
+
+// RecentEvents はチケットの履歴のうち、眺めて分かる動き(作った・状態・担当・コメント)を新しい順に n 件まで(題を添える)。
+func RecentEvents(q rowfmt.Q, session string, n int) []rowfmt.Row {
+	r, _ := q(`SELECT e.id, e.task_id, e.kind, e.old, e.new, e.actor, e.created_at, t.title FROM main.task_events e
+ LEFT JOIN tasks t ON t.id=e.task_id
+ WHERE e.herdr_session=? AND e.kind IN ('created','status','owner','comment') ORDER BY e.created_at DESC, e.id DESC LIMIT ?`, session, n)
+	return r
+}
+
+// OpenRecent は閉じていないチケットを新しく更新した順に n 件まで(列は id・title・status・owner_agent・updated_at)。
+func OpenRecent(q rowfmt.Q, n int) []rowfmt.Row {
+	r, _ := q("SELECT id,title,status,owner_agent,updated_at FROM tasks WHERE status NOT IN (__CLOSED_STATUSES__) ORDER BY updated_at DESC, id LIMIT ?", n)
+	return r
+}

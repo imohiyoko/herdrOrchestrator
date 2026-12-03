@@ -1,0 +1,499 @@
+package webui
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	appticket "github.com/imohiyoko/herdrorchestrator/internal/app/ticket"
+)
+
+// dashboard.go はダッシュボード(/dashboard)。人が眺めて楽しい画面。
+// 中心はチケットの累積フロー図(作ったチケットが積み上がり、着手・完了がその後を追う)。
+// 動いているチケットはボタン 1 つで次の状態へ動かせる(POST /task-status。書き込みは API の ticket.move を人として呼ぶ)。
+// 図は SVG をサーバーで描く(スクリプトなし。日ごとの値は各日の <title> と下の表で読める)。
+
+const (
+	dashDays    = 30 // 累積フロー図の日数(今日を含む。日付は UTC)
+	dashWeek    = 7  // 「直近」の日数
+	dashEvents  = 15 // 最近の動きの件数
+	dashLeaders = 8  // 担当の数
+	dashLane    = 5  // レーンごとに出すチケットの数
+	dashOpenMax = 200
+)
+
+// 色(dataviz の既定の分類色の 1〜3 番。隣り合う組の色覚の差を確かめたもの)。文字は色にせず、印だけを色にする。
+const (
+	colTodo   = "#f47230" // 未着手
+	colActive = "#257de0" // 進行中
+	colDone   = "#00b894" // 完了
+	colBlock  = "#cf222e" // blocked(状態の色。文字と一緒に出す)
+)
+
+// flowTask は 1 枚のチケットの、作った・着手・閉じた時刻(着手・閉じたが無ければゼロ)。
+type flowTask struct {
+	id, status, owner        string
+	created, started, closed time.Time
+	hasStarted, hasClosed    bool
+}
+
+func (v *sv) flowTasks() []flowTask {
+	st := v.statuses()
+	var out []flowTask
+	for _, r := range appticket.FlowRows(v.qChecked, v.sess) {
+		c, ok := parseTS(r["created_at"])
+		if !ok {
+			continue
+		}
+		upd, ok := parseTS(r["updated_at"])
+		if !ok || upd.Before(c) {
+			upd = c
+		}
+		t := flowTask{id: pyStr(r["id"]), status: pyStr(r["status"]), owner: pyStr(r["owner_agent"]), created: c}
+		if r["owner_agent"] == nil {
+			t.owner = ""
+		}
+		cat := st.cat[t.status]
+		if cat == "done" || cat == "cancelled" {
+			t.hasClosed = true
+			t.closed = upd
+			if x, ok := parseTS(r["closed_at"]); ok {
+				t.closed = x
+			}
+			if t.closed.Before(c) {
+				t.closed = c
+			}
+		}
+		if cat != "todo" {
+			t.hasStarted = true
+			t.started = upd
+			if t.hasClosed {
+				t.started = t.closed
+			}
+			if x, ok := parseTS(r["started_at"]); ok {
+				t.started = x
+			}
+			if t.started.Before(c) {
+				t.started = c
+			}
+			if t.hasClosed && t.started.After(t.closed) {
+				t.started = t.closed
+			}
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// flowPoint は 1 日の終わり(UTC)の累計。
+type flowPoint struct {
+	day                      time.Time
+	created, started, closed int
+}
+
+func flowSeries(tasks []flowTask, today time.Time, days int) []flowPoint {
+	pts := make([]flowPoint, days)
+	for i := range pts {
+		day := today.AddDate(0, 0, i-days+1)
+		end := day.AddDate(0, 0, 1)
+		p := flowPoint{day: day}
+		for _, t := range tasks {
+			if t.created.Before(end) {
+				p.created++
+			}
+			if t.hasStarted && t.started.Before(end) {
+				p.started++
+			}
+			if t.hasClosed && t.closed.Before(end) {
+				p.closed++
+			}
+		}
+		pts[i] = p
+	}
+	return pts
+}
+
+// niceMax は目盛りの上端(4 本の目盛りの間隔を、上の桁だけの整数に切り上げる。5 → 8、23 → 24、41 → 80)。
+func niceMax(n int) int {
+	if n <= 4 {
+		return 4
+	}
+	x := float64(n) / 4
+	m := math.Pow(10, math.Floor(math.Log10(x)))
+	return 4 * int(math.Ceil(x/m)*m)
+}
+
+// flowSVG は累積フロー図(下から完了・進行中・未着手の帯を積む)。
+func flowSVG(pts []flowPoint) string {
+	const w, h, l, r, t, b = 760.0, 260.0, 40.0, 92.0, 12.0, 26.0
+	pw, ph := w-l-r, h-t-b
+	top := 0
+	for _, p := range pts {
+		top = max(top, p.created)
+	}
+	ymax := niceMax(top)
+	x := func(i int) float64 {
+		if len(pts) == 1 {
+			return l + pw
+		}
+		return l + pw*float64(i)/float64(len(pts)-1)
+	}
+	y := func(n int) float64 { return t + ph - ph*float64(n)/float64(ymax) }
+	f := func(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) }
+	band := func(lo, hi func(flowPoint) int, color string) string {
+		var s strings.Builder
+		for i, p := range pts {
+			s.WriteString(f(x(i)) + "," + f(y(hi(p))) + " ")
+		}
+		for i := len(pts) - 1; i >= 0; i-- {
+			s.WriteString(f(x(i)) + "," + f(y(lo(pts[i]))) + " ")
+		}
+		return `<polygon points="` + strings.TrimSpace(s.String()) + `" fill="` + color + `" fill-opacity=".85" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>`
+	}
+	zero := func(flowPoint) int { return 0 }
+	closed := func(p flowPoint) int { return p.closed }
+	started := func(p flowPoint) int { return p.started }
+	created := func(p flowPoint) int { return p.created }
+	var g strings.Builder
+	fmt.Fprintf(&g, `<svg class=cfd viewBox="0 0 %d %d" role=img aria-labelledby=cfdt><title id=cfdt>チケットの累積フロー(直近 %d 日)</title>`, int(w), int(h), len(pts))
+	for i := 0; i <= 4; i++ {
+		n := ymax * i / 4
+		fmt.Fprintf(&g, `<line x1="%s" x2="%s" y1="%s" y2="%s" stroke="#d0d7de" stroke-width="1"/>`, f(l), f(l+pw), f(y(n)), f(y(n)))
+		fmt.Fprintf(&g, `<text x="%s" y="%s" text-anchor=end class=ax>%d</text>`, f(l-6), f(y(n)+4), n)
+	}
+	g.WriteString(band(zero, closed, colDone) + band(closed, started, colActive) + band(started, created, colTodo))
+	var line strings.Builder
+	for i, p := range pts {
+		line.WriteString(f(x(i)) + "," + f(y(p.created)) + " ")
+	}
+	g.WriteString(`<polyline points="` + strings.TrimSpace(line.String()) + `" fill="none" stroke="#1f2328" stroke-width="2" stroke-linejoin="round"/>`)
+	for i, p := range pts {
+		if i%7 == (len(pts)-1)%7 {
+			fmt.Fprintf(&g, `<text x="%s" y="%s" text-anchor=middle class=ax>%s</text>`, f(x(i)), f(h-8), p.day.Format("01-02"))
+		}
+	}
+	// 右端の直接ラベル(帯の真ん中。重なるときは下へずらす)
+	last := pts[len(pts)-1]
+	labels := []struct {
+		name  string
+		n     int
+		mid   float64
+		color string
+	}{
+		{"未着手", last.created - last.started, (y(last.started) + y(last.created)) / 2, colTodo},
+		{"着手済み", last.started - last.closed, (y(last.closed) + y(last.started)) / 2, colActive},
+		{"完了", last.closed, (y(0) + y(last.closed)) / 2, colDone},
+	}
+	prev := -1e9
+	for _, lb := range labels {
+		yy := math.Max(lb.mid+4, prev+15)
+		prev = yy
+		fmt.Fprintf(&g, `<rect x="%s" y="%s" width="8" height="8" rx="2" fill="%s"/><text x="%s" y="%s" class=lb>%s %d</text>`,
+			f(l+pw+8), f(yy-8), lb.color, f(l+pw+20), f(yy), lb.name, lb.n)
+	}
+	// 今の点(ゆっくり脈打つ)
+	fmt.Fprintf(&g, `<circle class=now cx="%s" cy="%s" r="4" fill="#1f2328" stroke="#fff" stroke-width="2"/>`, f(x(len(pts)-1)), f(y(last.created)))
+	// 日ごとの当たり判定(マウスを載せると、その日の値が出る)
+	step := pw
+	if len(pts) > 1 {
+		step = pw / float64(len(pts)-1)
+	}
+	for i, p := range pts {
+		fmt.Fprintf(&g, `<rect class=hit x="%s" y="%s" width="%s" height="%s"><title>%s 作成 %d / 着手 %d / 完了 %d(未着手 %d・着手済み %d)</title></rect>`,
+			f(x(i)-step/2), f(t), f(step), f(ph), p.day.Format("2006-01-02"), p.created, p.started, p.closed, p.created-p.started, p.started-p.closed)
+	}
+	g.WriteString(`</svg>`)
+	return g.String()
+}
+
+func dashTile(label, value, sub, cls string) string {
+	if sub != "" {
+		sub = `<span class=tsub>` + sub + `</span>`
+	}
+	return `<div class="tile ` + cls + `"><span class=tlabel>` + label + `</span><span class=tval>` + value + `</span>` + sub + `</div>`
+}
+
+func signed(n int) string {
+	if n > 0 {
+		return "+" + strconv.Itoa(n)
+	}
+	return strconv.Itoa(n)
+}
+
+func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
+	v := q.data()
+	st := v.statuses()
+	tasks := v.flowTasks()
+	now := nowFn().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	tomorrow := today.AddDate(0, 0, 1)
+	weekAgo := tomorrow.AddDate(0, 0, -dashWeek)
+	twoWeeksAgo := weekAgo.AddDate(0, 0, -dashWeek)
+	var open, active, blocked, newToday, doneToday, doneWeek, donePrev int
+	byStatus := map[string]int{}
+	type lead struct {
+		name       string
+		done, open int
+	}
+	leads := map[string]*lead{}
+	leadOf := func(n string) *lead {
+		if leads[n] == nil {
+			leads[n] = &lead{name: n}
+		}
+		return leads[n]
+	}
+	for _, t := range tasks {
+		byStatus[t.status]++
+		cat := st.cat[t.status]
+		if !t.hasClosed {
+			open++
+			if t.owner != "" {
+				leadOf(t.owner).open++
+			}
+		}
+		switch cat {
+		case "active", "review":
+			active++
+		case "blocked":
+			blocked++
+		}
+		if !t.created.Before(today) && t.created.Before(tomorrow) {
+			newToday++
+		}
+		if t.hasClosed {
+			if !t.closed.Before(today) && t.closed.Before(tomorrow) {
+				doneToday++
+			}
+			if !t.closed.Before(weekAgo) && t.closed.Before(tomorrow) {
+				doneWeek++
+				if t.owner != "" {
+					leadOf(t.owner).done++
+				}
+			} else if !t.closed.Before(twoWeeksAgo) && t.closed.Before(weekAgo) {
+				donePrev++
+			}
+		}
+	}
+	var body strings.Builder
+	body.WriteString(doneNotice(c) + editErr(c))
+	body.WriteString(`<p class=note>日付は UTC。チケットはレーンのボタンで次の状態へ動かせます(<code>tb ticket move</code> と同じ扱い)。` +
+		`細かい変更は <a href="/tasks">タスク</a> と <a href="/board">ボード</a> から。</p>`)
+	if len(tasks) == 0 {
+		body.WriteString(`<p class=note>まだチケットがありません。<code>tb add</code> で作ると、ここに積み上がっていきます。</p>`)
+		return "ダッシュボード", body.String()
+	}
+	blk := ""
+	if blocked > 0 {
+		blk = "warnt"
+	}
+	body.WriteString(`<div class=tiles>` +
+		dashTile("未完了", strconv.Itoa(open), "", "") +
+		dashTile("進行中", strconv.Itoa(active), "active と review", "") +
+		dashTile("止まっている", strconv.Itoa(blocked), "blocked", blk) +
+		dashTile("今日", `<span class=up>+`+strconv.Itoa(newToday)+`</span> <span class=dn>✓`+strconv.Itoa(doneToday)+`</span>`, "作成 / 完了", "") +
+		dashTile("直近 7 日の完了", strconv.Itoa(doneWeek), "その前の 7 日から "+signed(doneWeek-donePrev), "") +
+		`</div>`)
+
+	pts := flowSeries(tasks, today, dashDays)
+	body.WriteString(fmt.Sprintf(`<h2>累積フロー(直近 %d 日)</h2>`, dashDays))
+	body.WriteString(`<div class=panel>` + flowSVG(pts) +
+		`<p class=note>上の線が作ったチケットの累計。下から完了・着手済み(blocked を含む)・未着手の帯が積み重なり、完了の帯が上の線に追いつくほど片づいています。` +
+		`着手と完了の時刻はチケットの履歴から(履歴の無い古いチケットは最後の更新の時刻)。</p></div>`)
+
+	body.WriteString(v.dashLanes(c))
+
+	// 状態ごとの件数(設定した順。閉じた状態は最後にまとめる)
+	var names []string
+	seen := map[string]bool{}
+	for _, r := range st.rows {
+		if !seen[r.name] {
+			seen[r.name] = true
+			names = append(names, r.name)
+		}
+	}
+	var extra []string
+	for k := range byStatus {
+		if !seen[k] {
+			extra = append(extra, k)
+		}
+	}
+	sort.Strings(extra)
+	names = append(names, extra...)
+	most := 1
+	for _, n := range byStatus {
+		most = max(most, n)
+	}
+	body.WriteString(`<div class=cols><div class=panel><h2>状態ごとのチケット</h2><div class=bars>`)
+	for _, k := range names {
+		n := byStatus[k]
+		if n == 0 {
+			continue
+		}
+		color, cat := colTodo, st.cat[k]
+		switch cat {
+		case "active", "review":
+			color = colActive
+		case "blocked":
+			color = colBlock
+		case "done", "cancelled":
+			color = colDone
+		}
+		catNote := ""
+		if cat != k && cat != "" {
+			catNote = ` <span class=note>` + E(cat) + `</span>`
+		}
+		fmt.Fprintf(&body, `<a class=bar href="/tasks?status=%s&amp;view=all"><span class=bname>%s%s</span>`+
+			`<span class=btrack><span class=bfill style="width:%.1f%%;background:%s"></span></span><span class=bnum>%d</span></a>`,
+			pyQuote(k, ""), E(k), catNote, 100*float64(n)/float64(most), color, n)
+	}
+	body.WriteString(`</div></div>`)
+
+	// 担当ごと(直近 7 日に閉じた数の多い順)
+	var ls []*lead
+	for _, x := range leads {
+		ls = append(ls, x)
+	}
+	sort.Slice(ls, func(i, j int) bool {
+		if ls[i].done != ls[j].done {
+			return ls[i].done > ls[j].done
+		}
+		if ls[i].open != ls[j].open {
+			return ls[i].open > ls[j].open
+		}
+		return ls[i].name < ls[j].name
+	})
+	if len(ls) > dashLeaders {
+		ls = ls[:dashLeaders]
+	}
+	body.WriteString(`<div class=panel><h2>担当ごと(直近 7 日)</h2>`)
+	if len(ls) == 0 {
+		body.WriteString(`<p class=note>(担当のついたチケットなし)</p>`)
+	} else {
+		top := 1
+		for _, x := range ls {
+			top = max(top, x.done)
+		}
+		body.WriteString(`<div class=bars>`)
+		for _, x := range ls {
+			fmt.Fprintf(&body, `<a class=bar href="/tasks?owner=%s&amp;view=all"><span class=bname>%s</span>`+
+				`<span class=btrack><span class=bfill style="width:%.1f%%;background:%s"></span></span><span class=bnum>✓%d <span class=note>残り %d</span></span></a>`,
+				pyQuote(x.name, ""), E(x.name), 100*float64(x.done)/float64(top), colDone, x.done, x.open)
+		}
+		body.WriteString(`</div>`)
+	}
+	body.WriteString(`</div></div>`)
+
+	// 最近の動き
+	var rows [][]string
+	for _, e := range appticket.RecentEvents(v.qChecked, v.sess, dashEvents) {
+		what := ""
+		switch pyStr(e["kind"]) {
+		case "created":
+			what = "🆕 作成(" + ev(e["new"]) + ")"
+		case "status":
+			icon := "➡️"
+			switch st.cat[pyStr(e["new"])] {
+			case "done":
+				icon = "✅"
+			case "cancelled":
+				icon = "🗑️"
+			case "blocked":
+				icon = "⛔"
+			case "review":
+				icon = "👀"
+			}
+			what = icon + " " + ev(e["old"]) + " → " + ev(e["new"])
+		case "owner":
+			what = "👤 担当 " + orStr(ev(e["old"]), "(なし)") + " → " + orStr(ev(e["new"]), "(なし)")
+		case "comment":
+			what = "💬 " + ev(e["new"])
+		}
+		rows = append(rows, []string{ev(e["created_at"]), tlink(e["task_id"]), ev(e["title"]), what, ev(e["actor"])})
+	}
+	body.WriteString(`<h2>最近の動き</h2>` + table([]string{"時刻(UTC)", "タスク", "題", "動き", "誰が"}, rows))
+
+	// 図の値の表(色に頼らずに読めるように)
+	var trs [][]string
+	for i := len(pts) - 1; i >= 0; i-- {
+		p := pts[i]
+		trs = append(trs, []string{p.day.Format("2006-01-02"), strconv.Itoa(p.created), strconv.Itoa(p.started), strconv.Itoa(p.closed),
+			strconv.Itoa(p.created - p.started), strconv.Itoa(p.started - p.closed)})
+	}
+	body.WriteString(`<details><summary>累積フローの値(表)</summary>` +
+		table([]string{"日付(UTC)", "作成の累計", "着手の累計", "完了の累計", "未着手", "進行中"}, trs) + `</details>`)
+	return "ダッシュボード", body.String()
+}
+
+// firstStatus はその分類の、設定 statuses で最初の状態(無ければ空)。
+func (v *sv) firstStatus(cat string) string {
+	for _, r := range v.statuses().rows {
+		if r.cat == cat {
+			return r.name
+		}
+	}
+	return ""
+}
+
+// dashLanes は閉じていないチケットを分類ごとのレーンに並べ、次の状態へ動かすボタンを付ける。
+func (v *sv) dashLanes(c pageCtx) string {
+	st := v.statuses()
+	type move struct{ label, cat string }
+	lanes := []struct {
+		cat, head string
+		moves     []move
+	}{
+		{"todo", "未着手", []move{{"着手", "active"}}},
+		{"active", "進行中", []move{{"レビューへ", "review"}, {"完了", "done"}}},
+		{"review", "レビュー", []move{{"完了", "done"}, {"差し戻し", "active"}}},
+		{"blocked", "止まっている", []move{{"再開", "active"}}},
+	}
+	byCat := map[string][]row{}
+	for _, r := range appticket.OpenRecent(v.qChecked, dashOpenMax) {
+		cat := st.cat[pyStr(r["status"])]
+		byCat[cat] = append(byCat[cat], r)
+	}
+	var b strings.Builder
+	b.WriteString(`<h2>チケットを動かす</h2><div class=lanes>`)
+	for _, ln := range lanes {
+		rs := byCat[ln.cat]
+		fmt.Fprintf(&b, `<div class="lane lane-%s"><h3>%s <span class=note>%d</span></h3>`, ln.cat, ln.head, len(rs))
+		if len(rs) == 0 {
+			b.WriteString(`<p class=note>(なし)</p>`)
+		}
+		for i, r := range rs {
+			if i == dashLane {
+				fmt.Fprintf(&b, `<p class=note><a href="/tasks?view=open">ほか %d 件</a></p>`, len(rs)-dashLane)
+				break
+			}
+			owner := ""
+			if truthy(r["owner_agent"]) {
+				owner = "👤 " + ev(r["owner_agent"]) + " · "
+			}
+			upd := ev(r["updated_at"])
+			if x, ok := parseTS(r["updated_at"]); ok {
+				upd = x.UTC().Format("01-02 15:04")
+			}
+			b.WriteString(`<div class=tcard>` + tlink(r["id"]) + ` <span class=ttl>` + ev(r["title"]) + `</span>` +
+				`<span class=note>` + owner + E(pyStr(r["status"])) + ` · ` + upd + `</span>`)
+			if c.csrf != "" {
+				var btns strings.Builder
+				for _, m := range ln.moves {
+					if to := v.firstStatus(m.cat); to != "" && to != pyStr(r["status"]) {
+						btns.WriteString(`<button type=submit name=status value="` + E(to) + `" class="mv mv-` + m.cat + `" title="` + E(to) + ` へ">` + m.label + `</button>`)
+					}
+				}
+				if btns.Len() > 0 {
+					b.WriteString(`<form method=post action="/task-status" class=qmove><input type=hidden name=csrf value="` + E(c.csrf) + `">` +
+						`<input type=hidden name=id value="` + ev(r["id"]) + `"><input type=hidden name=back value="/dashboard">` + btns.String() + `</form>`)
+				}
+			}
+			b.WriteString(`</div>`)
+		}
+		b.WriteString(`</div>`)
+	}
+	b.WriteString(`</div>`)
+	return b.String()
+}
