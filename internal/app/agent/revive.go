@@ -74,6 +74,12 @@ func reviveArgs(in ReviveReq) string {
 	if in.Prompt != "" {
 		kv = append(kv, "prompt", in.Prompt)
 	}
+	if in.Killable != "" {
+		kv = append(kv, "killable", in.Killable)
+	}
+	if p := in.Pane; p != nil {
+		kv = append(kv, "pane", map[string]string{"workspace": p.Workspace, "split": p.Split, "direction": p.Direction})
+	}
 	return jsonArgs(kv...)
 }
 
@@ -88,16 +94,22 @@ func revivePre(env *app.Env, who string, in ReviveReq) error {
 	if utf8.RuneCountInString(in.Prompt) > 4000 {
 		return define.Errorf(define.CodeInvalidArgument, "agent-revive: --prompt は 4000 字まで")
 	}
-	if err := paneErr("agent-revive", who, in.Pane); err != nil {
-		return err
-	}
-	switch {
-	case in.Killable != "" && in.Killable != "yes" && in.Killable != "no":
+	if in.Killable != "" && in.Killable != "yes" && in.Killable != "no" {
 		return usageErr("agent-revive: --killable は yes|no")
-	case in.Killable != "" && who != "human":
-		return define.Errorf(define.CodePermissionDenied, "agent-revive: 止めてよいかの判定を付けられるのは人だけです(%s)", who)
 	}
 	_, err := withDB(env, func(db *store.DB) (struct{}, error) {
+		var j *approval.Judge
+		if who != "human" && (in.Pane != nil || in.Killable != "") {
+			j = approval.NewJudge(db.DB, db.Session)
+		}
+		if err := paneErr(j, "agent-revive", who, in.Name, in.Pane); err != nil {
+			return struct{}{}, err
+		}
+		if in.Killable != "" {
+			if err := humanErr(j, who, "agent-killable", in.Name, "agent-revive: 止めてよいかの判定を付けられるの"); err != nil {
+				return struct{}{}, err
+			}
+		}
 		if row := RegRowOf(db, in.Name); row.Ok {
 			m, sess := in.Model, ""
 			if m == "" {
@@ -174,7 +186,7 @@ func restartGate(_ context.Context, env *app.Env, who string, v any) app.Decisio
 			if who == in.Name {
 				why = "自分自身は再起動できません"
 			}
-			if p, ok := agents.NewRoles(db.DB, db.Session).ProtectReason(in.Name); ok && why == "" { // 停止と同じく保護は越えない
+			if p, ok := agents.NewRoles(db.DB, db.Session).ProtectReason(in.Name); ok && why == "" && !protectedOK(db, who, in.Name) { // 保護は越えない(policy の human:agent-protected で渡せる)
 				why = "protect: " + p + "(人が設定 protect から外すまで再起動できません)"
 			}
 			if why == "" {
@@ -219,4 +231,10 @@ func restartOp(env *app.Env) app.Op {
 		define.Expose(define.Internal, define.REST),
 		define.HTTP("POST /v1/agents/{name}/restart"),
 	)
+}
+
+// protectedOK は、設定 protect で保護された agent の再起動を、who が policy の human:agent-protected <名前> で許されているか。
+func protectedOK(db *store.DB, who, name string) bool {
+	_, ok := approval.NewJudge(db.DB, db.Session).HumanOK(who, "agent-protected", name)
+	return ok
 }

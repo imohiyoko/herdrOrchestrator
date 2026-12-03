@@ -172,7 +172,7 @@ func assign(env *app.Env, who string, in AssignReq) (AskResult, error) {
 			return AskResult{}, define.Errorf(define.CodeFailedPrecondition, "%s はどのチームのチケットでもありません(担当の付け替えは tb update %s --owner)", in.ID, in.ID)
 		}
 		t, _ := teams.Load(db.DB, db.Session, team)
-		if who != "human" && who != "" && who != t.Lead {
+		if who != "human" && who != "" && who != t.Lead && !humanOK(db, who, "team-assign", team) {
 			return AskResult{}, denied("%s の担当を決められるのは人とチーム %s の lead だけです(%s)", in.ID, team, who)
 		}
 		if st.Is(status, "done") || st.Is(status, "cancelled") {

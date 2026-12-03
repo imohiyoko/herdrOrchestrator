@@ -352,6 +352,15 @@ func (j *Judge) GrantOf(who, op, target string) (string, bool) {
 	return g.BRule, true
 }
 
+// HumanOK は既定では人だけの操作(human:<op>)を who がしてよいか。人は常に通る。agent と system は policy の行
+// (操作名を human: から書いた行)で明示に allow されたときだけ(既定の表は deny)。rule は根拠の行(人なら空)。
+func (j *Judge) HumanOK(who, op, target string) (rule string, ok bool) {
+	if who == "human" {
+		return "", true
+	}
+	return j.GrantOf(who, perms.HumanPrefix+op, target)
+}
+
 // Authorize は approval_of の効果(allow / ask / deny)と根拠。act は古い形の操作名(send:task:w1 など)。
 // by(実行する agent)が空なら主体の無い判定(主体 * の行だけ)。
 func (j *Judge) Authorize(act, by string) (tier, rule string) {

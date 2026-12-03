@@ -211,7 +211,12 @@ func CheckApprover(j *approval.Judge, cmd, who, act, by string) (Approver, error
 	if IsHuman(who) {
 		return Approver{Name: "human"}, nil
 	}
-	if act == "" {
+	if act == "" { // 人だけが決める承認待ち(deny の例外など)。policy の human:approve <依頼者> で agent に渡せる(自分の依頼は不可)
+		if by != "" && by != who {
+			if rule, ok := j.HumanOK(who, "approve", by); ok {
+				return Approver{who, rule}, nil
+			}
+		}
 		return Approver{}, refuse("%s: この承認待ちは人が自分の端末で実行します(agent '%s' の pane からは承認できません)", cmd, who)
 	}
 	if who == by {
