@@ -229,7 +229,8 @@ func (s *Server) pageAgents(q *rq, c pageCtx) (string, string) {
 	tree, mm := orgHTML(q)
 	body += `<h2 id="org">組織図</h2>` + tree + ifs(mm != "", `<p class=note><a href="/org">図で見る</a></p>`)
 	body += `<h2 id="roles">ロール別</h2>` + v.roleGroupsHTML(agents, reg) +
-		`<p class=note>誰が誰に何をしたか(spawn・指揮・依頼・報告・解析)は <a href="/agent-graph">関係グラフ</a> で見られます。</p>`
+		`<p class=note>定義のある役割の一覧と編集は <a href="/roles">ロール</a> の画面です。` +
+		`誰が誰に何をしたか(spawn・指揮・依頼・報告・解析)は <a href="/agent-graph">関係グラフ</a> で見られます。</p>`
 	body += `<p class=note>「止めてよいか」は判定役(grants の agent:flag)か人が付けます。止めてよい印があり、未完了タスクが無いものは「停止」、` +
 		`それ以外は確認つきの「強制停止」。止めても台帳に会話が残り、下から同じ会話で復活できます。 ` +
 		`<a href="/agent-new">新しい agent を作る</a></p>`
