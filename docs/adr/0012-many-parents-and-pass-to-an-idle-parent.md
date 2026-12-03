@@ -54,7 +54,7 @@ tb reminder parents [--dry-run] [--after-min N(既定 10。TB_PARENT_FOLLOWUP_MI
 
 - 対象:
   - 承認待ち(`requests` の承認待ち)のうち、依頼者に親がいて、N 分以上決まっていないもの。届け先は親のうち、その承認を決められる(policy の `approve:<操作>` に当たる)者だけ
-  - 質問・止まった報告(`comments` の `question` / `blocked`)のうち、片付いておらず(resolved でない)、タスクが閉じておらず、子に後から `tb send` の答えが届いておらず、N 分以上たったもの。届け先は親全員
+  - 質問・止まった報告(`comments` の `question` / `blocked`)のうち、片付いておらず(resolved でない)、タスクが閉じておらず、子に後から `tb send` の `answer` / `info` が届いておらず(催促と新しい仕事の `task` は答えに数えない)、N 分以上たったもの。届け先は親全員
 - 届けた者: `messages` に `sent` で残っている宛先(`parent-followup`、最初の `approval-pending`、報告の配送 `comment`)。同じ親に 2 度は送らない
 - 1 回の実行で 1 件につき 1 体だけ、まだ届けていない親のうち herdr で `idle` / `done` の者に、名前の順で送る。手の空いた親がいなければ `skip`、全員に届けたら `exhausted`
 - 送るのは人の端末か scheduler だけ(`cmd:reminder:parents`、既定 deny)。`--dry-run` は誰でも(`cmd:reminder:list`)

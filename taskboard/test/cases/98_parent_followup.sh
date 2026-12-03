@@ -59,6 +59,11 @@ $TB reminder parents >/dev/null
 eq "parents: sent one prompt per item" "$(grep -c '^prompt' "$FAKE_LOG") $(grep -c "^prompt pf-b.*$QID" "$FAKE_LOG") $(grep -c "^prompt pf-a.*$CID" "$FAKE_LOG")" "2 1 1"
 eq "parents: second run rotates the question to pf-b, approval exhausted" "$($TB reminder parents --dry-run | cut -f1,3,4)" \
   "$(printf '%s\t-\texhausted\n%s\tpf-b\twould' "$QID" "$CID")"
+# 催促(nudge)や新しい仕事(task)が子に届いても、答えとは数えない
+pf_sql "INSERT INTO outbox (herdr_session, from_name, from_pane, from_session, target, kind, task_id, text, status, created_at)
+  VALUES ('default','pf-a','nudge','nudge','pf-k','task','T-PF1','続けて','sent', strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+         ('default','pf-a','wP:p1','s','pf-k','task',NULL,'別の仕事','sent', strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+eq "parents: a nudge or a new task is not an answer" "$($TB reminder parents --dry-run | grep -c "^$CID")" "1"
 # 子に答え(tb send)が届いていれば、その質問は回さない
 pf_sql "INSERT INTO outbox (herdr_session, from_name, from_pane, from_session, target, kind, text, status, created_at)
   VALUES ('default','pf-a','wP:p1','s','pf-k','answer','A で','sent', strftime('%Y-%m-%dT%H:%M:%SZ','now'));"

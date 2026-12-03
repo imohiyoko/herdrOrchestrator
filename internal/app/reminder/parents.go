@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/imohiyoko/API/define"
 
@@ -164,16 +165,7 @@ func runParents(env *app.Env, db *store.DB, in ParentsReq) (ParentsResult, error
 	return out, nil
 }
 
-func join(xs []string) string {
-	s := ""
-	for i, x := range xs {
-		if i > 0 {
-			s += " "
-		}
-		s += x
-	}
-	return s
-}
+func join(xs []string) string { return strings.Join(xs, " ") }
 
 // triedTargets はその件をもう届けた宛先(親への回し・最初の承認待ちの知らせ・報告の配送のどれか)。
 func triedTargets(db *sql.DB, ref string) map[string]bool {
@@ -230,14 +222,15 @@ func parentItems(db *store.DB, j *japproval.Judge, mins int) ([]parentItem, erro
 		}
 		items = append(items, it)
 	}
-	// 質問・止まった報告: 片付いていない(resolved でない)、タスクが閉じていない、子へ誰も返していない(後に tb send が届いていない)もの
+	// 質問・止まった報告: 片付いていない(resolved でない)、タスクが閉じていない、子へ誰も返していない(後に tb send の answer / info が届いていない。催促と新しい仕事 task は数えない)もの
 	st := tickets.LoadStatuses(db.DB, db.Session)
 	type cm struct{ id, task, from, kind, text string }
 	var cs []cm
 	crs, err := db.Query(`SELECT c.id, c.task_id, c.from_name, c.kind, c.text FROM comments c LEFT JOIN tasks t ON t.id=c.task_id
       WHERE c.kind IN ('question','blocked') AND c.resolved_at IS NULL AND COALESCE(t.status,'') NOT IN (` + st.SQLList("done", "cancelled") + `)
         AND ` + cutOn("c.", mins) + `
-        AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.target=c.from_name AND o.status='sent' AND o.created_at >= c.created_at)
+        AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.target=c.from_name AND o.status='sent' AND o.kind IN ('answer','info')
+          AND o.from_pane!='nudge' AND o.created_at >= c.created_at)
       ORDER BY c.id`)
 	if err != nil {
 		return nil, err
