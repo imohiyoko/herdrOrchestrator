@@ -17,7 +17,7 @@ var navGroups = []struct {
 	head  string
 	items [][2]string
 }{
-	{"状況", [][2]string{{"/", "概要"}, {"/notifications", "緊急通知"}}},
+	{"状況", [][2]string{{"/", "概要"}, {"/dashboard", "ダッシュボード"}, {"/notifications", "緊急通知"}}},
 	{"agent", [][2]string{{"/agents", "agent"}, {"/sessions", "セッション"}}},
 	{"作業", [][2]string{{"/tasks", "タスク"}, {"/board", "ボード"}}},
 	{"やりとり", [][2]string{{"/inbox", "報告・承認待ち"}, {"/approvals", "承認(Q)"}, {"/outbox", "送信"}, {"/ledger", "送信履歴"}}},
@@ -267,6 +267,7 @@ type pageFn func(s *Server, q *rq, c pageCtx) (string, string)
 // pages はパスごとの画面(/jobs/<job>・/docs/view・/tasks/<id>・/agents/<key> は server.go の route が別に扱う)。
 var pages = map[string]pageFn{
 	"/":              (*Server).pageOverview,
+	"/dashboard":     (*Server).pageDashboard,
 	"/notifications": (*Server).pageNotifications,
 	"/outbox":        (*Server).pageOutbox,
 	"/sessions":      (*Server).pageSessions,

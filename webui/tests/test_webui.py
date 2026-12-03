@@ -1753,6 +1753,22 @@ r = ec.raw("POST", "/statuses", {"action": "rm", "name": "qa", "to": "in_progres
 check("状態の定義: 移し先を選ぶと移してから外す", r[0] == 302 and edb("SELECT status FROM tasks WHERE id='T-pj-001'") == [("in_progress",)]
       and "qa" not in edb("SELECT body FROM config WHERE key='statuses'")[0][0], str((r[0], re.findall(r"<p class=err>(.*?)</p>", r[2], re.S))))
 
+# ---- ダッシュボード(/dashboard。累積フローと、レーンのボタンでチケットを動かす)
+db_ = ec.get("/dashboard")[2]
+check("ダッシュボード: 累積フロー図と、動いているチケットのレーン(ボタンは /task-status へ。戻り先はダッシュボード)",
+      '<svg class=cfd' in db_ and 'action="/task-status"' in db_ and 'name=id value="T-pj-001"' in db_
+      and 'name=back value="/dashboard"' in db_ and 'name=status value="done"' in db_, db_[-600:])
+r = ec.raw("POST", "/task-status", {"id": "T-pj-001", "status": "done", "back": "/dashboard", "csrf": ec.csrf("/dashboard")})
+check("ダッシュボード: ボタンで動かすとダッシュボードへ戻る(人の操作として記録)", r[0] == 302 and r[1].get("Location") == "/dashboard?done=status"
+      and edb("SELECT status FROM tasks WHERE id='T-pj-001'") == [("done",)]
+      and edb("SELECT actor FROM task_events WHERE task_id='T-pj-001' AND kind='status' ORDER BY id DESC LIMIT 1") == [("human",)], str(r[:2]))
+check("ダッシュボード: 変えたと知らせる", "状態を変えました" in ec.get("/dashboard?done=status")[2])
+r = ec.raw("POST", "/task-status", {"id": "T-pj-001", "status": "nope", "back": "/dashboard", "csrf": ec.csrf("/dashboard")})
+check("ダッシュボード: 断られたらダッシュボードで理由を見せる", r[0] == 400 and "<h1>ダッシュボード</h1>" in r[2] and "設定 statuses" in r[2])
+r = ec.raw("POST", "/task-status", {"id": "T-pj-001", "status": "in_progress", "back": "/elsewhere", "csrf": ec.csrf("/dashboard")})
+check("ダッシュボード: 知らない戻り先はタスク画面へ", r[0] == 302 and r[1].get("Location") == "/tasks/T-pj-001?done=status"
+      and edb("SELECT status FROM tasks WHERE id='T-pj-001'") == [("in_progress",)], str(r[:2]))
+
 # ---- チケットを消す(/task-rm。tb ticket rm)
 edb("INSERT INTO tasks (id, project, title, status, parent_id, created_at, updated_at, herdr_session) VALUES "
     "('T-pj-002', 'pj', '親', 'done', NULL, '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z', 'default'), "

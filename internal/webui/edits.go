@@ -206,6 +206,13 @@ func (s *Server) postTaskStatus(q *rq, f form) (string, string, string, func(pag
 		t, b, _ := s.pageTask(q, id, c)
 		return t, b, back
 	}
+	if f["back"] == "/dashboard" { // ダッシュボードのボタンからは、ダッシュボードに戻る
+		back = "/dashboard"
+		render = func(c pageCtx) (string, string, string) {
+			t, b := s.pageDashboard(q, c)
+			return t, b, back
+		}
+	}
 	st := f["status"]
 	if _, ok := v.statuses().cat[st]; !ok || !isDefinedStatus(v, st) {
 		return back, "", "状態は設定 statuses にあるものから選んでください", render
