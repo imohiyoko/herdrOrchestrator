@@ -75,7 +75,7 @@ func TestAgentStopGate(t *testing.T) {
 		t.Fatalf("allow → 実行して herdr で失敗: %v", e)
 	}
 	if _, e := stopCall(t, env, app.Agent("w1"), agent.StopReq{Name: "w4", Force: true}); e == nil || e.Code != define.CodeFailedPrecondition ||
-		e.Message != "--force は人が自分の端末で使います(agent 'w1' の pane からは使えません)" {
+		!strings.HasPrefix(e.Message, "--force は人が自分の端末で使います(agent 'w1' の pane からは使えません") {
 		t.Fatalf("agent の --force: %v", e)
 	}
 	if _, e := stopCall(t, env, app.Human(), agent.StopReq{Name: "Bad"}); e == nil || e.Code != define.CodeInvalidArgument {

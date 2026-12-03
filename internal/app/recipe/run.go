@@ -195,6 +195,12 @@ func (s planStep) kvs() []string {
 	return out
 }
 
+// humanPart は人だけの部品(risk が human-only)を、依頼者が policy の human:recipe-part <部品> で許されているか。
+func humanPart(j *approval.Judge, by, part string) bool {
+	_, ok := j.HumanOK(by, "recipe-part", part)
+	return ok
+}
+
 // judge は recipe_judge: 部品ごとに依頼者の権限で判定し、1 行ずつ出す。止まる step があれば stop と rc(4 / 20)。
 func (r *recipeRun) judge(plan []planStep, w io.Writer) error {
 	r.stop, r.rc, r.rules, r.outside = "", 0, nil, false
@@ -215,8 +221,8 @@ func (r *recipeRun) judge(plan []planStep, w io.Writer) error {
 			verdict, rule, r.rc = "deny", why, 4
 		case r.agentsBad(p, val) != "":
 			verdict, rule, r.rc = "deny", r.agentsBad(p, val), 4
-		case p.HumanOnly() && r.by != "human":
-			verdict, rule, r.rc = "deny", "人だけの部品(コードで固定)", 4
+		case p.HumanOnly() && r.by != "human" && !humanPart(j, r.by, s.part):
+			verdict, rule, r.rc = "deny", "人だけの部品(policy に human:recipe-part "+s.part+" を許す行がない)", 4
 		case !strings.Contains(partExec, " "+s.part+" "):
 			verdict, rule, r.rc = "deny", "この部品の実行はまだありません(判定だけ)", 4
 		default:

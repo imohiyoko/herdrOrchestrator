@@ -14,3 +14,4 @@
 | [0010](0010-sleep-idle-agents-and-wake-on-demand.md) | 使われていない agent を眠らせ、用があるときに起こす | Accepted |
 | [0011](0011-role-priority-and-implicit-roles.md) | policy の主体を役割だけにし、役割の優先度で決める(全員の @default と agent 専用の @agent:<名前>) | Accepted |
 | [0012](0012-many-parents-and-pass-to-an-idle-parent.md) | agent の親を多対多にし、子の承認待ち・質問は手の空いた親に回す | Accepted |
+| [0013](0013-no-human-only-paths.md) | 人だけの場所をなくし、人ができる操作はすべて policy で agent に渡せるようにする | Accepted |

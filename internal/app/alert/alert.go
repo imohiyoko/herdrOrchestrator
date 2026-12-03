@@ -462,7 +462,7 @@ func result(env *app.Env, db *store.DB, who string, in ResultReq) (StatusResult,
 	} else if !requests.IsHuman(who) {
 		by = who
 	}
-	if by != "human" && by != o.analyst {
+	if by != "human" && by != o.analyst && !humanOK(db, by, "alert-result", "*") {
 		return StatusResult{}, define.Errorf(define.CodeFailedPrecondition, "A-%d の解析役ではありません(%s)", id, by)
 	}
 	if o.st == "closed" {

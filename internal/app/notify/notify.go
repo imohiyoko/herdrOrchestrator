@@ -283,7 +283,7 @@ func Ack(env *app.Env, db *store.DB, who string, in AckReq) (AckResult, error) {
 	} else if who != "human" && !strings.HasPrefix(who, "system:") {
 		name = who
 	}
-	if name != "" && name != c.Get("notifier_agent") {
+	if name != "" && name != c.Get("notifier_agent") && !humanOK(db, name, "notify-ack", "*") {
 		return AckResult{}, define.Errorf(define.CodePermissionDenied, "ack は notifier agent(%s)か人だけが使えます(%s)", c.Get("notifier_agent"), name)
 	}
 	id, perr := strconv.ParseInt(idS, 10, 64)

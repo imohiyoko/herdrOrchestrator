@@ -8,6 +8,7 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/agents"
 	"github.com/imohiyoko/herdrorchestrator/internal/app"
+	"github.com/imohiyoko/herdrorchestrator/internal/approval"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/tickets"
 )
@@ -43,10 +44,17 @@ func stopOp(env *app.Env) app.Op {
 			if err := validName(in.Name); err != nil {
 				return err
 			}
-			if in.Force && who != "human" {
-				return define.Errorf(define.CodeFailedPrecondition, "--force は人が自分の端末で使います(agent '%s' の pane からは使えません)", who)
+			if !in.Force || who == "human" {
+				return nil
 			}
-			return nil
+			// --force は既定では人だけ。policy で human:agent-stop-force を許された agent は使える
+			_, err := withDB(env, func(db *store.DB) (struct{}, error) {
+				if _, ok := approval.NewJudge(db.DB, db.Session).HumanOK(who, "agent-stop-force", in.Name); !ok {
+					return struct{}{}, define.Errorf(define.CodeFailedPrecondition, "--force は人が自分の端末で使います(agent '%s' の pane からは使えません。policy に '@<役割> human:agent-stop-force <対象> = allow' の行があれば使えます)", who)
+				}
+				return struct{}{}, nil
+			})
+			return err
 		}),
 		func(ctx context.Context, in StopReq) (StopResult, error) {
 			who := by(ctx)
