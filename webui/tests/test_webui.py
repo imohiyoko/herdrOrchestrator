@@ -1173,6 +1173,25 @@ _c = sqlite3.connect(env["WEBUI_TB_DB"])
 _left = _c.execute("SELECT COUNT(*) FROM config WHERE key='sched-settings:dbjob'").fetchone()[0]
 _c.close()
 check("DB の定義: 戻すと DB の上書き設定を消す", r[0] == 302 and _left == 0 and "20 分おき" in cl.get("/jobs")[2])
+# 時刻・条件で間隔を変えるジョブ(INTERVAL_RULES)。規則を表示し、間隔は空欄でも保存できる(書かなければ conf の値のまま)
+_c = sqlite3.connect(env["WEBUI_TB_DB"])
+_c.execute("INSERT INTO config (herdr_session, key, body, updated_by, updated_at) VALUES (?, 'sched-job:irjob', ?, 'human', 'x')",
+           (_sess, "COMMAND='echo ir'\nINTERVAL_RULES='\nhour=0-6 | off\nwhen=busy | 5m\n'\nINTERVAL_WHEN='busy | test -e /nonexistent-ir'\n"))
+_c.commit(); _c.close()
+_ir = cl.get("/jobs/irjob")[2]
+_want = ["時刻・条件(INTERVAL_RULES)で変わる間隔。どの行にも合わなければ動かない", "時刻・条件での間隔", "hour=0-6 | off", "test -e /nonexistent-ir", "次回の予定は出せません"]
+check("INTERVAL_RULES: 詳細に規則と条件が出て、次回は出さない", all(w in _ir for w in _want), str([w for w in _want if w not in _ir]))
+check("INTERVAL_RULES: 間隔の入力は必須でなく空欄", 'name=interval min=1 max=86400 value=""' in _ir, _ir[:200])
+r = cl.raw("POST", "/jobs/irjob", {**good, "interval_min": "", "csrf": cl.csrf("/jobs/irjob")})
+_c = sqlite3.connect(env["WEBUI_TB_DB"])
+_sb = _c.execute("SELECT body FROM config WHERE key='sched-settings:irjob'").fetchall()
+_c.close()
+check("INTERVAL_RULES: 間隔を空欄で保存すると間隔を書かない", r[0] == 302 and _sb and "INTERVAL_" not in _sb[0][0]
+      and "START=10:00" in _sb[0][0], str((r[:2], _sb)))
+r = cl.raw("POST", "/jobs/irjob", {**good, "csrf": cl.csrf("/jobs/irjob")})
+check("INTERVAL_RULES: 間隔を書けばどの行にも合わないときの間隔", r[0] == 302 and "どの行にも合わなければ 15 分おき" in cl.get("/jobs")[2], str(r[:2]))
+r = cl.raw("POST", "/jobs/job1", {**good, "interval_min": "", "csrf": cl.csrf("/jobs/job1")})
+check("INTERVAL_RULES の無いジョブは間隔が空欄なら 400", r[0] == 400, str(r[0]))
 # 今すぐ流す(tb job run)。待たずに戻り、結果は scheduler のログに残る
 _c = sqlite3.connect(env["WEBUI_TB_DB"])
 _c.execute("INSERT INTO config (herdr_session, key, body, updated_by, updated_at) VALUES (?, 'sched-job:runjob', ?, 'human', 'x')",

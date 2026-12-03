@@ -25,7 +25,7 @@ const (
 	pyNonSpaceQ = `[^` + pySpaceCls + `"']`
 )
 
-var jobKeys = []string{"PROMPT", "PROMPT_FILE", "PROMPT_RULES", "PROMPT_CMD", "PROMPT_VARS", "COMMAND", "SKIP_IF", "COMMAND_TIMEOUT"}
+var jobKeys = []string{"PROMPT", "PROMPT_FILE", "PROMPT_RULES", "PROMPT_CMD", "PROMPT_VARS", "COMMAND", "SKIP_IF", "COMMAND_TIMEOUT", "INTERVAL_RULES", "INTERVAL_WHEN"}
 
 // isPyWord は Python の \w(str のパターン)。
 func isPyWord(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) }

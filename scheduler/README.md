@@ -84,7 +84,7 @@ INTERVAL_MIN=15   # どの行にも合わないときの間隔(無ければ、�
   間隔を 5 分・15 分・1 時間のように倍数でそろえると、切り替わりで回が飛んだり詰まったりしない
 - 判定の順序: 窓・曜日 → **間隔(`INTERVAL_RULES`)** → `ENABLED` → `GATE` → …(ほかは変わらない)。`GATE` は「この回に動くか」、`INTERVAL_RULES` は「どれくらいの頻度で回を作るか」
 - 記録(`logs/<job>.log`)には効いた行が `interval`(`rule:<i>` / `default`)として残る。`DRY_RUN=1` の `skipped_interval` には、その時刻に効く行と間隔が出る(理由を出すため、DRY_RUN では刻みに当たらない分でも `when` を実行する)
-- Web UI や settings で変える間隔は「どの行にも合わないときの間隔」。Web UI は次回の予定を出さない(条件で変わるため)
+- Web UI や settings で変える間隔は「どの行にも合わないときの間隔」。Web UI では空欄にでき、空欄なら間隔を書かない(conf の値のまま)。`/jobs/<job>` に規則と `INTERVAL_WHEN` を出し、次回の予定は出さない(条件で変わるため)。規則そのものは定義の編集(`tb job edit` か `/jobs/<job>` の「定義を編集する」)で変える
 - `AT` / `MANUAL` のジョブには書けない。`bin/show.sh` は `interval_rules`(行の数)/ `interval_when`(数)を出す。既定の間隔が無ければ `interval_sec` は 0
 - 定義の誤り(知らない間隔・知らない `when` の名前・範囲外の時刻など)は読み込みでエラー
 
