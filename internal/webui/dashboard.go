@@ -13,7 +13,8 @@ import (
 
 // dashboard.go はダッシュボード(/dashboard)。人が眺めて楽しい画面。
 // 中心はチケットの累積フロー図(作ったチケットが積み上がり、着手・完了がその後を追う)。
-// 動いているチケットはボタン 1 つで次の状態へ動かせる(POST /task-status。書き込みは API の ticket.move を人として呼ぶ)。
+// 動いているチケットはボタン 1 つか、別のレーンへのドラッグ&ドロップで次の状態へ動かせる
+// (POST /task-status。書き込みは API の ticket.move を人として呼ぶ。ドロップは /dashboard.js が隠しフォームを送る)。
 // 図は SVG をサーバーで描く(スクリプトなし。日ごとの値は各日の <title> と下の表で読める)。
 
 const (
@@ -303,6 +304,9 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 		`<p class=note>上の線が作ったチケットの累計。下から完了・着手済み(blocked を含む)・未着手の帯が積み重なり、完了の帯が上の線に追いつくほど片づいています。` +
 		`着手と完了の時刻はチケットの履歴から(履歴の無い古いチケットは最後の更新の時刻)。</p></div>`)
 
+	if c.csrf != "" {
+		c.opts.scripts = append(c.opts.scripts, "/dashboard.js")
+	}
 	body.WriteString(v.dashLanes(c))
 
 	// 状態ごとの件数(設定した順。閉じた状態は最後にまとめる)
@@ -459,7 +463,11 @@ func (v *sv) dashLanes(c pageCtx) string {
 	b.WriteString(`<h2>チケットを動かす</h2><div class=lanes>`)
 	for _, ln := range lanes {
 		rs := byCat[ln.cat]
-		fmt.Fprintf(&b, `<div class="lane lane-%s"><h3>%s <span class=note>%d</span></h3>`, ln.cat, ln.head, len(rs))
+		drop := ""
+		if to := v.firstStatus(ln.cat); to != "" && c.csrf != "" {
+			drop = ` data-to="` + E(to) + `"`
+		}
+		fmt.Fprintf(&b, `<div class="lane lane-%s"%s><h3>%s <span class=note>%d</span></h3>`, ln.cat, drop, ln.head, len(rs))
 		if len(rs) == 0 {
 			b.WriteString(`<p class=note>(なし)</p>`)
 		}
@@ -476,7 +484,11 @@ func (v *sv) dashLanes(c pageCtx) string {
 			if x, ok := parseTS(r["updated_at"]); ok {
 				upd = x.UTC().Format("01-02 15:04")
 			}
-			b.WriteString(`<div class=tcard>` + tlink(r["id"]) + ` <span class=ttl>` + ev(r["title"]) + `</span>` +
+			card := `<div class=tcard>`
+			if c.csrf != "" {
+				card = `<div class=tcard draggable=true data-id="` + ev(r["id"]) + `" data-status="` + ev(r["status"]) + `">`
+			}
+			b.WriteString(card + tlink(r["id"]) + ` <span class=ttl>` + ev(r["title"]) + `</span>` +
 				`<span class=note>` + owner + E(pyStr(r["status"])) + ` · ` + upd + `</span>`)
 			if c.csrf != "" {
 				var btns strings.Builder
@@ -495,5 +507,10 @@ func (v *sv) dashLanes(c pageCtx) string {
 		b.WriteString(`</div>`)
 	}
 	b.WriteString(`</div>`)
+	if c.csrf != "" {
+		b.WriteString(`<form method=post action="/task-status" id=dndform hidden><input type=hidden name=csrf value="` + E(c.csrf) + `">` +
+			`<input type=hidden name=id value=""><input type=hidden name=status value=""><input type=hidden name=back value="/dashboard"></form>` +
+			`<p class=note>カードを別のレーンへドラッグしても動かせます(落とした先のレーンの最初の状態になります)。</p>`)
+	}
 	return b.String()
 }

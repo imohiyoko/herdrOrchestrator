@@ -1758,6 +1758,14 @@ db_ = ec.get("/dashboard")[2]
 check("ダッシュボード: 累積フロー図と、動いているチケットのレーン(ボタンは /task-status へ。戻り先はダッシュボード)",
       '<svg class=cfd' in db_ and 'action="/task-status"' in db_ and 'name=id value="T-pj-001"' in db_
       and 'name=back value="/dashboard"' in db_ and 'name=status value="done"' in db_, db_[-600:])
+check("ダッシュボード: カードはドラッグでき、レーンに落とし先の状態、送る隠しフォームと /dashboard.js",
+      'data-id="T-pj-001"' in db_ and 'draggable=true' in db_ and 'data-to="in_progress"' in db_ and 'id=dndform hidden' in db_
+      and '<script src="/dashboard.js" defer></script>' in db_, str(re.findall(r"<script[^>]*>", db_)))
+_dj = ec.get("/dashboard.js")
+check("/dashboard.js が 200 の JavaScript(隠しフォームを送るだけ。innerHTML・eval・fetch なし)",
+      _dj[0] == 200 and _dj[1].get("Content-Type", "").startswith("text/javascript") and "dndform" in _dj[2] and "form.submit()" in _dj[2]
+      and "innerHTML" not in _dj[2] and "eval(" not in _dj[2] and "fetch(" not in _dj[2], str(_dj[:2]))
+check("/refresh.js: ドラッグの途中は読み直さない", 'classList.contains("dnd")' in ec.get("/refresh.js")[2])
 r = ec.raw("POST", "/task-status", {"id": "T-pj-001", "status": "done", "back": "/dashboard", "csrf": ec.csrf("/dashboard")})
 check("ダッシュボード: ボタンで動かすとダッシュボードへ戻る(人の操作として記録)", r[0] == 302 and r[1].get("Location") == "/dashboard?done=status"
       and edb("SELECT status FROM tasks WHERE id='T-pj-001'") == [("done",)]
