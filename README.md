@@ -25,6 +25,7 @@ conductor  <--- reports ---  workers (herdr panes)
 | [`cmd/herdrctl/`](cmd/herdrctl/main.go) | 1 つのバイナリ `herdrctl`(仮称)。tb の中身(`taskboard/bin/tb` は `herdrctl tb` を呼ぶだけ)で、残りの bash と Python の部品も順に移していく先([ADR 0002](docs/adr/0002-services-and-binary-distribution.md))。今は `version`、`db status` / `db migrate`(tasks.db を tb と同じスキーマにする。Windows の既定の置き場所は `%LOCALAPPDATA%\herdr\state\tasks.db`)、`tb` のコマンド(`bin/tb` が渡す。herdrctl は必須で、`TB_HERDRCTL` > PATH の `herdrctl`。移した順と残りは [docs/go-migration.md](docs/go-migration.md)) (Go) |
 | [`lib/`](lib/herdr-env.sh) | Defaults shared by every component (repo root, DB path, herdr binary, schema dir), in bash and Python |
 | [`setup/`](setup/README.md) | Setup agent (`./herdr-up.sh setup`) that walks you through the setup and asks before writing any settings, plus a read-only doctor `setup/check.sh` |
+| [`docs/references/`](docs/references/README.md) | 参考にしている外のリポジトリの一覧と、そこから何を取り入れたかの記録 |
 | [`repoindex/`](repoindex/README.md) | Optional (opt-in) module: a local index of per-repository summaries with its own SQLite database (outside the checkout, `0700`/`0600`) and a read-only MCP tool interface. The core never calls it |
 
 ## Usage
