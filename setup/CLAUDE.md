@@ -63,6 +63,8 @@ agent の名前・プロンプト・権限(設定 `policy`。届け方は `deliv
   - **判定役**(`sweeper`): 止めてよいかの印を付ける。長く動かす構成で、止め忘れが問題になるときに勧める。`policy` に `@sweeper agent:flag * = allow`。
   - **worker** / **見張り**(`watcher`)/ **解析**(`analyst`)/ **会計**(`auditor`)/ **下書き**(`drafter`): 特別な権限は要らない。
     見張り・会計は定期実行のジョブ(「4. scheduler のジョブ」)と組にする。
+  - **取り込み役**(`collector`、任意の一式): 外(GitHub のレビュー依頼など)から依頼を拾ってチケットにする。利用者が「外から仕事を拾いたい」と言ったときだけ勧める。
+    役割・取り込み元の定義・preset の行・job がひとまとまりで `setup/examples/collector/` にあり、入れ方はその README の順に、1 つずつ承認を取って進める。
   役割の名前は自由に変えてよい(`policy` の `@<役割>` と `projects` の名前を合わせて直す)。
 - 役割の文面: `setup/examples/roles/<役割>.md`(conductor / hr / worker / watcher / analyst / sweeper / auditor / drafter)。
   承認後に `bash taskboard/bin/tb role-write <役割> --shared < setup/examples/roles/<役割>.md` で DB に書く

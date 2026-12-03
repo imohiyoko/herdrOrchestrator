@@ -1,0 +1,10 @@
+# 取り込み役(setup/examples/collector)に、15 分おきに見回りを頼む(平日 09:00-19:00)。
+# 写してパスを直し、tb job set collector-gh < <写したファイル> で DB に入れる(scheduler はファイルを読まない)。
+TARGET=collector-gh
+# 先頭を / にしないこと(スラッシュコマンドと解釈される)
+PROMPT='取り込み元の定義 ~/.config/herdr/collector/github-review.md を読み、そのとおりに見回ってください。'
+WINDOW=09:00-19:00
+INTERVAL_MIN=15
+DAYS=weekdays
+SKIP_IF="working blocked"
+TZ=Asia/Tokyo
