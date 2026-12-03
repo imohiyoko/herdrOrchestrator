@@ -53,7 +53,7 @@ func (s *Server) pageJobs(q *rq, c pageCtx) (string, string) {
 		last, lr := jobLast(n)
 		var sched, st, what string
 		if info != nil {
-			sched = E(intervalText(info)) + "おき / " + E(info.start) + "-" + E(info.end) + " / " + E(info.days)
+			sched = E(intervalText(info)) + " / " + E(info.start) + "-" + E(info.end) + " / " + E(info.days)
 			if info.at != "" {
 				sched = "1 回だけ " + E(info.at)
 			}
@@ -245,7 +245,7 @@ func (v *sv) jobOverview(name string, info *jobInfo) string {
 			E(orStr(defs.get("COMMAND_TIMEOUT"), "既定")) + " 秒)" + ifs(cx["COMMAND"], inexactHTML) + fold(masked, "コマンド") + maskNote(n)})
 	}
 	nxt, nnote := nextRuns(info, 3)
-	rows = append(rows, kv{"いつ", E(intervalText(info)) + "おき / " + E(info.start) + "-" + E(info.end) + " / " + E(info.days) + " / TZ " + E(info.tz) +
+	rows = append(rows, kv{"いつ", E(intervalText(info)) + " / " + E(info.start) + "-" + E(info.end) + " / " + E(info.days) + " / TZ " + E(info.tz) +
 		ifs(!info.enabled, ` <span class=warn>一時停止中</span>`)})
 	if len(nxt) > 0 {
 		var es []string
@@ -348,6 +348,10 @@ func (s *Server) pageJobDraft(q *rq, name, csrf, errMsg string, saved bool, done
 	}
 	hid := `<input type=hidden name=csrf value="` + E(csrf) + `">`
 	sec := info.intervalSec
+	ivNote := `分は 1440 まで、秒は 86400 まで`
+	if info.intervalRules > 0 {
+		ivNote += `。INTERVAL_RULES があるので、ここで変わるのはどの行にも合わないときの間隔`
+	}
 	unit, iv := "sec", sec
 	if sec%60 == 0 {
 		unit, iv = "min", sec/60
@@ -359,7 +363,7 @@ func (s *Server) pageJobDraft(q *rq, name, csrf, errMsg string, saved bool, done
 	qn := pyQuote(name, "/")
 	form := `<form method=post action="/jobs/` + qn + `">` + hid + `<input type=hidden name=action value=save>` +
 		`<p><label>間隔<br><input type=number name=interval min=1 max=86400 required value="` + strconv.Itoa(iv) + `"></label> ` +
-		`<select name=interval_unit>` + units.String() + `</select> <span class=note>分は 1440 まで、秒は 86400 まで</span></p>` +
+		`<select name=interval_unit>` + units.String() + `</select> <span class=note>` + ivNote + `</span></p>` +
 		`<p><label>開始 <input type=time name=start step=1 required value="` + E(info.start) + `"></label> ` +
 		`<label>終了 <input type=time name=end step=1 required value="` + E(info.end) + `"></label>` +
 		` <span class=note>両端を含む(秒を省いた終了はその分の 59 秒まで)。日またぎは不可。TZ は ` + E(info.tz) + `</span></p>` +

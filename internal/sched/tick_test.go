@@ -52,3 +52,30 @@ func TestLoadFromBodies(t *testing.T) {
 		t.Fatal("展開を含む定義が通った")
 	}
 }
+
+func TestLoadIntervalRules(t *testing.T) {
+	for _, k := range []string{"SCHED_WINDOW", "SCHED_START", "SCHED_END", "SCHED_INTERVAL_MIN", "SCHED_INTERVAL_SEC"} {
+		t.Setenv(k, "")
+	}
+	d := t.TempDir()
+	e := Env{Root: d, JobsDir: d, SettingsDir: d, DB: d + "/none.db", Session: "default"}
+	e.Bodies = map[string]string{"sched-job:x": "TARGET=a\nPROMPT=hi\nINTERVAL_RULES='\nhour=0-6 | off\ndays=weekdays when=!q | 2h\n* | 90s\n'\nINTERVAL_WHEN='q | true'\n"}
+	j, err := e.Load("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Window != "00:00-23:59" || j.IntervalSec != 0 || len(j.IntervalRules) != 3 || len(j.Whens) != 1 {
+		t.Fatalf("Load = %+v", j)
+	}
+	if r := j.IntervalRules; r[0].Sec != 0 || r[1].Sec != 7200 || r[2].Sec != 90 || len(r[1].When) != 1 || r[1].When[0] != "!q" || len(r[1].Cond) != 1 {
+		t.Fatalf("rules = %+v", r)
+	}
+	if !j.timeMatch(j.IntervalRules[0], 3*3600, 4) || j.timeMatch(j.IntervalRules[0], 7*3600, 4) || j.timeMatch(j.IntervalRules[1], 0, 6) {
+		t.Fatal("timeMatch")
+	}
+	for _, v := range []string{"0s", "90000s", "25h", "5", "5x", "-1m"} {
+		if _, ok := parseIntervalValue(v); ok {
+			t.Errorf("parseIntervalValue(%q) が通った", v)
+		}
+	}
+}

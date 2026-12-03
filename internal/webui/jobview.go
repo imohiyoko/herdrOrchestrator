@@ -672,6 +672,9 @@ func nextRuns(info *jobInfo, n int) ([]string, string) {
 		}
 		return []string{at.Format("2006-01-02 15:04:05")}, ""
 	}
+	if info.intervalRules > 0 {
+		return nil, "INTERVAL_RULES で時刻・条件ごとに間隔が変わるため、次回の予定は出せません(記録の interval に効いた行が出ます)"
+	}
 	iv := info.intervalSec
 	if iv == 0 {
 		iv = max(info.intervalMin, 0) * 60

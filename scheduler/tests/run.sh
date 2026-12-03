@@ -451,6 +451,66 @@ rm -f "$JOBS_DIR/psend.conf"
 unset FAKE_LOG FAKE_AGENTS; export TB_DB="$TMP/none.db"
 
 # ---- 既定は DB だけ: SCHED_FILE_FALLBACK が無ければ jobs/*.conf・settings/*.settings を読まない
+# ---- 時刻・条件で間隔を変える(INTERVAL_RULES / INTERVAL_WHEN)
+# ijob <job> <本文>: 窓を書かないジョブ(INTERVAL_RULES があれば終日)
+ijob() { printf "TARGET=dummy\nPROMPT=x\n%s\n" "$2" >"$JOBS_DIR/$1.conf"; }
+rm -f "$TMP/ir-busy" "$TMP/ir-ran"
+ijob ir "INTERVAL_MIN=15
+INTERVAL_RULES='
+# 夜は止める。平日の昼で busy なら 5 分おき。22-23 時は 1 時間おき。ほかは既定の 15 分
+hour=0-6 | off
+days=weekdays hour=9-18 when=busy | 5m
+hour=22-23 | 1h
+'
+INTERVAL_WHEN='busy | touch $TMP/ir-ran; test -e $TMP/ir-busy'"
+ok "IRULES: off の時間帯は動かない"   "$(dry ir "$THU 03:00" '.action + ":" + .reason')" "skipped_interval:03:00:00: interval rule:1 is off"
+ok "IRULES: 条件が外れなら既定の刻み" "$(dry ir "$THU 12:05" '.action + " " + .reason') | $(dry ir "$THU 12:15" '.action + " " + .interval')" "skipped_interval 12:05:00 not on the 15 分-grid from 00:00 (interval default) | sent default"
+touch "$TMP/ir-busy"
+ok "IRULES: 条件が当たれば短い刻み"   "$(dry ir "$THU 12:05" '.action + " " + .interval')" "sent rule:2"
+ok "IRULES: 曜日が外れなら既定"       "$(dry ir "$SAT 12:05" .action) $(dry ir "$SAT 12:15" '.action + " " + .interval')" "skipped_interval sent default"
+ok "IRULES: 22-23 時は 1 時間おき"    "$(dry ir "$THU 22:15" .action) $(dry ir "$THU 23:00" '.action + " " + .interval')" "skipped_interval sent rule:3"
+rm -f "$TMP/ir-ran"
+NOW="$THU 12:03" bash bin/tick.sh ir
+ok "IRULES: どの刻みにも当たらない分は when を実行しない(DRY_RUN では理由を出すために実行する)" "$([ -e "$TMP/ir-ran" ] && echo ran || echo not)" "not"
+ok "IRULES: 窓は既定で終日・show.sh に数が出る" "$(bash bin/show.sh ir | jq -c '[.start,.end,.interval_sec,.interval_rules,.interval_when]')" '["00:00","23:59",900,3,1]'
+ok "IRULES: 規則が無いジョブは 0" "$(bash bin/show.sh t | jq -c '[.interval_rules,.interval_when]')" "[0,0]"
+# 既定の間隔が無ければ、どの行にも合わないときは動かない。when のコマンドには SCHED_* が渡る
+ijob irnodef "INTERVAL_RULES='
+when=noon | 1m
+hour=9 | 10m
+'
+INTERVAL_WHEN='noon | [ \"\$SCHED_HOUR\" = 12 ]'"
+ok "IRULES: 既定が無ければ合わない時間は off" "$(dry irnodef "$THU 10:00" '.action + ":" + .reason')" "skipped_interval:10:00:00: interval default is off"
+ok "IRULES: 行に合えば動く・when に SCHED_* が渡る" "$(dry irnodef "$THU 09:10" '.interval') $(dry irnodef "$THU 12:01" '.interval') $(dry irnodef "$THU 09:01" .action)" "rule:2 rule:1 skipped_interval"
+ok "IRULES: show.sh の interval_sec は 0" "$(bash bin/show.sh irnodef | jq -c '[.interval_min,.interval_sec]')" "[null,0]"
+ijob irneg "INTERVAL_MIN=30
+INTERVAL_RULES='when=!busy | 2h'
+INTERVAL_WHEN='busy | test -e $TMP/ir-busy'"
+ok "IRULES: when=!名前 は外れのとき" "$(dry irneg "$THU 12:30" '.action + " " + .interval')" "sent default"
+rm -f "$TMP/ir-busy"
+ok "IRULES: when=!名前 が当たれば 2 時間おき" "$(dry irneg "$THU 12:30" .action) $(dry irneg "$THU 12:00" '.action + " " + .interval')" "skipped_interval sent rule:1"
+ijob irsec "INTERVAL_RULES='min=0-4 | 20s'
+INTERVAL_SEC=30
+WINDOW=09:00-21:00"
+ok "IRULES: 秒の刻みも分の中で並ぶ" "$(DRY_RUN=1 NOW="$THU 12:00" FAKE_STATE=idle bash bin/tick.sh irsec | jq -r '.at[11:] + "/" + .interval' | tr '\n' ' ')" "12:00:00/rule:1 12:00:20/rule:1 12:00:40/rule:1 "
+ijob irb1 "INTERVAL_RULES='hour=9 | 5x'"
+ijob irb2 "INTERVAL_RULES='when=nope | 5m'"
+ijob irb3 "INTERVAL_MIN=5
+WINDOW=09:00-21:00
+INTERVAL_WHEN='a | true'"
+ijob irb4 "AT=2026-11-05T12:00
+INTERVAL_RULES='* | 5m'"
+ijob irb5 "INTERVAL_RULES='hour=25 | 5m'"
+ijob irb6 "INTERVAL_RULES='foo=1 | 5m'"
+ijob irb7 "INTERVAL_RULES='hour=9 | 0m'"
+ijob irb8 "INTERVAL_RULES='hour=9 5m'"
+ok "IRULES: 不正な定義は読み込みでエラー(exit 2)" "$(for j in irb1 irb2 irb3 irb4 irb5 irb6 irb7 irb8; do bash bin/show.sh $j >/dev/null 2>&1; printf '%s ' $?; done)" "2 2 2 2 2 2 2 2 "
+# 通常の実行のログにも間隔の出どころが残る(コマンド型)
+printf "COMMAND='true'\nINTERVAL_MIN=30\nINTERVAL_RULES='hour=12 | 10m'\n" >"$JOBS_DIR/ircmd.conf"
+NOW="$THU 12:10" bash bin/tick.sh ircmd
+ok "IRULES: 実行の記録に interval が残る" "$(tail -n1 "$LOG_DIR/ircmd.log" | jq -r '.action + " " + .interval')" "ran rule:1"
+rm -f "$JOBS_DIR"/ir*.conf
+
 unset SCHED_FILE_FALLBACK
 D="$TMP/dbonly"; mkdir -p "$D/jobs" "$D/settings" "$D/logs"
 printf "COMMAND='echo hi'\nWINDOW=00:00-23:59\nINTERVAL_MIN=2\n" >"$D/jobs/fonly.conf"

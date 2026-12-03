@@ -123,6 +123,7 @@ type jobInfo struct {
 	enabled, overridden                                bool
 	at                                                 string // 1 回だけのジョブの日時(AT。繰り返しなら空)
 	manual                                             bool   // MANUAL=1(呼ばれたときだけ)
+	intervalRules                                      int    // INTERVAL_RULES の行の数(あれば間隔は時刻・条件で変わり、intervalSec はどの行にも合わないときの間隔。0 なら動かない)
 }
 
 func (v *sv) jobInfo(name string) (*jobInfo, string) {
@@ -146,14 +147,22 @@ func (v *sv) jobInfo(name string) (*jobInfo, string) {
 		kind = "command"
 	}
 	return &jobInfo{kind: kind, target: j.Target, start: j.Start, end: j.End, days: j.Days, tz: j.TZ, settingsSource: j.SettingsSrc,
-		intervalSec: j.IntervalSec, intervalMin: j.IntervalMin, enabled: j.Enabled == "1", overridden: j.SettingsSrc != "none", at: j.At, manual: j.Manual}, ""
+		intervalSec: j.IntervalSec, intervalMin: j.IntervalMin, enabled: j.Enabled == "1", overridden: j.SettingsSrc != "none", at: j.At, manual: j.Manual,
+		intervalRules: len(j.IntervalRules)}, ""
 }
 
+// intervalText は「いつ」の間隔の部分(「15 分おき」など)。
 func intervalText(info *jobInfo) string {
-	if info.intervalSec%60 == 0 {
-		return strconv.Itoa(info.intervalSec/60) + " 分"
+	if info.intervalRules > 0 {
+		if info.intervalSec <= 0 {
+			return "時刻・条件(INTERVAL_RULES)で変わる間隔。どの行にも合わなければ動かない"
+		}
+		return "時刻・条件(INTERVAL_RULES)で変わる間隔。どの行にも合わなければ " + intervalText(&jobInfo{intervalSec: info.intervalSec})
 	}
-	return strconv.Itoa(info.intervalSec) + " 秒"
+	if info.intervalSec%60 == 0 {
+		return strconv.Itoa(info.intervalSec/60) + " 分おき"
+	}
+	return strconv.Itoa(info.intervalSec) + " 秒おき"
 }
 
 // jobLast は (最後の記録, 最後の実行(ran / failed / sent))。
