@@ -138,6 +138,7 @@ func ShowJSON(j *Job) ([]byte, error) {
 		{"start", j.Start}, {"end", j.End}, {"days", j.Days}, {"enabled", j.Enabled == "1"}, {"tz", j.TZ},
 		{"watcher", nullable(j.Watcher)}, {"owner", nullable(j.Owner)}, {"gate", j.Gate != ""},
 		{"prompt_rules", len(j.Rules)}, {"prompt_cmd", j.PromptCmd != ""}, {"prompt_vars", len(j.Vars)},
+		{"interval_rules", len(j.IntervalRules)}, {"interval_when", len(j.Whens)},
 		{"overridden", j.SettingsSrc != "none"}, {"source", j.Src}, {"settings_source", j.SettingsSrc}, {"at", nullable(j.At)}, {"manual", j.Manual},
 	}
 	var b bytes.Buffer
