@@ -42,10 +42,13 @@ func TestRolesPost(t *testing.T) {
 	}
 	base := regexp.MustCompile(`name=base value="([0-9a-f]+)"`).FindStringSubmatch(r.body)[1]
 	// 保存(古い版からは断る)
-	if r := post(url.Values{"action": {"save"}, "name": {"qa"}, "base": {"0000"}, "body": {"y"}, "password": {pw}}); r.code != 400 || !strings.Contains(r.body, "本文が変わりました") {
+	if r := post(url.Values{"action": {"save"}, "name": {"qa"}, "src": {"db:default"}, "base": {"0000"}, "body": {"y"}, "password": {pw}}); r.code != 400 || !strings.Contains(r.body, "本文が変わりました") {
 		t.Errorf("古い版: %d", r.code)
 	}
-	if r := post(url.Values{"action": {"save"}, "name": {"qa"}, "base": {base}, "body": {"# qa\n直した\n"}, "password": {pw}}); r.code != 302 || r.loc != "/s/default/roles?name=qa&done=role-save" {
+	if r := post(url.Values{"action": {"save"}, "name": {"qa"}, "src": {"db:*"}, "base": {base}, "body": {"y"}, "password": {pw}}); r.code != 400 || !strings.Contains(r.body, "出どころが変わりました") {
+		t.Errorf("出どころの違い: %d", r.code)
+	}
+	if r := post(url.Values{"action": {"save"}, "name": {"qa"}, "src": {"db:default"}, "base": {base}, "body": {"# qa\n直した\n"}, "password": {pw}}); r.code != 302 || r.loc != "/s/default/roles?name=qa&done=role-save" {
 		t.Fatalf("save: %d %s %s", r.code, r.loc, r.body)
 	}
 	if r := do(t, ts, "GET", "/s/default/roles?name=qa&done=role-save", ck, nil); !strings.Contains(r.body, "\n# qa\n直した\n</textarea>") || !strings.Contains(r.body, "役割を保存しました") {
@@ -57,10 +60,10 @@ func TestRolesPost(t *testing.T) {
 		t.Errorf("ファイルの役割: %s", r.body)
 	}
 	base = regexp.MustCompile(`name=base value="([0-9a-f]+)"`).FindStringSubmatch(r.body)[1]
-	if r := post(url.Values{"action": {"save"}, "name": {"hr"}, "base": {base}, "body": {"# hr\n人事\n"}, "password": {pw}}); r.code != 302 {
+	if r := post(url.Values{"action": {"save"}, "name": {"hr"}, "src": {"file:" + filepath.Join(os.Getenv("TB_ROLES"), "hr.md")}, "base": {base}, "body": {"# hr\n人事\n"}, "password": {pw}}); r.code != 302 {
 		t.Fatalf("save hr: %d %s", r.code, r.body)
 	}
-	if r := post(url.Values{"action": {"unset"}, "name": {"hr"}, "password": {pw}}); r.code != 302 || r.loc != "/s/default/roles?name=hr&done=role-unset" {
+	if r := post(url.Values{"action": {"unset"}, "name": {"hr"}, "src": {"db:default"}, "password": {pw}}); r.code != 302 || r.loc != "/s/default/roles?name=hr&done=role-unset" {
 		t.Fatalf("unset hr: %d %s %s", r.code, r.loc, r.body)
 	}
 	if b, _ := os.ReadFile(filepath.Join(os.Getenv("TB_ROLES"), "hr.md")); string(b) != "# hr\n" {
@@ -69,7 +72,7 @@ func TestRolesPost(t *testing.T) {
 	if r := do(t, ts, "GET", "/s/default/roles?name=hr", ck, nil); !strings.Contains(r.body, "ファイル <code>") {
 		t.Errorf("unset のあと: %s", r.body)
 	}
-	if r := post(url.Values{"action": {"unset"}, "name": {"hr"}, "password": {pw}}); r.code != 400 || !strings.Contains(r.body, "DB の行がありません") {
+	if r := post(url.Values{"action": {"unset"}, "name": {"hr"}, "src": {"file:" + filepath.Join(os.Getenv("TB_ROLES"), "hr.md")}, "password": {pw}}); r.code != 400 || !strings.Contains(r.body, "DB の行がありません") {
 		t.Errorf("ファイルの役割の unset: %d", r.code)
 	}
 	if r := post(url.Values{"action": {"save"}, "name": {"bad name"}, "password": {pw}}); r.code != 400 || !strings.Contains(r.body, "役割名が不正です") {

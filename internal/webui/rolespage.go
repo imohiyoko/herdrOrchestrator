@@ -165,7 +165,8 @@ func (s *Server) roleEditForm(c pageCtx, defs []appagent.RoleDef, name string) s
 	case strings.HasPrefix(d.Src, "file:"):
 		dest = "DB のこのセッションの行(以後はファイルより DB の行が効きます)"
 	}
-	hid := `<input type=hidden name=csrf value="` + E(c.csrf) + `"><input type=hidden name=name value="` + E(name) + `">`
+	hid := `<input type=hidden name=csrf value="` + E(c.csrf) + `"><input type=hidden name=name value="` + E(name) + `">` +
+		`<input type=hidden name=src value="` + E(d.Src) + `">` // 表示した保存先(出どころ)と違う行に書かないように
 	n := strings.Count(text, "\n") + 3
 	out := h + `<p>今の出どころ: ` + roleSrcLabel(d.Src) + `。保存先: ` + dest + `</p>` +
 		`<form method=post action="/roles">` + hid + `<input type=hidden name=action value=save>` +
@@ -235,6 +236,9 @@ func (s *Server) postRoles(q *rq, f form) (string, string, string, func(pageCtx)
 		return back, "", derr, render
 	}
 	cur, found := findRole(defs, name)
+	if f["action"] != "add" && found && f["src"] != cur.Src {
+		return back, "", "編集を始めたあとで役割の出どころが変わりました(保存先が変わるため書きません)。画面を開き直してください", render
+	}
 	switch f["action"] {
 	case "add":
 		if !reNewRole.MatchString(name) || name == "README" {
