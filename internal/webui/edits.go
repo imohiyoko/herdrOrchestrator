@@ -25,7 +25,7 @@ import (
 // チケットの状態・削除・スプリント・状態の定義は API(ticket.move / ticket.rm / ticket.sprint.* / ticket.status.*)を同じプロセスで人として呼ぶ(callEdit)。
 // どれもアプリケーション API を同じプロセスで人として呼ぶ(callEdit)。policy はさらにログインのパスワードを求める。
 
-var editPaths = map[string]bool{"/task-status": true, "/statuses": true, "/sprint-op": true, "/policy": true, "/approval-op": true, "/task-rm": true}
+var editPaths = map[string]bool{"/task-status": true, "/statuses": true, "/sprint-op": true, "/policy": true, "/approval-op": true, "/task-rm": true, "/roles": true}
 
 var (
 	reTaskID     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
@@ -54,6 +54,9 @@ var doneMsg = map[string]string{
 	"approve":      "承認しました。結果は一覧の状態で確かめてください(ask で止まったコマンドは、依頼した agent が 1 回だけ実行します)。",
 	"reject":       "却下しました。",
 	"exception":    "deny を例外として 1 回だけ許可しました。依頼した agent が 1 回だけ実行できます。",
+	"role-save":    "役割を保存しました。動いている agent には次の会話の始まりから渡ります(すぐ渡すには tb role-broadcast)。",
+	"role-add":     "役割を足しました。",
+	"role-unset":   "役割の DB の行を消しました。",
 	"always":       "承認しました。この操作は今後は承認なしで通ります(policy に allow を書きました。戻すときは権限の画面か tb approval ask)。",
 }
 
@@ -165,6 +168,8 @@ func (s *Server) postEdit(q *rq, path string, f form, csrf string) {
 		back, done, msg, render = s.postPolicy(q, f)
 	case "/approval-op":
 		back, done, msg, render = s.postApprovalOp(q, f)
+	case "/roles":
+		back, done, msg, render = s.postRoles(q, f)
 	}
 	if render == nil {
 		s.text(q, 404, "Not Found")

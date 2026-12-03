@@ -160,7 +160,7 @@ func briefOps(env *app.Env) []app.Op {
 		define.Expose(define.Internal, define.REST),
 		define.HTTP("POST /v1/role-broadcast"),
 	)
-	return []app.Op{ctxOp, show, list, roles, broadcast}
+	return []app.Op{ctxOp, show, list, roles, broadcast, roleDefsOp(env)}
 }
 
 // liveAgent は roles / role-broadcast が読む herdr agent list の 1 件。
