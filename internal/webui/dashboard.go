@@ -18,8 +18,7 @@ import (
 // 図は SVG をサーバーで描く(スクリプトなし。日ごとの値は各日の <title> と下の表で読める)。
 
 const (
-	dashDays    = 30 // 累積フロー図の日数(今日を含む。日付は UTC)
-	dashWeek    = 7  // 「直近」の日数
+	dashDays    = 30 // 期間(累積フロー図の日数と「直近」の日数。今日を含む。日付は UTC)の既定。?days= で切り替える
 	dashEvents  = 15 // 最近の動きの件数
 	dashLeaders = 8  // 担当の数
 	dashLane    = 5  // レーンごとに出すチケットの数
@@ -38,6 +37,7 @@ const (
 type flowTask struct {
 	id, status, owner        string
 	created, started, closed time.Time
+	updated                  time.Time
 	hasStarted, hasClosed    bool
 }
 
@@ -53,7 +53,7 @@ func (v *sv) flowTasks() []flowTask {
 		if !ok || upd.Before(c) {
 			upd = c
 		}
-		t := flowTask{id: pyStr(r["id"]), status: pyStr(r["status"]), owner: pyStr(r["owner_agent"]), created: c}
+		t := flowTask{id: pyStr(r["id"]), status: pyStr(r["status"]), owner: pyStr(r["owner_agent"]), created: c, updated: upd}
 		if r["owner_agent"] == nil {
 			t.owner = ""
 		}
@@ -171,8 +171,17 @@ func flowSVG(pts []flowPoint) string {
 		line.WriteString(f(x(i)) + "," + f(y(p.created)) + " ")
 	}
 	g.WriteString(`<polyline points="` + strings.TrimSpace(line.String()) + `" fill="none" stroke="#1f2328" stroke-width="2" stroke-linejoin="round"/>`)
+	tick := 7
+	switch {
+	case len(pts) <= 7:
+		tick = 1
+	case len(pts) <= 14:
+		tick = 2
+	case len(pts) > 45:
+		tick = 14
+	}
 	for i, p := range pts {
-		if i%7 == (len(pts)-1)%7 {
+		if i%tick == (len(pts)-1)%tick {
 			fmt.Fprintf(&g, `<text x="%s" y="%s" text-anchor=middle class=ax>%s</text>`, f(x(i)), f(h-8), p.day.Format("01-02"))
 		}
 	}
@@ -211,6 +220,7 @@ func flowSVG(pts []flowPoint) string {
 }
 
 func dashTile(label, value, sub, cls string) string {
+	cls = strings.TrimSpace(cls)
 	if sub != "" {
 		sub = `<span class=tsub>` + sub + `</span>`
 	}
@@ -228,12 +238,15 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 	v := q.data()
 	st := v.statuses()
 	tasks := v.flowTasks()
+	o := dashOptsOf(q, c)
 	now := nowFn().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	tomorrow := today.AddDate(0, 0, 1)
-	weekAgo := tomorrow.AddDate(0, 0, -dashWeek)
-	twoWeeksAgo := weekAgo.AddDate(0, 0, -dashWeek)
+	weekAgo := tomorrow.AddDate(0, 0, -o.days)
+	twoWeeksAgo := weekAgo.AddDate(0, 0, -o.days)
 	var open, active, blocked, newToday, doneToday, doneWeek, donePrev int
+	counts := map[string]int{}
+	ownerOpen := map[string]int{}
 	byStatus := map[string]int{}
 	type lead struct {
 		name       string
@@ -253,6 +266,13 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 			open++
 			if t.owner != "" {
 				leadOf(t.owner).open++
+				ownerOpen[t.owner]++
+			}
+			if isStale(t.updated, now) {
+				counts["stale"]++
+			}
+			if cat == "review" {
+				counts["review"]++
 			}
 		}
 		switch cat {
@@ -260,13 +280,18 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 			active++
 		case "blocked":
 			blocked++
+			if !t.hasClosed {
+				counts["blocked"]++
+			}
 		}
 		if !t.created.Before(today) && t.created.Before(tomorrow) {
 			newToday++
+			counts["new"]++
 		}
 		if t.hasClosed {
 			if !t.closed.Before(today) && t.closed.Before(tomorrow) {
 				doneToday++
+				counts["done"]++
 			}
 			if !t.closed.Before(weekAgo) && t.closed.Before(tomorrow) {
 				doneWeek++
@@ -280,6 +305,7 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 	}
 	var body strings.Builder
 	body.WriteString(doneNotice(c) + editErr(c))
+	body.WriteString(dashControls(o, counts, sortedOwners(ownerOpen)))
 	body.WriteString(`<p class=note>日付は UTC。チケットはレーンのボタンで次の状態へ動かせます(<code>tb ticket move</code> と同じ扱い)。` +
 		`細かい変更は <a href="/tasks">タスク</a> と <a href="/board">ボード</a> から。</p>`)
 	if len(tasks) == 0 {
@@ -290,16 +316,29 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 	if blocked > 0 {
 		blk = "warnt"
 	}
+	if o.hl["blocked"] && counts["blocked"] > 0 {
+		blk += glowCls("blocked")
+	}
+	actCls, todayCls := "", ""
+	if o.hl["review"] && counts["review"] > 0 {
+		actCls = glowCls("review")
+	}
+	if o.hl["new"] && newToday > 0 {
+		todayCls = glowCls("new")
+	} else if o.hl["done"] && doneToday > 0 {
+		todayCls = glowCls("done")
+	}
+	ds := strconv.Itoa(o.days)
 	body.WriteString(`<div class=tiles>` +
 		dashTile("未完了", strconv.Itoa(open), "", "") +
-		dashTile("進行中", strconv.Itoa(active), "active と review", "") +
+		dashTile("進行中", strconv.Itoa(active), "active と review", actCls) +
 		dashTile("止まっている", strconv.Itoa(blocked), "blocked", blk) +
-		dashTile("今日", `<span class=up>+`+strconv.Itoa(newToday)+`</span> <span class=dn>✓`+strconv.Itoa(doneToday)+`</span>`, "作成 / 完了", "") +
-		dashTile("直近 7 日の完了", strconv.Itoa(doneWeek), "その前の 7 日から "+signed(doneWeek-donePrev), "") +
+		dashTile("今日", `<span class=up>+`+strconv.Itoa(newToday)+`</span> <span class=dn>✓`+strconv.Itoa(doneToday)+`</span>`, "作成 / 完了", todayCls) +
+		dashTile("直近 "+ds+" 日の完了", strconv.Itoa(doneWeek), "その前の "+ds+" 日から "+signed(doneWeek-donePrev), "") +
 		`</div>`)
 
-	pts := flowSeries(tasks, today, dashDays)
-	body.WriteString(fmt.Sprintf(`<h2>累積フロー(直近 %d 日)</h2>`, dashDays))
+	pts := flowSeries(tasks, today, o.days)
+	body.WriteString(fmt.Sprintf(`<h2>累積フロー(直近 %d 日)</h2>`, o.days))
 	body.WriteString(`<div class=panel>` + flowSVG(pts) +
 		`<p class=note>上の線が作ったチケットの累計。下から完了・着手済み(blocked を含む)・未着手の帯が積み重なり、完了の帯が上の線に追いつくほど片づいています。` +
 		`着手と完了の時刻はチケットの履歴から(履歴の無い古いチケットは最後の更新の時刻)。</p></div>`)
@@ -307,7 +346,7 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 	if c.csrf != "" {
 		c.opts.scripts = append(c.opts.scripts, "/dashboard.js")
 	}
-	body.WriteString(v.dashLanes(c))
+	body.WriteString(v.dashLanes(c, o))
 
 	// 状態ごとの件数(設定した順。閉じた状態は最後にまとめる)
 	var names []string
@@ -345,13 +384,17 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 		case "done", "cancelled":
 			color = colDone
 		}
+		bcls := ""
+		if (cat == "blocked" || cat == "review") && o.hl[cat] {
+			bcls = glowCls(cat)
+		}
 		catNote := ""
 		if cat != k && cat != "" {
 			catNote = ` <span class=note>` + E(cat) + `</span>`
 		}
-		fmt.Fprintf(&body, `<a class=bar href="/tasks?status=%s&amp;view=all"><span class=bname>%s%s</span>`+
+		fmt.Fprintf(&body, `<a class="bar%s" href="/tasks?status=%s&amp;view=all"><span class=bname>%s%s</span>`+
 			`<span class=btrack><span class=bfill style="width:%.1f%%;background:%s"></span></span><span class=bnum>%d</span></a>`,
-			pyQuote(k, ""), E(k), catNote, 100*float64(n)/float64(most), color, n)
+			bcls, pyQuote(k, ""), E(k), catNote, 100*float64(n)/float64(most), color, n)
 	}
 	body.WriteString(`</div></div>`)
 
@@ -370,9 +413,16 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 		return ls[i].name < ls[j].name
 	})
 	if len(ls) > dashLeaders {
+		// 選んだ担当は、上位に入っていなくても最後の枠に残す
+		for i := dashLeaders; i < len(ls); i++ {
+			if o.who != "" && ls[i].name == o.who {
+				ls[dashLeaders-1] = ls[i]
+				break
+			}
+		}
 		ls = ls[:dashLeaders]
 	}
-	body.WriteString(`<div class=panel><h2>担当ごと(直近 7 日)</h2>`)
+	body.WriteString(`<div class=panel><h2>担当ごと(直近 ` + ds + ` 日)</h2>`)
 	if len(ls) == 0 {
 		body.WriteString(`<p class=note>(担当のついたチケットなし)</p>`)
 	} else {
@@ -382,9 +432,13 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 		}
 		body.WriteString(`<div class=bars>`)
 		for _, x := range ls {
-			fmt.Fprintf(&body, `<a class=bar href="/tasks?owner=%s&amp;view=all"><span class=bname>%s</span>`+
+			wcls := ""
+			if o.who != "" && x.name == o.who {
+				wcls = glowCls("who")
+			}
+			fmt.Fprintf(&body, `<a class="bar%s" href="/tasks?owner=%s&amp;view=all"><span class=bname>%s</span>`+
 				`<span class=btrack><span class=bfill style="width:%.1f%%;background:%s"></span></span><span class=bnum>✓%d <span class=note>残り %d</span></span></a>`,
-				pyQuote(x.name, ""), E(x.name), 100*float64(x.done)/float64(top), colDone, x.done, x.open)
+				wcls, pyQuote(x.name, ""), E(x.name), 100*float64(x.done)/float64(top), colDone, x.done, x.open)
 		}
 		body.WriteString(`</div>`)
 	}
@@ -393,10 +447,15 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 	// 最近の動き
 	var rows [][]string
 	for _, e := range appticket.RecentEvents(v.qChecked, v.sess, dashEvents) {
-		what := ""
+		what, glow := "", ""
+		at, _ := parseTS(e["created_at"])
+		isToday := !at.IsZero() && !at.Before(today)
 		switch pyStr(e["kind"]) {
 		case "created":
 			what = "🆕 作成(" + ev(e["new"]) + ")"
+			if o.hl["new"] && isToday {
+				glow = "new"
+			}
 		case "status":
 			icon := "➡️"
 			switch st.cat[pyStr(e["new"])] {
@@ -410,10 +469,22 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 				icon = "👀"
 			}
 			what = icon + " " + ev(e["old"]) + " → " + ev(e["new"])
+			switch ncat := st.cat[pyStr(e["new"])]; {
+			case ncat == "done" && o.hl["done"] && isToday:
+				glow = "done"
+			case (ncat == "blocked" || ncat == "review") && o.hl[ncat]:
+				glow = ncat
+			}
 		case "owner":
 			what = "👤 担当 " + orStr(ev(e["old"]), "(なし)") + " → " + orStr(ev(e["new"]), "(なし)")
 		case "comment":
 			what = "💬 " + ev(e["new"])
+		}
+		if glow == "" && o.who != "" && pyStr(e["actor"]) == o.who {
+			glow = "who"
+		}
+		if glow != "" {
+			what = `<span class="gtext` + glowCls(glow) + `">` + what + `</span>`
 		}
 		rows = append(rows, []string{ev(e["created_at"]), tlink(e["task_id"]), ev(e["title"]), what, ev(e["actor"])})
 	}
@@ -442,8 +513,9 @@ func (v *sv) firstStatus(cat string) string {
 }
 
 // dashLanes は閉じていないチケットを分類ごとのレーンに並べ、次の状態へ動かすボタンを付ける。
-func (v *sv) dashLanes(c pageCtx) string {
+func (v *sv) dashLanes(c pageCtx, o dashOpts) string {
 	st := v.statuses()
+	now := nowFn().UTC()
 	type move struct{ label, cat string }
 	lanes := []struct {
 		cat, head string
@@ -484,9 +556,15 @@ func (v *sv) dashLanes(c pageCtx) string {
 			if x, ok := parseTS(r["updated_at"]); ok {
 				upd = x.UTC().Format("01-02 15:04")
 			}
-			card := `<div class=tcard>`
+			created, _ := parseTS(r["created_at"])
+			updated, _ := parseTS(r["updated_at"])
+			cls := "tcard"
+			if g := o.glowTask(ln.cat, pyStr(r["owner_agent"]), created, updated, true, now); g != "" {
+				cls = `"tcard` + glowCls(g) + `"`
+			}
+			card := `<div class=` + cls + `>`
 			if c.csrf != "" {
-				card = `<div class=tcard draggable=true data-id="` + ev(r["id"]) + `" data-status="` + ev(r["status"]) + `">`
+				card = `<div class=` + cls + ` draggable=true data-id="` + ev(r["id"]) + `" data-status="` + ev(r["status"]) + `">`
 			}
 			b.WriteString(card + tlink(r["id"]) + ` <span class=ttl>` + ev(r["title"]) + `</span>` +
 				`<span class=note>` + owner + E(pyStr(r["status"])) + ` · ` + upd + `</span>`)
