@@ -55,7 +55,8 @@ func parseDashOpts(qs map[string][]string) (o dashOpts, explicit bool) {
 	o = dashOpts{days: dashDays, hl: map[string]bool{}}
 	_, hasDays := qs["days"]
 	_, hasHL := qs["hl"]
-	explicit = hasDays || hasHL
+	_, hasWho := qs["who"]
+	explicit = hasDays || hasHL || hasWho
 	if v := qs["days"]; len(v) > 0 {
 		if n, err := strconv.Atoi(strings.TrimSpace(v[0])); err == nil {
 			for _, p := range dashPeriods {
@@ -155,7 +156,7 @@ func (o dashOpts) glowTask(cat, owner string, created, updated time.Time, open b
 }
 
 func isStale(updated, now time.Time) bool {
-	return !updated.IsZero() && now.Sub(updated) > time.Duration(dashStaleDay)*24*time.Hour
+	return !updated.IsZero() && now.Sub(updated) >= time.Duration(dashStaleDay)*24*time.Hour
 }
 
 // glowCls は光らせる種類の class(空なら "")。

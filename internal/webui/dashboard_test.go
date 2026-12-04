@@ -152,6 +152,13 @@ func TestDashOptsParse(t *testing.T) {
 	if q := o.query(); q != "days=7&hl=stale%2Cnew&who=alpha" {
 		t.Errorf("query=%q", q)
 	}
+	if o, ex = parseDashOpts(map[string][]string{"who": {"alpha"}}); !ex || o.who != "alpha" || o.days != 30 || !o.hl["blocked"] {
+		t.Errorf("who だけの指定も明示: %+v %v", o, ex)
+	}
+	now := time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC)
+	if !isStale(now.Add(-72*time.Hour), now) || isStale(now.Add(-72*time.Hour+time.Second), now) {
+		t.Error("3 日ちょうどから「動きのない」")
+	}
 	o, _ = parseDashOpts(map[string][]string{"days": {"45"}, "hl": {"none"}})
 	if o.days != 30 || len(o.hl) != 0 || o.query() != "days=30&hl=none" {
 		t.Errorf("知らない期間・空: %+v %s", o, o.query())

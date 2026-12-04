@@ -413,6 +413,13 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 		return ls[i].name < ls[j].name
 	})
 	if len(ls) > dashLeaders {
+		// 選んだ担当は、上位に入っていなくても最後の枠に残す
+		for i := dashLeaders; i < len(ls); i++ {
+			if o.who != "" && ls[i].name == o.who {
+				ls[dashLeaders-1] = ls[i]
+				break
+			}
+		}
 		ls = ls[:dashLeaders]
 	}
 	body.WriteString(`<div class=panel><h2>担当ごと(直近 ` + ds + ` 日)</h2>`)
