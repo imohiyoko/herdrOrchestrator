@@ -223,3 +223,66 @@ func TestDashOptsCookie(t *testing.T) {
 		t.Errorf("クエリなしで書き直した")
 	}
 }
+
+func TestDashboardHideBands(t *testing.T) {
+	o, ex := parseDashOpts(map[string][]string{"hide": {"done,bogus"}})
+	if !ex || !o.hide["done"] || len(o.hide) != 1 || o.query() != "days=30&hide=done&hl=blocked" {
+		t.Errorf("hide: %+v %s", o, o.query())
+	}
+	if o, _ = parseDashOpts(map[string][]string{"hide": {"done,started,todo"}}); len(o.hide) != 0 {
+		t.Errorf("全部は隠さない: %+v", o.hide)
+	}
+	pts := []flowPoint{{day: time.Date(2026, 3, 3, 0, 0, 0, 0, time.UTC), created: 10, started: 8, closed: 6},
+		{day: time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC), created: 12, started: 9, closed: 7}}
+	full := flowSVG(pts, nil)
+	if !strings.Contains(full, ">完了 7</text>") || !strings.Contains(full, "<polyline") || strings.Count(full, "<polygon") != 3 {
+		t.Errorf("全部: %s", full)
+	}
+	// 完了を隠すと、着手済み 2 + 未着手 3 = 5 が上端(目盛りは 8 まで)
+	got := flowSVG(pts, map[string]bool{"done": true})
+	if strings.Contains(got, ">完了 ") || strings.Contains(got, "<polyline") || strings.Count(got, "<polygon") != 2 ||
+		!strings.Contains(got, ">着手済み 2</text>") || !strings.Contains(got, ">未着手 3</text>") || !strings.Contains(got, "class=ax>8</text>") {
+		t.Errorf("完了を隠す: %s", got)
+	}
+	tg := cfdToggles(dashOpts{days: 30, hl: map[string]bool{}, hide: map[string]bool{"done": true, "todo": true}})
+	if !strings.Contains(tg, `<span class="dchip on" aria-pressed="true" title="最後の帯は隠せません">`) ||
+		!strings.Contains(tg, `<a class="dchip" href="/dashboard?days=30&amp;hide=todo&amp;hl=none">`) {
+		t.Errorf("切り替え: %s", tg)
+	}
+}
+
+func TestDashboardSprint(t *testing.T) {
+	testDB(t, dashFixtureSQL+`
+INSERT INTO sprints (id, project, name, state, created_at, herdr_session) VALUES
+ (3, 'p', 'march', 'active', '2026-03-01T00:00:00Z', 'default'),
+ (4, 'p', 'april', 'planned', '2026-03-01T00:00:00Z', 'default');
+UPDATE tasks SET sprint_id=3 WHERE id IN ('T-p-1','T-p-2');`)
+	dashNow(t)
+	s := &Server{}
+	q := &rq{name: "default"}
+	defer func() { q.v.close() }()
+	_, body := s.pageDashboard(q, pageCtx{csrf: "X", opts: &pageOpts{}, qs: map[string][]string{"sprint": {"S-3"}}})
+	for _, x := range []string{
+		`<a class="dchip on" aria-current="true" href="/dashboard?days=30&amp;hl=blocked&amp;sprint=S-3">S-3 march</a>`,
+		`href="/dashboard?days=30&amp;hl=blocked&amp;sprint=S-4">S-4 april(planned)</a>`,
+		`<a class=dchip href="/dashboard?days=30&amp;hl=blocked">すべて</a>`,
+		`<span class=tlabel>未完了</span><span class=tval>1</span>`, `data-id="T-p-2"`, `✅ in_progress → done`,
+	} {
+		if !strings.Contains(body, x) {
+			t.Errorf("本文に %q が無い", x)
+		}
+	}
+	for _, x := range []string{`data-id="T-p-3"`, `data-id="T-p-5"`, `>T-p-5<`} {
+		if strings.Contains(body, x) {
+			t.Errorf("スプリント外の %q が出る", x)
+		}
+	}
+	_, body = s.pageDashboard(q, pageCtx{opts: &pageOpts{}, qs: map[string][]string{"sprint": {"S-4"}}})
+	if !strings.Contains(body, "スプリント S-4 にはまだチケットがありません") {
+		t.Errorf("空のスプリント: %s", body)
+	}
+	_, body = s.pageDashboard(q, pageCtx{opts: &pageOpts{}, qs: map[string][]string{"sprint": {"S-99"}}})
+	if !strings.Contains(body, `<span class=tlabel>未完了</span><span class=tval>3</span>`) {
+		t.Errorf("無いスプリントは絞らない")
+	}
+}

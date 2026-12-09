@@ -177,3 +177,15 @@ func OpenRecent(q rowfmt.Q, n int) []rowfmt.Row {
 	r, _ := q("SELECT id,title,status,owner_agent,updated_at,created_at FROM tasks WHERE status NOT IN (__CLOSED_STATUSES__) ORDER BY updated_at DESC, id LIMIT ?", n)
 	return r
 }
+
+// SprintTaskIDs はスプリント S-<id> に入っているチケットの id(閉じたものも含む)。
+func SprintTaskIDs(q rowfmt.Q, id int) []string {
+	r, _ := q("SELECT id FROM tasks WHERE sprint_id=? ORDER BY id", id)
+	out := make([]string, 0, len(r))
+	for _, x := range r {
+		if s, ok := x["id"].(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
