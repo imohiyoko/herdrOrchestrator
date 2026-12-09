@@ -72,7 +72,7 @@ func list(db *store.DB, st tickets.StatusSet, in ListReq) (string, error) {
 	}
 	for _, v := range split(in.Sprints) {
 		if v != "backlog" && !reSprint.MatchString(v) {
-			return "", bad("スプリント ID は S-<番号> 形式: %s", v)
+			return "", bad("スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): %s", v)
 		}
 	}
 	var f tickets.Filter
