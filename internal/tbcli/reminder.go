@@ -17,6 +17,7 @@ tb reminder check                  出すものがあれば 0、無ければ 3(�
 tb reminder publish [--json]       まとめを出し、前回の記録を更新する(同じ項目は「継続(N 日目)」の 1 行。1 日 1 回は全件)
 tb reminder scan [-p project] [--within N]   期限切れ・期限間近のタスクに履歴のイベントを 1 日 1 回ずつ残す
 tb reminder nudge [<宛先> ...] [--pool] [--dry-run] [--wake <分類|状態>[,...]] [--idle-min N] [--max N] [--json]   チケットを握ったまま休んでいる agent に催促する
+tb reminder parents [--dry-run] [--after-min N] [--json]   子の承認待ち・質問が N 分片付かないとき、idle な親に 1 体ずつ回す
 (古い名前 tb reminders [--check | --publish] / tb due-scan / tb nudge も同じに使える。期限ファイルの取り込みは tb deadlines-import のまま)
 `
 
@@ -51,8 +52,10 @@ func cmdReminder(args []string, w, stderr io.Writer, legacy string) error {
 		case "scan":
 			sub = "due-scan"
 		case "nudge":
+		case "parents":
+			return reminderParents(args, w, stderr)
 		default:
-			return usage("reminder: 不明なサブコマンド %s(list / check / publish / scan / nudge)", sub)
+			return usage("reminder: 不明なサブコマンド %s(list / check / publish / scan / nudge / parents)", sub)
 		}
 	}
 	switch sub {
@@ -241,6 +244,57 @@ func nudge(args []string, w, stderr io.Writer) error {
 			fmt.Fprintf(w, `{"agent":%s,"task":%s,"result":%s,"reason":%s}`+"\n", jqString(x.Agent), jqString(x.Task), jqString(x.Result), jqString(x.Reason))
 		} else {
 			fmt.Fprintln(w, strings.Join([]string{x.Agent, x.Task, x.Result, x.Reason}, "\t"))
+		}
+	}
+	return nil
+}
+
+// reminderParents は tb reminder parents(ADR 0012)。
+func reminderParents(args []string, w, stderr io.Writer) error {
+	const use = "reminder parents [--dry-run] [--after-min N] [--json]"
+	var in appreminder.ParentsReq
+	js := false
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; a {
+		case "--dry-run":
+			in.DryRun = true
+		case "--json":
+			js = true
+		case "--after-min":
+			if i+1 >= len(args) {
+				return usage("%s に値が必要です", a)
+			}
+			in.AfterMin = args[i+1]
+			i++
+		default:
+			return usage(use)
+		}
+	}
+	if in.AfterMin == "" {
+		in.AfterMin = appreminder.ParentsMin()
+	}
+	if !reDigitsOnly.MatchString(in.AfterMin) { // 人だけの確かめより先に(使い方の誤りは 2)
+		return usage("reminder parents: --after-min(TB_PARENT_FOLLOWUP_MIN)は数字")
+	}
+	if !in.DryRun {
+		if err := requireHuman("tb reminder parents"); err != nil {
+			return err
+		}
+	}
+	db, _, err := openCmd(stderr)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var r appreminder.ParentsResult
+	if err := callAppW(db, app.Human(), stderr, "reminder.parents", in, &r); err != nil {
+		return err
+	}
+	for _, x := range r.Rows {
+		if js {
+			fmt.Fprintf(w, `{"item":%s,"child":%s,"parent":%s,"result":%s,"reason":%s}`+"\n", jqString(x.Item), jqString(x.Child), jqString(x.Parent), jqString(x.Result), jqString(x.Reason))
+		} else {
+			fmt.Fprintln(w, strings.Join([]string{x.Item, x.Child, x.Parent, x.Result, x.Reason}, "\t"))
 		}
 	}
 	return nil

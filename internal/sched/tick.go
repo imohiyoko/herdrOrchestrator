@@ -62,6 +62,9 @@ type ticker struct {
 	outS, errS                     string
 	hour, min, sec, dow, schedAt   string
 	varVals                        map[string]string
+	isrc                           string           // この回の間隔の出どころ(INTERVAL_RULES があるときだけ。rule:<i> / default)
+	isrcs                          map[int64]string // 回の時刻 → isrc
+	whenVals                       map[string]bool  // INTERVAL_WHEN の結果(この起動で 1 回だけ実行する)
 
 	mu       sync.Mutex
 	lock     string
@@ -100,6 +103,7 @@ func (t *ticker) emit(action, reason string) {
 	add("pane", t.pane)
 	add("state", t.state)
 	add("prompt", t.psrc)
+	add("interval", t.isrc)
 	if t.exitc != nil {
 		kv = append(kv, [2]any{"exit", *t.exitc}, [2]any{"stdout", t.outS}, [2]any{"stderr", t.errS})
 	}
@@ -161,6 +165,7 @@ func Tick(te TickEnv, name string, stdout, stderr io.Writer) int {
 		_ = os.MkdirAll(te.LogDir, 0o777)
 	}
 	t := &ticker{TickEnv: te, j: j, loc: loc, stdout: stdout, stderr: stderr, varVals: map[string]string{},
+		isrcs: map[int64]string{}, whenVals: map[string]bool{},
 		lock: filepath.Join(te.LogDir, j.Name+".lock.d"), tmps: map[string]bool{}}
 	stop := t.trapSignals()
 	defer stop()
@@ -244,11 +249,16 @@ var (
 
 func sodLabel(s int) string { return fmt.Sprintf("%02d:%02d:%02d", s/3600, s%3600/60, s%60) }
 
-func (j *Job) intervalLabel() string {
-	if j.IntervalSec%60 == 0 {
-		return fmt.Sprintf("%d 分", j.IntervalSec/60)
+func (j *Job) intervalLabel() string { return secLabel(j.IntervalSec) }
+
+func secLabel(s int) string {
+	switch {
+	case s <= 0:
+		return "off"
+	case s%60 == 0:
+		return fmt.Sprintf("%d 分", s/60)
 	}
-	return fmt.Sprintf("%d 秒", j.IntervalSec)
+	return fmt.Sprintf("%d 秒", s)
 }
 
 func (t *ticker) fmtAt(e int64) string {
@@ -339,6 +349,26 @@ func (t *ticker) run() (int, error) {
 	if lo > hi {
 		return quiet("skipped_window", fmt.Sprintf("%s outside %s", sodLabel(sodLo), j.Window))
 	}
+	if len(j.IntervalRules) > 0 {
+		for p := lo; p <= hi; p++ {
+			if src, ok := t.ruleDue(p, slotLo+int64(p-sodLo), dow); ok {
+				e := slotLo + int64(p-sodLo)
+				due = append(due, e)
+				t.isrcs[e] = src
+			}
+		}
+		if len(due) == 0 {
+			if !t.Dry {
+				return 0, nil
+			}
+			src, iv := t.ruleAt(lo, slotLo+int64(lo-sodLo), dow)
+			if iv == 0 {
+				return quiet("skipped_interval", fmt.Sprintf("%s: interval %s is off", sodLabel(sodLo), src))
+			}
+			return quiet("skipped_interval", fmt.Sprintf("%s not on the %s-grid from %s (interval %s)", sodLabel(sodLo), secLabel(iv), j.Start, src))
+		}
+		return t.fire(due, nowE, slotHi, faked)
+	}
 	iv := j.IntervalSec
 	first := j.WinStart + (lo-j.WinStart+iv-1)/iv*iv
 	for p := first; p <= hi; p += iv {
@@ -350,11 +380,116 @@ func (t *ticker) run() (int, error) {
 	return t.fire(due, nowE, slotHi, faked)
 }
 
+// onGrid は秒 p(その日の 0 時からの秒)が、窓の始端から間隔 iv で刻んだ回に当たるか。iv が 0(off)なら当たらない。
+func (j *Job) onGrid(p, iv int) bool { return iv > 0 && (p-j.WinStart)%iv == 0 }
+
+// timeMatch は INTERVAL_RULES の行の時刻の条件(min / hour / sec / days)が、その日の秒 p・曜日 dow に合うか。
+func (j *Job) timeMatch(r IntervalRule, p, dow int) bool {
+	for _, tok := range r.Cond {
+		k, v, _ := strings.Cut(tok, "=")
+		switch k {
+		case "hour":
+			if !ruleSpecMatch(v, p/3600) {
+				return false
+			}
+		case "min":
+			if !ruleSpecMatch(v, p%3600/60) {
+				return false
+			}
+		case "sec":
+			if !ruleSpecMatch(v, p%60) {
+				return false
+			}
+		case "days":
+			nums, _ := DaysToNums(j.Name, v)
+			if !containsInt(nums, dow) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// ruleDue は INTERVAL_RULES のあるジョブで、秒 p(時刻 e)が回に当たるか。当たれば間隔の出どころも返す。
+// 時刻の条件に合う行と既定のどれの刻みにも当たらない秒では、when のコマンドを実行しない(毎秒・毎分コマンドを動かさない)。
+func (t *ticker) ruleDue(p int, e int64, dow int) (string, bool) {
+	j := t.j
+	hit := j.onGrid(p, j.IntervalSec)
+	for _, r := range j.IntervalRules {
+		hit = hit || (j.onGrid(p, r.Sec) && j.timeMatch(r, p, dow))
+	}
+	if !hit {
+		return "", false
+	}
+	src, iv := t.ruleAt(p, e, dow)
+	return src, j.onGrid(p, iv)
+}
+
+// ruleAt は秒 p(時刻 e)で効く間隔: 上から見て時刻の条件と when がすべて合った最初の行。無ければ既定(INTERVAL_MIN / INTERVAL_SEC。無ければ 0 = off)。
+func (t *ticker) ruleAt(p int, e int64, dow int) (string, int) {
+	j := t.j
+	for i, r := range j.IntervalRules {
+		if j.timeMatch(r, p, dow) && t.whenHolds(r, e) {
+			return fmt.Sprintf("rule:%d", i+1), r.Sec
+		}
+	}
+	return "default", j.IntervalSec
+}
+
+// whenHolds は行の when=<名前> がすべて当たるか(!<名前> は外れのとき)。コマンドは名前ごとにこの起動で 1 回だけ実行する。
+func (t *ticker) whenHolds(r IntervalRule, e int64) bool {
+	for _, w := range r.When {
+		name, neg := strings.TrimPrefix(w, "!"), strings.HasPrefix(w, "!")
+		v, ok := t.whenVals[name]
+		if !ok {
+			v = t.runWhen(name, e)
+			t.whenVals[name] = v
+		}
+		if v == neg {
+			return false
+		}
+	}
+	return true
+}
+
+// runWhen は INTERVAL_WHEN のコマンドを実行する。終了コード 0 なら当たり、0 以外・時間切れ・起動失敗は外れ。出力は捨てる。
+func (t *ticker) runWhen(name string, e int64) bool {
+	j := t.j
+	var cmd string
+	for _, w := range j.Whens {
+		if w.Name == name {
+			cmd = w.Cmd
+		}
+	}
+	t.setSchedEnv(time.Unix(e, 0).In(t.loc))
+	rc, to := shell(cmd, j.WhenTimeout, nil, nil)
+	if to {
+		fmt.Fprintf(t.stderr, "warn: %s: INTERVAL_WHEN %s timeout after %ds(外れとして扱う)\n", j.Name, name, j.WhenTimeout)
+	}
+	return !to && rc == 0
+}
+
+// setSchedEnv は回の時刻を GATE / COMMAND / PROMPT_* / INTERVAL_WHEN のコマンドに渡す環境変数(SCHED_*)にする。
+func (t *ticker) setSchedEnv(pt time.Time) {
+	t.at = pt.Format("2006-01-02 15:04:05")
+	t.hour, t.min, t.sec = pt.Format("15"), pt.Format("04"), pt.Format("05")
+	d := int(pt.Weekday())
+	if d == 0 {
+		d = 7
+	}
+	t.dow = strconv.Itoa(d)
+	t.schedAt = t.at
+	for k, v := range map[string]string{"TB_SYSTEM": "scheduler", "SCHED_JOB": t.j.Name, "SCHED_AT": t.at, "SCHED_HOUR": t.hour,
+		"SCHED_MIN": t.min, "SCHED_SEC": t.sec, "SCHED_DOW": t.dow, "SCHED_OWNER": t.j.Owner} {
+		os.Setenv(k, v)
+	}
+}
+
 // fire は回の時刻 due を順に実行する(一時停止なら記録だけ)。
 func (t *ticker) fire(due []int64, nowE, slotHi int64, faked bool) (int, error) {
 	j := t.j
 	if j.Enabled != "1" {
-		t.at = t.fmtAt(due[0])
+		t.at, t.isrc = t.fmtAt(due[0]), t.isrcs[due[0]]
 		t.emit("skipped_disabled", "paused (ENABLED=0)")
 		return 0, nil
 	}
@@ -387,20 +522,8 @@ func (t *ticker) fire(due []int64, nowE, slotHi int64, faked bool) (int, error) 
 				time.Sleep(time.Duration(p-cur) * time.Second)
 			}
 		}
-		pt := time.Unix(p, 0).In(t.loc)
-		t.at = pt.Format("2006-01-02 15:04:05")
-		t.pane, t.state, t.exitc, t.outS, t.errS, t.psrc = "", "", nil, "", "", ""
-		t.hour, t.min, t.sec = pt.Format("15"), pt.Format("04"), pt.Format("05")
-		d := int(pt.Weekday())
-		if d == 0 {
-			d = 7
-		}
-		t.dow = strconv.Itoa(d)
-		t.schedAt = t.at
-		for k, v := range map[string]string{"TB_SYSTEM": "scheduler", "SCHED_JOB": j.Name, "SCHED_AT": t.at, "SCHED_HOUR": t.hour,
-			"SCHED_MIN": t.min, "SCHED_SEC": t.sec, "SCHED_DOW": t.dow, "SCHED_OWNER": j.Owner} {
-			os.Setenv(k, v)
-		}
+		t.pane, t.state, t.exitc, t.outS, t.errS, t.psrc, t.isrc = "", "", nil, "", "", "", t.isrcs[p]
+		t.setSchedEnv(time.Unix(p, 0).In(t.loc))
 		if !t.runGate() {
 			continue
 		}

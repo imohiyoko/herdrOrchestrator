@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # run.sh から番号順に source される(前のファイルが作った状態は使わない)
-# --- tb reminder(list / check / publish / scan / nudge)と古い名前の使い方・文面・終了コード(期待値は消した bash 版の出力から作った。今はこれが約束)
+# --- tb reminder(list / check / publish / scan / nudge / parents)と古い名前の使い方・文面・終了コード(期待値は消した bash 版の出力から作った。今はこれが約束)
 _rc_saved=$(env | grep -E '^(TB_DB|TB_CONFIG|TB_REPOS_FILE|TB_GH_BIN|FAKE_AGENTS|FAKE_LIST_FAIL|TB_NUDGE|HERDR_PANE_ID)=' || true)
 unset FAKE_LIST_FAIL HERDR_PANE_ID
 export TB_DB=$TMP/rcontract.db TB_CONFIG=$TMP/rc-projects.conf TB_REPOS_FILE=$TMP/rc-repos.md TB_GH_BIN=$TMP/rc-no-gh
@@ -13,10 +13,10 @@ rcts() { sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z/TS/g'; }
 $TB agents >/dev/null 2>&1
 
 # ---- 使い方と引数の誤り
-eq "reminder: no subcommand → usage on stdout, rc 2" "$(rcerr $TB reminder)" $'tb reminder list [--json]          人が忘れているかもしれないものを優先度順に出す(何も書かない)\ntb reminder check                  出すものがあれば 0、無ければ 3(何も出さず、何も書かない)\ntb reminder publish [--json]       まとめを出し、前回の記録を更新する(同じ項目は「継続(N 日目)」の 1 行。1 日 1 回は全件)\ntb reminder scan [-p project] [--within N]   期限切れ・期限間近のタスクに履歴のイベントを 1 日 1 回ずつ残す\ntb reminder nudge [<宛先> ...] [--pool] [--dry-run] [--wake <分類|状態>[,...]] [--idle-min N] [--max N] [--json]   チケットを握ったまま休んでいる agent に催促する\n(古い名前 tb reminders [--check | --publish] / tb due-scan / tb nudge も同じに使える。期限ファイルの取り込みは tb deadlines-import のまま)\nrc=2'
-eq "reminder help" "$(rcerr $TB reminder help)" $'tb reminder list [--json]          人が忘れているかもしれないものを優先度順に出す(何も書かない)\ntb reminder check                  出すものがあれば 0、無ければ 3(何も出さず、何も書かない)\ntb reminder publish [--json]       まとめを出し、前回の記録を更新する(同じ項目は「継続(N 日目)」の 1 行。1 日 1 回は全件)\ntb reminder scan [-p project] [--within N]   期限切れ・期限間近のタスクに履歴のイベントを 1 日 1 回ずつ残す\ntb reminder nudge [<宛先> ...] [--pool] [--dry-run] [--wake <分類|状態>[,...]] [--idle-min N] [--max N] [--json]   チケットを握ったまま休んでいる agent に催促する\n(古い名前 tb reminders [--check | --publish] / tb due-scan / tb nudge も同じに使える。期限ファイルの取り込みは tb deadlines-import のまま)\nrc=0'
-eq "reminder: unknown subcommand" "$(rcerr $TB reminder bogus)" $'tb: reminder: 不明なサブコマンド bogus(list / check / publish / scan / nudge)\n(tb help で使い方)\nrc=2'
-eq "reminder: empty subcommand" "$(rcerr $TB reminder '')" $'tb: reminder: 不明なサブコマンド (list / check / publish / scan / nudge)\n(tb help で使い方)\nrc=2'
+eq "reminder: no subcommand → usage on stdout, rc 2" "$(rcerr $TB reminder)" $'tb reminder list [--json]          人が忘れているかもしれないものを優先度順に出す(何も書かない)\ntb reminder check                  出すものがあれば 0、無ければ 3(何も出さず、何も書かない)\ntb reminder publish [--json]       まとめを出し、前回の記録を更新する(同じ項目は「継続(N 日目)」の 1 行。1 日 1 回は全件)\ntb reminder scan [-p project] [--within N]   期限切れ・期限間近のタスクに履歴のイベントを 1 日 1 回ずつ残す\ntb reminder nudge [<宛先> ...] [--pool] [--dry-run] [--wake <分類|状態>[,...]] [--idle-min N] [--max N] [--json]   チケットを握ったまま休んでいる agent に催促する\ntb reminder parents [--dry-run] [--after-min N] [--json]   子の承認待ち・質問が N 分片付かないとき、idle な親に 1 体ずつ回す\n(古い名前 tb reminders [--check | --publish] / tb due-scan / tb nudge も同じに使える。期限ファイルの取り込みは tb deadlines-import のまま)\nrc=2'
+eq "reminder help" "$(rcerr $TB reminder help)" $'tb reminder list [--json]          人が忘れているかもしれないものを優先度順に出す(何も書かない)\ntb reminder check                  出すものがあれば 0、無ければ 3(何も出さず、何も書かない)\ntb reminder publish [--json]       まとめを出し、前回の記録を更新する(同じ項目は「継続(N 日目)」の 1 行。1 日 1 回は全件)\ntb reminder scan [-p project] [--within N]   期限切れ・期限間近のタスクに履歴のイベントを 1 日 1 回ずつ残す\ntb reminder nudge [<宛先> ...] [--pool] [--dry-run] [--wake <分類|状態>[,...]] [--idle-min N] [--max N] [--json]   チケットを握ったまま休んでいる agent に催促する\ntb reminder parents [--dry-run] [--after-min N] [--json]   子の承認待ち・質問が N 分片付かないとき、idle な親に 1 体ずつ回す\n(古い名前 tb reminders [--check | --publish] / tb due-scan / tb nudge も同じに使える。期限ファイルの取り込みは tb deadlines-import のまま)\nrc=0'
+eq "reminder: unknown subcommand" "$(rcerr $TB reminder bogus)" $'tb: reminder: 不明なサブコマンド bogus(list / check / publish / scan / nudge / parents)\n(tb help で使い方)\nrc=2'
+eq "reminder: empty subcommand" "$(rcerr $TB reminder '')" $'tb: reminder: 不明なサブコマンド (list / check / publish / scan / nudge / parents)\n(tb help で使い方)\nrc=2'
 eq "reminder list --check is not list" "$(rcerr $TB reminder list --check)" $'tb: reminder list: 不明な引数 --check(--json だけ)\n(tb help で使い方)\nrc=2'
 eq "reminder publish --bogus" "$(rcerr $TB reminder publish --bogus)" $'tb: reminder publish: 不明な引数 --bogus(--json だけ)\n(tb help で使い方)\nrc=2'
 eq "reminder check --json" "$(rcerr $TB reminder check --json)" $'tb: reminder check(引数なし)\n(tb help で使い方)\nrc=2'

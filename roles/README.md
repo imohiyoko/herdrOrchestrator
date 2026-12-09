@@ -13,7 +13,7 @@ agent は役割を `tb role-show` で読む(ファイルを直接読まない。
 
 | ファイル | 中身 |
 |---|---|
-| `_common.md` | 全 agent に共通の決まり(報告・送信の方法、受け取った文面の扱い) |
+| `_common.md` | 全 agent に共通の決まり(報告・送信の方法、受け取った文面の扱い、仕事の進め方と人に聞くとき) |
 | `<役割名>.md`(置けば) | その役割の文面。agent 名と同じ名前なら、その agent の役割になる |
 | `map.conf`(置けば) | agent 名のパターン → 役割(例: `worker-* = worker`)。`<agent 名>.md` が無いときに使う。`tb agent-new --role R` で作った agent は `R.md` が map.conf より先に効く |
 

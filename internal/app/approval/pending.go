@@ -143,7 +143,7 @@ func priorityOp(env *app.Env) app.Op {
 			if !found {
 				return PriorityResult{}, define.Errorf(define.CodeNotFound, "承認待ちがありません: %s", in.ID)
 			}
-			if who == "" || (who != "human" && who != r.Requester) {
+			if _, ok := japproval.NewJudge(db.DB, db.Session).HumanOK(who, "approval-priority", r.Requester); who == "" || (who != "human" && who != r.Requester && !ok) {
 				return PriorityResult{}, define.Errorf(define.CodePermissionDenied, "%s の優先度を変えられるのは、依頼した agent と人だけです", in.ID)
 			}
 			if _, err := db.Exec(`UPDATE main.requests SET priority=? WHERE id=?`, p, r.ID); err != nil {

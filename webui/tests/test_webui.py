@@ -1173,6 +1173,25 @@ _c = sqlite3.connect(env["WEBUI_TB_DB"])
 _left = _c.execute("SELECT COUNT(*) FROM config WHERE key='sched-settings:dbjob'").fetchone()[0]
 _c.close()
 check("DB の定義: 戻すと DB の上書き設定を消す", r[0] == 302 and _left == 0 and "20 分おき" in cl.get("/jobs")[2])
+# 時刻・条件で間隔を変えるジョブ(INTERVAL_RULES)。規則を表示し、間隔は空欄でも保存できる(書かなければ conf の値のまま)
+_c = sqlite3.connect(env["WEBUI_TB_DB"])
+_c.execute("INSERT INTO config (herdr_session, key, body, updated_by, updated_at) VALUES (?, 'sched-job:irjob', ?, 'human', 'x')",
+           (_sess, "COMMAND='echo ir'\nINTERVAL_RULES='\nhour=0-6 | off\nwhen=busy | 5m\n'\nINTERVAL_WHEN='busy | test -e /nonexistent-ir'\n"))
+_c.commit(); _c.close()
+_ir = cl.get("/jobs/irjob")[2]
+_want = ["時刻・条件(INTERVAL_RULES)で変わる間隔。どの行にも合わなければ動かない", "時刻・条件での間隔", "hour=0-6 | off", "test -e /nonexistent-ir", "次回の予定は出せません"]
+check("INTERVAL_RULES: 詳細に規則と条件が出て、次回は出さない", all(w in _ir for w in _want), str([w for w in _want if w not in _ir]))
+check("INTERVAL_RULES: 間隔の入力は必須でなく空欄", 'name=interval min=1 max=86400 value=""' in _ir, _ir[:200])
+r = cl.raw("POST", "/jobs/irjob", {**good, "interval_min": "", "csrf": cl.csrf("/jobs/irjob")})
+_c = sqlite3.connect(env["WEBUI_TB_DB"])
+_sb = _c.execute("SELECT body FROM config WHERE key='sched-settings:irjob'").fetchall()
+_c.close()
+check("INTERVAL_RULES: 間隔を空欄で保存すると間隔を書かない", r[0] == 302 and _sb and "INTERVAL_" not in _sb[0][0]
+      and "START=10:00" in _sb[0][0], str((r[:2], _sb)))
+r = cl.raw("POST", "/jobs/irjob", {**good, "csrf": cl.csrf("/jobs/irjob")})
+check("INTERVAL_RULES: 間隔を書けばどの行にも合わないときの間隔", r[0] == 302 and "どの行にも合わなければ 15 分おき" in cl.get("/jobs")[2], str(r[:2]))
+r = cl.raw("POST", "/jobs/job1", {**good, "interval_min": "", "csrf": cl.csrf("/jobs/job1")})
+check("INTERVAL_RULES の無いジョブは間隔が空欄なら 400", r[0] == 400, str(r[0]))
 # 今すぐ流す(tb job run)。待たずに戻り、結果は scheduler のログに残る
 _c = sqlite3.connect(env["WEBUI_TB_DB"])
 _c.execute("INSERT INTO config (herdr_session, key, body, updated_by, updated_at) VALUES (?, 'sched-job:runjob', ?, 'human', 'x')",
@@ -1752,6 +1771,30 @@ check("状態の定義: チケットが残る状態は、移し先なしでは�
 r = ec.raw("POST", "/statuses", {"action": "rm", "name": "qa", "to": "in_progress", "csrf": ec.csrf("/statuses")})
 check("状態の定義: 移し先を選ぶと移してから外す", r[0] == 302 and edb("SELECT status FROM tasks WHERE id='T-pj-001'") == [("in_progress",)]
       and "qa" not in edb("SELECT body FROM config WHERE key='statuses'")[0][0], str((r[0], re.findall(r"<p class=err>(.*?)</p>", r[2], re.S))))
+
+# ---- ダッシュボード(/dashboard。累積フローと、レーンのボタンでチケットを動かす)
+db_ = ec.get("/dashboard")[2]
+check("ダッシュボード: 累積フロー図と、動いているチケットのレーン(ボタンは /task-status へ。戻り先はダッシュボード)",
+      '<svg class=cfd' in db_ and 'action="/task-status"' in db_ and 'name=id value="T-pj-001"' in db_
+      and 'name=back value="/dashboard"' in db_ and 'name=status value="done"' in db_, db_[-600:])
+check("ダッシュボード: カードはドラッグでき、レーンに落とし先の状態、送る隠しフォームと /dashboard.js",
+      'data-id="T-pj-001"' in db_ and 'draggable=true' in db_ and 'data-to="in_progress"' in db_ and 'id=dndform hidden' in db_
+      and '<script src="/dashboard.js" defer></script>' in db_, str(re.findall(r"<script[^>]*>", db_)))
+_dj = ec.get("/dashboard.js")
+check("/dashboard.js が 200 の JavaScript(隠しフォームを送るだけ。innerHTML・eval・fetch なし)",
+      _dj[0] == 200 and _dj[1].get("Content-Type", "").startswith("text/javascript") and "dndform" in _dj[2] and "form.submit()" in _dj[2]
+      and "innerHTML" not in _dj[2] and "eval(" not in _dj[2] and "fetch(" not in _dj[2], str(_dj[:2]))
+check("/refresh.js: ドラッグの途中は読み直さない", 'classList.contains("dnd")' in ec.get("/refresh.js")[2])
+r = ec.raw("POST", "/task-status", {"id": "T-pj-001", "status": "done", "back": "/dashboard", "csrf": ec.csrf("/dashboard")})
+check("ダッシュボード: ボタンで動かすとダッシュボードへ戻る(人の操作として記録)", r[0] == 302 and r[1].get("Location") == "/dashboard?done=status"
+      and edb("SELECT status FROM tasks WHERE id='T-pj-001'") == [("done",)]
+      and edb("SELECT actor FROM task_events WHERE task_id='T-pj-001' AND kind='status' ORDER BY id DESC LIMIT 1") == [("human",)], str(r[:2]))
+check("ダッシュボード: 変えたと知らせる", "状態を変えました" in ec.get("/dashboard?done=status")[2])
+r = ec.raw("POST", "/task-status", {"id": "T-pj-001", "status": "nope", "back": "/dashboard", "csrf": ec.csrf("/dashboard")})
+check("ダッシュボード: 断られたらダッシュボードで理由を見せる", r[0] == 400 and "<h1>ダッシュボード</h1>" in r[2] and "設定 statuses" in r[2])
+r = ec.raw("POST", "/task-status", {"id": "T-pj-001", "status": "in_progress", "back": "/elsewhere", "csrf": ec.csrf("/dashboard")})
+check("ダッシュボード: 知らない戻り先はタスク画面へ", r[0] == 302 and r[1].get("Location") == "/tasks/T-pj-001?done=status"
+      and edb("SELECT status FROM tasks WHERE id='T-pj-001'") == [("in_progress",)], str(r[:2]))
 
 # ---- チケットを消す(/task-rm。tb ticket rm)
 edb("INSERT INTO tasks (id, project, title, status, parent_id, created_at, updated_at, herdr_session) VALUES "

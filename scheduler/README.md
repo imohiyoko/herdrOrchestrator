@@ -23,6 +23,8 @@ launchd が `bin/tick.sh <job>` を毎分起動し、時間帯・曜日・間隔
 | `SKIP_IF` | 既定 `"working blocked"`。該当する状態ならスキップ。idle/done 以外も送らない |
 | `TZ` | 既定 `Asia/Tokyo`。判定は tick.sh がこの TZ で行う |
 | `ENABLED` | 既定 `1`。`0` で一時停止 |
+| `INTERVAL_RULES` | 任意。時刻・条件ごとに間隔を変える(例: 夜は止める・昼で仕事があれば 5 分おき)。上から見て最初に合った行の間隔で刻む。下の「時刻・条件で間隔を変える」 |
+| `INTERVAL_WHEN` / `INTERVAL_WHEN_TIMEOUT` | 任意。`INTERVAL_RULES` の `when=<名前>` が見るコマンド(シェル 1 行。終了コード 0 で当たり。既定 10 秒) |
 | `GATE` | 任意。発火条件のコマンド(シェル 1 行)。終了コード 0 のときだけ発火する。0 以外・時間切れ・起動失敗のときは発火せず、`skipped_gate` と理由をログに残す。下の「発火条件(GATE)」 |
 | `GATE_TIMEOUT` | 既定 `10`(秒)。`GATE` がこれを超えたら子プロセスごと止め、発火しない |
 | `PROMPT_RULES` | 任意。回の時刻で本文を切り替える(例: 00 分は A、30 分は B)。下の「回ごとに本文を変える」 |
@@ -46,12 +48,45 @@ launchd が `bin/tick.sh <job>` を毎分起動し、時間帯・曜日・間隔
 
 データの有無などで発火を止めたいときは、`ENABLED` を手で書き換える代わりに `GATE='...'` を書く(例: `GATE='test -s /path/to/queue'`)。
 
-- 判定の順序: 窓・間隔・曜日 → `ENABLED` → `GATE` → 本文の選択(`PROMPT_CMD` / `PROMPT_RULES`)→ `SKIP_IF` と状態(プロンプト型)→ 差し込み(`PROMPT_VARS`)→ 多重実行のロック(コマンド型)→ 発火。`GATE` の後の判定は、`GATE` が 0 のときだけ行う。
+- 判定の順序: 窓・間隔(`INTERVAL_RULES` を含む)・曜日 → `ENABLED` → `GATE` → 本文の選択(`PROMPT_CMD` / `PROMPT_RULES`)→ `SKIP_IF` と状態(プロンプト型)→ 差し込み(`PROMPT_VARS`)→ 多重実行のロック(コマンド型)→ 発火。`GATE` の後の判定は、`GATE` が 0 のときだけ行う。
 - 0 以外は `skipped_gate`(理由 `gate exit <n>`)、`GATE_TIMEOUT` 超えは `gate timeout after <n>s`、起動できない(終了コード 126 / 127)は `gate could not start (exit <n>)`。
 - `GATE` の stdout / stderr は捨てる。ログにも送る本文にも入れない。
 - `DRY_RUN=1` でも `GATE` は実行する(判定結果を正しく出すため)。副作用のないコマンドにする。
 - `GATE` が無いジョブの動きは変わらない。`GATE` は conf にだけ書ける(settings・Web UI からは変えられない)。`COMMAND` と同じく `bash -c` で実行するので、外部入力を埋め込まないこと。
 - `bin/show.sh` の出力の `gate` は、`GATE` があるかどうか(true / false)だけを出す。
+
+### 時刻・条件で間隔を変える(INTERVAL_RULES / INTERVAL_WHEN)
+
+「夜は低頻度(または止める)、昼で仕事が溜まっていれば高頻度」のように、時刻や条件で間隔を変えるときは `INTERVAL_RULES` を書く。
+
+```bash
+INTERVAL_RULES='
+# 0-6 時は止める。平日 9-18 時でキューに仕事があれば 5 分おき。22-23 時は 1 時間おき
+hour=0-6                         | off
+days=weekdays hour=9-18 when=busy | 5m
+hour=22-23                       | 1h
+'
+INTERVAL_WHEN='
+busy | test -s /path/to/queue
+'
+INTERVAL_MIN=15   # どの行にも合わないときの間隔(無ければ、合わないときは動かない)
+```
+
+- 1 行 1 ルールの `<条件> | <間隔>`。**上から見て、条件をすべて満たした最初の行の間隔**で動く。どの行にも合わなければ `INTERVAL_MIN` / `INTERVAL_SEC`(既定の間隔)。既定が無ければその間は動かない
+- 間隔は `<N>s` / `<N>m` / `<N>h`(1 秒から 24 時間)か `off`(その間は動かさない)
+- 時刻の条件は `PROMPT_RULES` と同じ(`min` / `hour` / `sec` / `days`。`*` は常に合う)。条件の時刻は「回の時刻」(ジョブの `TZ`)
+- `when=<名前>` は `INTERVAL_WHEN` の同じ名前のコマンドが終了コード 0 なら合う。`when=!<名前>` は 0 以外なら合う。1 行にいくつも書ける(すべて合えば合う)
+  - コマンドは `GATE` と同じく `bash -c` で実行し、出力は捨てる。0 以外・時間切れ(`INTERVAL_WHEN_TIMEOUT`、既定 10 秒)・起動失敗は「外れ」。`SCHED_*` の環境変数が渡る
+  - 名前ごとに、毎分の起動で 1 回だけ実行する(結果はその分の中の回で使い回す)。合う行・既定の**どれの刻みにも当たらない分では実行しない**(5 分と 15 分の行なら、実行は 5 分に 1 回)
+  - 書き方は `PROMPT_VARS` と同じ `<名前> | <コマンド>`。conf(または `tb job`)にだけ書け、settings・Web UI からは変えられない。外部入力を埋め込まないこと
+  - 「キューに仕事がある」「担当の agent が忙しい」などは、`tb` の出力を `test` や `grep -q` で見るコマンドにする
+- 刻みはどの行も**窓の始端から**数える(窓を書かなければ終日 `00:00-23:59`。`hour=9-18 | 5m` なら 09:00, 09:05, ...)。行が切り替わった直後の回も、その行の刻みに当たる時刻から動く。
+  間隔を 5 分・15 分・1 時間のように倍数でそろえると、切り替わりで回が飛んだり詰まったりしない
+- 判定の順序: 窓・曜日 → **間隔(`INTERVAL_RULES`)** → `ENABLED` → `GATE` → …(ほかは変わらない)。`GATE` は「この回に動くか」、`INTERVAL_RULES` は「どれくらいの頻度で回を作るか」
+- 記録(`logs/<job>.log`)には効いた行が `interval`(`rule:<i>` / `default`)として残る。`DRY_RUN=1` の `skipped_interval` には、その時刻に効く行と間隔が出る(理由を出すため、DRY_RUN では刻みに当たらない分でも `when` を実行する)
+- Web UI や settings で変える間隔は「どの行にも合わないときの間隔」。Web UI では空欄にでき、空欄なら間隔を書かない(conf の値のまま)。`/jobs/<job>` に規則と `INTERVAL_WHEN` を出し、次回の予定は出さない(条件で変わるため)。規則そのものは定義の編集(`tb job edit` か `/jobs/<job>` の「定義を編集する」)で変える
+- `AT` / `MANUAL` のジョブには書けない。`bin/show.sh` は `interval_rules`(行の数)/ `interval_when`(数)を出す。既定の間隔が無ければ `interval_sec` は 0
+- 定義の誤り(知らない間隔・知らない `when` の名前・範囲外の時刻など)は読み込みでエラー
 
 ### 回ごとに本文を変える(PROMPT_RULES / PROMPT_CMD / PROMPT_VARS)
 
@@ -100,7 +135,7 @@ PROMPT='新しい bug の issue です。優先度をつけてください:
 - 知らない名前の `{{...}}` はそのまま残す。差し込んだ値の中の `{{...}}` は展開しない(1 回だけ)
 - 差し込んだ後の本文も、先頭が `/` か `-` なら `failed`
 
-**この回の時刻を渡す環境変数**: `GATE` / `COMMAND` / `PROMPT_CMD` / `PROMPT_VARS` のコマンドには、
+**この回の時刻を渡す環境変数**: `GATE` / `COMMAND` / `PROMPT_CMD` / `PROMPT_VARS` / `INTERVAL_WHEN` のコマンドには、
 `SCHED_JOB` `SCHED_AT` `SCHED_HOUR` `SCHED_MIN` `SCHED_SEC` `SCHED_DOW` が渡る。`COMMAND` 型のジョブもこれで分岐できる。
 
 **注意**
@@ -212,6 +247,7 @@ SCHED_FILE_FALLBACK=1 DRY_RUN=1 bash bin/tick.sh <job>       # DB に取り込�
 - `NOW` は `YYYY-MM-DD HH:MM[:SS]`(ジョブの TZ の現地時刻)。待たずに判定する。秒まで書くとその 1 秒だけ、
   分までならその分(00〜59 秒)に入る回をすべて判定する(回ごとに 1 行)。
 - 実行結果は `logs/<job>.log` に JSONL 1 行(`ts, job, action, reason, at, target, pane, state`)。`at` はその回の時刻(`YYYY-MM-DD HH:MM:SS`)。
+  `INTERVAL_RULES` のあるジョブは効いた行(`interval`)も残す。
   `action` は `sent | ran | skipped_state | skipped_disabled | skipped_locked | skipped_gate | skipped_prompt | failed`(プロンプト型は本文の出どころ `prompt` も)。窓の外・刻みの外(`skipped_window` / `skipped_interval`)は
   DRY_RUN のときだけ出す。DRY_RUN はログを書かず stdout に出す。
 - 複数の herdr セッションを別の checkout で動かすときは、`gen-plist.sh` / `install.sh` に `TB_INSTANCE=<名前>` を付ける。

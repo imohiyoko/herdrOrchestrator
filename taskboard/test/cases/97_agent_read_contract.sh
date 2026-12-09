@@ -62,7 +62,7 @@ eq "can: role:change deny" "$(printf '@default role:change * = deny\n' >"$TMP/ar
 eq "can: role:change role file" "$(arerr $TB can hr1 role:change worker)" $'deny\nrule: 役割 worker の定義があるため、台帳のロールは効かない(tb role-set は止まる)\nrc=4'
 # can: approve
 eq "can: approve self" "$(arerr $TB can w1 approve:agent:stop:w2 w1)" $'deny\nrule: 自分の依頼は承認できない\nrc=4'
-eq "can: approve grant" "$(arerr $TB can lead1 approve:agent:stop:w2 w1)" $'allow\nrule: policy: @agent:lead1 approve:agent:* @worker = allow(--always・--all 系・spawn-freeze 中は人だけ)\nrc=0'
+eq "can: approve grant" "$(arerr $TB can lead1 approve:agent:stop:w2 w1)" $'allow\nrule: policy: @agent:lead1 approve:agent:* @worker = allow(--always・--all 系・spawn-freeze 中・deny の例外は、人か human:approve / human:approve-always を許された agent だけ)\nrc=0'
 eq "can: approve deny" "$(arerr $TB can w2 approve:agent:stop:w2 w1)" $'deny\nrule: policy に approve:agent:stop:w2 w1 を許す approve の行がない(承認は人だけ)\nrc=4'
 # can: そのほか
 eq "can: read allow" "$(arerr $TB can lead1 agent:read w1)" $'allow\nrule: policy: @default agent:read @worker = allow\nrc=0'

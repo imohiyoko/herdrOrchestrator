@@ -183,13 +183,15 @@ func roleWrite(db *store.DB, who, how string, in RoleWriteReq) (RoleResult, erro
 	name := in.Name
 	j := approval.NewJudge(db.DB, db.Session)
 	if who != "human" {
-		if HoldsRole(j, who, name) {
+		// 既定では人だけ(自分の権限を広げる道になる)。policy で human:role-change <役割> を許された agent は書ける
+		_, esc := j.HumanOK(who, "role-change", name)
+		if !esc && HoldsRole(j, who, name) {
 			return RoleResult{}, define.Errorf(define.CodeFailedPrecondition, "自分の持つ役割(%s)を書き換えられるのは人だけです", name)
 		}
-		if name != "@map" && GrantsRoleChange(j, name) {
+		if !esc && name != "@map" && GrantsRoleChange(j, name) {
 			return RoleResult{}, define.Errorf(define.CodeFailedPrecondition, "policy で role:change を許される役割(%s)を書き換えられるのは人だけです", name)
 		}
-		if name == "@map" {
+		if !esc && name == "@map" {
 			for _, line := range strings.Split(in.Body, "\n") {
 				k, x, _ := strings.Cut(line, "=")
 				x = util.ReadRest(x, "=")
@@ -250,10 +252,16 @@ func roleSet(env *app.Env, db *store.DB, who string, in RoleSetReq) (RoleSetResu
 		return RoleSetResult{}, err
 	}
 	if who != "human" {
+		// 既定では人だけ。policy で human:role-change を許された agent は付けられる(対象は付ける役割。自分の付け替えは self)
+		tgt := strings.Join(xs, ",")
 		if who == name {
+			tgt = name // policy の対象 self が当たる
+		}
+		_, esc := j.HumanOK(who, "role-change", tgt)
+		if !esc && who == name {
 			return RoleSetResult{}, define.Errorf(define.CodeFailedPrecondition, "自分のロールは変えられません")
 		}
-		if GrantsRoleChange(j, strings.Join(xs, ",")) {
+		if !esc && GrantsRoleChange(j, strings.Join(xs, ",")) {
 			return RoleSetResult{}, define.Errorf(define.CodeFailedPrecondition, "policy で role:change を許される役割(%s)を付けられるのは人だけです", strings.Join(xs, ","))
 		}
 		if err := roleChangeCheck(db, j, who, name, "tb role-set "+name+" "+role); err != nil {

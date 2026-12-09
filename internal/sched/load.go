@@ -108,6 +108,21 @@ type Job struct {
 	At string
 	// Manual は MANUAL=1: 時刻では動かず、呼ばれたときだけ動く(tb job run / POST /v1/jobs/{name}/run)
 	Manual bool
+	// IntervalRules は INTERVAL_RULES: 時刻・条件ごとの間隔(上から見て最初に合った行の間隔で刻む)。
+	// 無ければ IntervalSec の刻みだけ。あれば IntervalSec はどの行にも合わないときの間隔(0 なら動かさない)
+	IntervalRules []IntervalRule
+	// Whens は INTERVAL_WHEN: INTERVAL_RULES の when=<名前> が見るコマンド(終了コード 0 で当たり)
+	Whens       []Var
+	WhenTimeout int
+}
+
+// IntervalRule は INTERVAL_RULES の 1 行。Cond は時刻の条件(PROMPT_RULES と同じ min / hour / sec / days)、
+// When は when=<名前>(! で始まれば外れのとき)。Sec は間隔(秒)。0 は off(その間は動かさない)。
+type IntervalRule struct {
+	Cond []string
+	When []string
+	Sec  int
+	Text string
 }
 
 var (
@@ -334,7 +349,7 @@ func (e Env) Load(name string) (*Job, error) {
 		if c["AT"] != "" {
 			return nil, die("%s: MANUAL=1(呼ばれたときだけ)と AT は同時に書かない", name)
 		}
-		for _, k := range []string{"WINDOW", "START", "END", "INTERVAL_MIN", "INTERVAL_SEC", "DAYS"} {
+		for _, k := range []string{"WINDOW", "START", "END", "INTERVAL_MIN", "INTERVAL_SEC", "DAYS", "INTERVAL_RULES", "INTERVAL_WHEN"} {
 			if c[k] != "" {
 				return nil, die("%s: MANUAL=1(呼ばれたときだけ)と %s(繰り返し)は同時に書かない", name, k)
 			}
@@ -350,7 +365,7 @@ func (e Env) Load(name string) (*Job, error) {
 		if _, err := ParseAt(at, time.UTC); err != nil {
 			return nil, die("%s: AT の日時が不正: %s", name, at)
 		}
-		for _, k := range []string{"WINDOW", "START", "END", "INTERVAL_MIN", "INTERVAL_SEC", "DAYS"} {
+		for _, k := range []string{"WINDOW", "START", "END", "INTERVAL_MIN", "INTERVAL_SEC", "DAYS", "INTERVAL_RULES", "INTERVAL_WHEN"} {
 			if c[k] != "" {
 				return nil, die("%s: AT(1 回だけ)と %s(繰り返し)は同時に書かない", name, k)
 			}
@@ -424,6 +439,9 @@ func (e Env) Load(name string) (*Job, error) {
 	} else if v >= 0 {
 		iv = v
 	}
+	if c["INTERVAL_RULES"] != "" && start == "" && end == "" {
+		start, end = "00:00", "23:59" // INTERVAL_RULES があれば、窓を書かなければ終日
+	}
 	if start == "" || end == "" {
 		return nil, die("%s: 開始・終了時刻が未設定(WINDOW または START と END)", name)
 	}
@@ -463,11 +481,26 @@ func (e Env) Load(name string) (*Job, error) {
 	if j.Vars, err = parseVars(name, vars); err != nil {
 		return nil, err
 	}
+	if j.WhenTimeout, err = positive(name, "INTERVAL_WHEN_TIMEOUT", firstNonEmpty(c["INTERVAL_WHEN_TIMEOUT"], "10")); err != nil {
+		return nil, err
+	}
+	if j.Whens, err = parseWhens(name, c["INTERVAL_WHEN"]); err != nil {
+		return nil, err
+	}
+	if j.IntervalRules, err = parseIntervalRules(name, c["INTERVAL_RULES"], j.Whens); err != nil {
+		return nil, err
+	}
+	if len(j.Whens) > 0 && len(j.IntervalRules) == 0 {
+		return nil, die("%s: INTERVAL_WHEN は INTERVAL_RULES の when=<名前> から使う(INTERVAL_RULES が無い)", name)
+	}
 	if iv < 0 {
-		return nil, die("%s: 間隔が未設定(INTERVAL_MIN か INTERVAL_SEC)", name)
+		if len(j.IntervalRules) == 0 {
+			return nil, die("%s: 間隔が未設定(INTERVAL_MIN か INTERVAL_SEC)", name)
+		}
+		iv = 0 // どの行にも合わないときは動かさない
 	}
 	j.IntervalSec, j.IntervalMin = iv, -1
-	if iv%60 == 0 {
+	if iv > 0 && iv%60 == 0 {
 		j.IntervalMin = iv / 60
 	}
 	m := reWindow.FindStringSubmatch(j.Window)
@@ -574,6 +607,120 @@ func parseRules(job, body string) ([]Rule, error) {
 	}
 	if len(out) == 0 {
 		return nil, die("%s: PROMPT_RULES にルールが無い", job)
+	}
+	return out, nil
+}
+
+var reIntervalVal = regexp.MustCompile(`^([0-9]{1,5})([smh])$`)
+
+// parseIntervalValue は INTERVAL_RULES の間隔(<N>s / <N>m / <N>h、1 秒から 24 時間)を秒にする。off は 0。
+func parseIntervalValue(v string) (int, bool) {
+	if v == "off" {
+		return 0, true
+	}
+	m := reIntervalVal.FindStringSubmatch(v)
+	if m == nil {
+		return 0, false
+	}
+	n := atoi(m[1])
+	switch m[2] {
+	case "m":
+		n *= 60
+	case "h":
+		n *= 3600
+	}
+	return n, n > 0 && n <= 86400
+}
+
+// parseIntervalRules は INTERVAL_RULES(1 行 1 つ <条件> | <間隔>)を読む。条件は PROMPT_RULES と同じ key に when=<名前> を足したもの。
+func parseIntervalRules(job, body string, whens []Var) ([]IntervalRule, error) {
+	if body == "" {
+		return nil, nil
+	}
+	known := map[string]bool{}
+	for _, w := range whens {
+		known[w.Name] = true
+	}
+	var out []IntervalRule
+	for _, line := range bodyLines(body) {
+		line = trimLeftSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		cond, v, ok := strings.Cut(line, "|")
+		if !ok {
+			return nil, die("%s: INTERVAL_RULES の行に | が無い(<条件> | <間隔>): %s", job, line)
+		}
+		v = strings.TrimSpace(v)
+		sec, ok := parseIntervalValue(v)
+		if !ok {
+			return nil, die("%s: INTERVAL_RULES の間隔は <N>s / <N>m / <N>h(1 秒から 24 時間)か off: %s", job, line)
+		}
+		toks := strings.Fields(cond)
+		if len(toks) == 0 {
+			return nil, die("%s: INTERVAL_RULES の条件が空(常に合わせるなら *): %s", job, line)
+		}
+		r := IntervalRule{Sec: sec, Text: strings.TrimSpace(line)}
+		for _, t := range toks {
+			if t == "*" {
+				continue
+			}
+			m := reRuleTok.FindStringSubmatch(t)
+			if m == nil {
+				return nil, die("%s: INTERVAL_RULES の条件が不正: %s", job, t)
+			}
+			if m[1] == "when" {
+				name := strings.TrimPrefix(m[2], "!")
+				if !known[name] {
+					return nil, die("%s: INTERVAL_RULES の when=%s が INTERVAL_WHEN に無い", job, name)
+				}
+				r.When = append(r.When, m[2])
+				continue
+			}
+			if !ruleSpecOK(job, m[1], m[2]) {
+				return nil, die("%s: INTERVAL_RULES の条件が不正: %s(key は min / hour / sec / days / when)", job, t)
+			}
+			r.Cond = append(r.Cond, t)
+		}
+		out = append(out, r)
+	}
+	if len(out) == 0 {
+		return nil, die("%s: INTERVAL_RULES にルールが無い", job)
+	}
+	return out, nil
+}
+
+// parseWhens は INTERVAL_WHEN(1 行 1 つ <名前> | <コマンド>)を読む。書き方は PROMPT_VARS と同じ。
+func parseWhens(job, body string) ([]Var, error) {
+	if body == "" {
+		return nil, nil
+	}
+	var out []Var
+	seen := map[string]bool{}
+	for _, line := range bodyLines(body) {
+		line = trimLeftSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, cmd, ok := strings.Cut(line, "|")
+		if !ok {
+			return nil, die("%s: INTERVAL_WHEN の行に | が無い(<名前> | <コマンド>): %s", job, line)
+		}
+		name, cmd = trimRightSpace(name), trimLeftSpace(cmd)
+		if !reVarName.MatchString(name) {
+			return nil, die("%s: INTERVAL_WHEN の名前が不正(英小文字・数字・_): %s", job, name)
+		}
+		if seen[name] {
+			return nil, die("%s: INTERVAL_WHEN の名前が重複: %s", job, name)
+		}
+		if cmd == "" {
+			return nil, die("%s: INTERVAL_WHEN のコマンドが空: %s", job, name)
+		}
+		seen[name] = true
+		out = append(out, Var{name, cmd})
+	}
+	if len(out) == 0 {
+		return nil, die("%s: INTERVAL_WHEN に定義が無い", job)
 	}
 	return out, nil
 }

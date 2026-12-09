@@ -39,7 +39,10 @@ type TextResult struct {
 }
 
 // reqPending は承認待ちの行(元の行の状態を見る)。
-const reqPending = `((r.source='cmd' AND r.status='pending')
+const reqPending = PendingSQL
+
+// PendingSQL は承認待ちの行の条件(requests を r として。元の行の状態を見る)。
+const PendingSQL = `((r.source='cmd' AND r.status='pending')
   OR (r.source='outbox' AND EXISTS (SELECT 1 FROM outbox o WHERE o.id=r.source_id AND o.status='pending'))
   OR (r.source='agent_ops' AND EXISTS (SELECT 1 FROM agent_ops a WHERE a.id=r.source_id AND a.status='pending')))`
 

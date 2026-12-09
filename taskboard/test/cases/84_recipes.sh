@@ -121,7 +121,9 @@ eq "recipe-run: --dry-run は判定だけ(記録しない)" "$(n0=$(rsql "SELECT
 # --- 人だけの部品は、許可しても agent からは実行できない
 printf '@default * * = allow\n' >"$TB_POLICY_A"
 printf '@default recipe:* * = allow\n@default approve:* * = allow\n' >"$TB_POLICY_G"
-eq "recipe-run: 人だけの部品は agent から 4(approvals / grants を全部許可しても)" "$(asw1 "$TB" recipe-run cfg 2>&1 | grep -c '人だけの部品(コードで固定)'; asw1 rc "$TB" recipe-run cfg)" "2
+eq "recipe-run: 人だけの部品は agent から 4(* の行で全部許可しても、human: の行が無ければ)" "$(asw1 "$TB" recipe-run cfg 2>&1 | grep -c '人だけの部品(policy に human:recipe-part'; asw1 rc "$TB" recipe-run cfg)" "2
+4"
+eq "recipe-run: policy の human:recipe-part で渡せば人だけの判定は通る(config-set の実行はまだ無いので 4)" "$(printf '@default human:recipe-part config-* = allow\n' >>"$TB_POLICY_G"; asw1 "$TB" recipe-run cfg 2>&1 | grep -c '人だけ'; asw1 rc "$TB" recipe-run cfg; printf '@default recipe:* * = allow\n@default approve:* * = allow\n' >"$TB_POLICY_G")" "0
 4"
 eq "recipe-run: 人の端末なら人だけの判定は通る(config-set の実行はまだ無いので 4)" "$($TB recipe-run cfg --target w1 2>&1 | grep -c '人だけ')$(rc "$TB" recipe-run cfg --target w1)" "04"
 : >"$TB_POLICY_G"; printf '@default recipe:* * = allow\n@default send:info * = ask\n@default send:answer * = ask\n' >"$TB_POLICY_A"

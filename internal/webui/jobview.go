@@ -25,7 +25,7 @@ const (
 	pyNonSpaceQ = `[^` + pySpaceCls + `"']`
 )
 
-var jobKeys = []string{"PROMPT", "PROMPT_FILE", "PROMPT_RULES", "PROMPT_CMD", "PROMPT_VARS", "COMMAND", "SKIP_IF", "COMMAND_TIMEOUT"}
+var jobKeys = []string{"PROMPT", "PROMPT_FILE", "PROMPT_RULES", "PROMPT_CMD", "PROMPT_VARS", "COMMAND", "SKIP_IF", "COMMAND_TIMEOUT", "INTERVAL_RULES", "INTERVAL_WHEN"}
 
 // isPyWord は Python の \w(str のパターン)。
 func isPyWord(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) }
@@ -671,6 +671,9 @@ func nextRuns(info *jobInfo, n int) ([]string, string) {
 			return nil, "1 回だけのジョブで、その日時(" + info.at + ")は過ぎました"
 		}
 		return []string{at.Format("2006-01-02 15:04:05")}, ""
+	}
+	if info.intervalRules > 0 {
+		return nil, "INTERVAL_RULES で時刻・条件ごとに間隔が変わるため、次回の予定は出せません(記録の interval に効いた行が出ます)"
 	}
 	iv := info.intervalSec
 	if iv == 0 {

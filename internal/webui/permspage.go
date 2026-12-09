@@ -228,6 +228,7 @@ func (s *Server) pagePerms(q *rq, c pageCtx) (string, string) {
 		}
 		rows = append(rows, []string{strconv.Itoa(r.no), `<code` + mark + `>` + E(r.pattern) + `</code>`, val, chg, exs, strings.Join(notes, "<br>")})
 	}
+	body += `<p class=note>主体の <code>@役割</code> に使える役割の一覧と、その定義の編集は <a href="/roles">ロール</a> の画面です。</p>`
 	body += "<h2>ルール一覧(主体は @役割。当たる行のうち役割の優先度(設定 role-priority。@default がいちばん低く、@agent:&lt;名前&gt; がいちばん高い)が高い行が勝ち、同じ優先度の中は厳しい方が勝つ。順番は関係ない)</h2>" +
 		table([]string{"番号", "主体 操作 対象", "効果", "最後の変更", "この行で決まる操作の例", "警告"}, rows)
 	body += `<p class=note>元ファイル: <code>` + E(v.confPathLabel()) + `</code>。「最後の変更」は行末の注記と、tb が残した変更履歴(approval_changes)です。` +

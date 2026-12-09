@@ -405,7 +405,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 var (
 	postPaths = map[string]bool{"/login": true, "/setup": true, "/logout": true, "/reset": true, "/resolve": true, "/agent-op": true, "/agent-new": true,
-		"/task-status": true, "/statuses": true, "/sprint-op": true, "/policy": true, "/approval-op": true, "/task-rm": true}
+		"/task-status": true, "/statuses": true, "/sprint-op": true, "/policy": true, "/approval-op": true, "/task-rm": true, "/roles": true}
 	reJobPost = regexp.MustCompile(`^/jobs/[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 )
 
@@ -505,7 +505,7 @@ func (s *Server) get(q *rq, path, query string) {
 		out := strings.Replace(string(b), "__BASE__", base, 1)
 		out = strings.Replace(out, "__POLL__", strconv.Itoa(NotifyPollSec*1000), 1)
 		s.send(q, 200, []byte(out), js)
-	case "/refresh.js", "/filter.js", "/docs.js", "/nav.js":
+	case "/refresh.js", "/filter.js", "/docs.js", "/nav.js", "/dashboard.js":
 		s.staticFile(q, path[1:], js)
 	case "/static/mermaid.min.js":
 		s.staticFile(q, "mermaid.min.js", js)

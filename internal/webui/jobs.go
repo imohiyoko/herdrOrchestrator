@@ -123,6 +123,7 @@ type jobInfo struct {
 	enabled, overridden                                bool
 	at                                                 string // 1 回だけのジョブの日時(AT。繰り返しなら空)
 	manual                                             bool   // MANUAL=1(呼ばれたときだけ)
+	intervalRules                                      int    // INTERVAL_RULES の行の数(あれば間隔は時刻・条件で変わり、intervalSec はどの行にも合わないときの間隔。0 なら動かない)
 }
 
 func (v *sv) jobInfo(name string) (*jobInfo, string) {
@@ -146,14 +147,22 @@ func (v *sv) jobInfo(name string) (*jobInfo, string) {
 		kind = "command"
 	}
 	return &jobInfo{kind: kind, target: j.Target, start: j.Start, end: j.End, days: j.Days, tz: j.TZ, settingsSource: j.SettingsSrc,
-		intervalSec: j.IntervalSec, intervalMin: j.IntervalMin, enabled: j.Enabled == "1", overridden: j.SettingsSrc != "none", at: j.At, manual: j.Manual}, ""
+		intervalSec: j.IntervalSec, intervalMin: j.IntervalMin, enabled: j.Enabled == "1", overridden: j.SettingsSrc != "none", at: j.At, manual: j.Manual,
+		intervalRules: len(j.IntervalRules)}, ""
 }
 
+// intervalText は「いつ」の間隔の部分(「15 分おき」など)。
 func intervalText(info *jobInfo) string {
-	if info.intervalSec%60 == 0 {
-		return strconv.Itoa(info.intervalSec/60) + " 分"
+	if info.intervalRules > 0 {
+		if info.intervalSec <= 0 {
+			return "時刻・条件(INTERVAL_RULES)で変わる間隔。どの行にも合わなければ動かない"
+		}
+		return "時刻・条件(INTERVAL_RULES)で変わる間隔。どの行にも合わなければ " + intervalText(&jobInfo{intervalSec: info.intervalSec})
 	}
-	return strconv.Itoa(info.intervalSec) + " 秒"
+	if info.intervalSec%60 == 0 {
+		return strconv.Itoa(info.intervalSec/60) + " 分おき"
+	}
+	return strconv.Itoa(info.intervalSec) + " 秒おき"
 }
 
 // jobLast は (最後の記録, 最後の実行(ran / failed / sent))。
@@ -232,7 +241,8 @@ func jobTBCmd(ctx context.Context, sess string, args []string) *exec.Cmd {
 type form = map[string]string
 
 // settingsBody はフォームを検証して settings の本文にする。(本文, エラー文)。
-func settingsBody(f form) (string, string) {
+// optional(INTERVAL_RULES のあるジョブ)なら間隔を空欄にでき、そのときは間隔を書かない(conf の値のまま)。
+func settingsBody(f form, optional bool) (string, string) {
 	iv, ok := f["interval"]
 	if !ok {
 		iv = f["interval_min"]
@@ -252,7 +262,9 @@ func settingsBody(f form) (string, string) {
 		return "", "間隔の単位が不正です"
 	}
 	n, err := strconv.Atoi(iv)
-	if !isDecimal(iv) || err != nil || n < 1 || n > hi {
+	if iv == "" && optional {
+		n, err = 0, nil
+	} else if !isDecimal(iv) || err != nil || n < 1 || n > hi {
 		return "", fmt.Sprintf("間隔は 1〜%d %sの整数で入力してください", hi, label)
 	}
 	start, end := pyStrip(f["start"]), pyStrip(f["end"])
@@ -287,8 +299,12 @@ func settingsBody(f form) (string, string) {
 	if unit == "sec" {
 		key = "INTERVAL_SEC"
 	}
+	ivLine := key + "=" + strconv.Itoa(n) + "\n"
+	if n == 0 {
+		ivLine = ""
+	}
 	return "# Web UI が書く上書き設定(" + time.Now().Format("2006-01-02T15:04:05-0700") + ")\n" +
-		key + "=" + strconv.Itoa(n) + "\nSTART=" + start + "\nEND=" + end + "\nDAYS=" + days + "\nENABLED=" + enabled + "\n", ""
+		ivLine + "START=" + start + "\nEND=" + end + "\nDAYS=" + days + "\nENABLED=" + enabled + "\n", ""
 }
 
 func isPreset(days string) bool {
@@ -315,7 +331,11 @@ func (v *sv) saveJobSettings(name string, f form) string {
 		}
 		return v.verifyApplied(name, f)
 	}
-	body, e := settingsBody(f)
+	optional := false
+	if info, err := v.jobInfo(name); err == "" {
+		optional = info.intervalRules > 0
+	}
+	body, e := settingsBody(f, optional)
 	if e != "" {
 		return e
 	}
@@ -362,7 +382,7 @@ func (v *sv) verifyApplied(name string, f form) string {
 		}
 		return ""
 	}
-	body, _ := settingsBody(f)
+	body, _ := settingsBody(f, info.intervalRules > 0)
 	want := map[string]string{}
 	for _, ln := range pySplitlines(body) {
 		if k, val, ok := strings.Cut(ln, "="); ok && !strings.HasPrefix(ln, "#") {
@@ -373,6 +393,9 @@ func (v *sv) verifyApplied(name string, f form) string {
 	if iv == 0 {
 		m, _ := strconv.Atoi(want["INTERVAL_MIN"])
 		iv = m * 60
+	}
+	if iv == 0 { // 間隔を空欄で保存した(INTERVAL_RULES のあるジョブ): conf の値のままなので比べない
+		iv = info.intervalSec
 	}
 	en := "0"
 	if info.enabled {
