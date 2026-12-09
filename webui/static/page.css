@@ -71,3 +71,12 @@ svg.cfd .now{animation:cfdpulse 2.4s ease-in-out infinite}@keyframes cfdpulse{50
 .qmove .mv:hover{background:#eaeef2}.qmove .mv-done{border-color:#00b894}.qmove .mv-done:hover{background:#dafbe1}
 .tcard[draggable=true]{cursor:grab}.tcard.dragging{opacity:.45}.tcard.moving{opacity:.6;outline:2px dashed #257de0}
 .dnd .lane[data-to]{outline:2px dashed transparent;transition:outline-color .15s,background .15s}.lane.over{outline:2px dashed #257de0 !important;background:#ddf4ff}
+.dctl{background:#fff;border:1px solid #d0d7de;border-radius:8px;padding:8px 14px;margin:8px 0;display:flex;flex-direction:column;gap:6px}.dctl .flabel{min-width:4.5em}.dctl p.note{margin:0}
+.dchip{border:1px solid #d0d7de;border-radius:12px;padding:1px 10px;color:#1f2328;background:#fff;text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+.dchip:hover{background:#f6f8fa}.dchip.on{border-color:var(--g,#0969da);box-shadow:0 0 0 1px var(--g,#0969da);background:#f6f8fa;font-weight:600}
+.dchip .dot{width:8px;height:8px;border-radius:50%;background:var(--g);opacity:.35}.dchip.on .dot{opacity:1;box-shadow:0 0 6px var(--g)}
+.g-blocked{--g:#cf222e}.g-review{--g:#257de0}.g-stale{--g:#bf8700}.g-new{--g:#8250df}.g-done{--g:#00b894}.g-who{--g:#bf3989}
+.glow{box-shadow:0 0 0 2px var(--g),0 0 12px 2px color-mix(in srgb,var(--g) 45%,transparent);animation:glow 2.4s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 0 2px var(--g),0 0 22px 6px color-mix(in srgb,var(--g) 30%,transparent)}}
+.tile.glow,.tcard.glow{border-color:var(--g)}.gtext.glow{border-radius:4px;padding:0 4px}
+@media (prefers-reduced-motion:reduce){.glow{animation:none}}

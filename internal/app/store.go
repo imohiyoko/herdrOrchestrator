@@ -23,6 +23,9 @@ func OpenDB(path, session string, opt *StoreOptions) (*DB, error) {
 // OpenRO は path の DB を読むだけで開く(timeoutMS はロックを待つ時間)。
 func OpenRO(path string, timeoutMS int) (*sql.DB, error) { return store.OpenRO(path, timeoutMS) }
 
+// HasColumn は表(またはビュー)table に列 col があるか(確かめられなければ false)。
+func HasColumn(db *sql.DB, table, col string) bool { return store.HasColumn(db, table, col) }
+
 // Each は q の行を 1 つずつ f に渡す。
 func Each(db *sql.DB, q string, args []any, f func(cols []string, vals []any) error) error {
 	return store.Each(db, q, args, f)

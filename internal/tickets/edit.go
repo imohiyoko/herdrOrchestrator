@@ -364,41 +364,28 @@ func Add(db *store.DB, st StatusSet, sp AddSpec, warn io.Writer, now string) (st
 		cond += " AND EXISTS (SELECT 1 FROM sprints WHERE id=" + sid + " AND state!='closed')"
 	}
 	ctx := context.Background()
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer conn.Close()
+	var id string
 	db.RaceHook()
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return "", err
-	}
-	commit := false
-	defer func() {
-		if !commit {
-			_, _ = conn.ExecContext(ctx, "ROLLBACK")
-		}
-	}()
-	r, err := conn.ExecContext(ctx, `INSERT INTO main.tasks (id, project, title, status, owner_agent, session_id, account, parent_id, type, priority, labels, description, refs, due, sprint_id, points, created_at, updated_at, herdr_session, team)
+	if err := store.WriteTx(ctx, db.DB, func(conn *sql.Conn) error {
+		r, err := conn.ExecContext(ctx, `INSERT INTO main.tasks (id, project, title, status, owner_agent, session_id, account, parent_id, type, priority, labels, description, refs, due, sprint_id, points, created_at, updated_at, herdr_session, team)
 		SELECT 'T-'||?1||'-'||printf('%03d', MAX(COALESCE(MAX(CAST(substr(id, length(?1)+4) AS INTEGER)),0),
 		         COALESCE((SELECT MAX(CAST(value AS INTEGER)) FROM main.tb_flags WHERE key='ticket-rm-max:'||?1),0))+1),
 		       ?1, ?2, ?3, NULLIF(?4,''), NULLIF(?5,''), NULLIF(?6,''), NULLIF(?7,''), ?8, ?9, ?10, NULLIF(?11,''), ?12, NULLIF(?13,''),
 		       CAST(NULLIF(?14,'') AS INTEGER), CAST(NULLIF(?15,'') AS INTEGER), ?16, ?16, ?17, NULLIF(?18,'')
 		FROM main.tasks WHERE project=?1 HAVING `+cond,
-		sp.Project, sp.Title, st.Main("todo"), sp.Owner, sp.Session, sp.Account, sp.Parent, sp.Type, sp.Priority, StrArray(lj), sp.Desc, rj, sp.Due, sid, sp.Points, now, db.Session, sp.Team)
-	if err != nil {
-		return "", err
-	}
-	var id string
-	if c, _ := r.RowsAffected(); c == 1 {
-		if rowid, err := r.LastInsertId(); err == nil {
-			_ = conn.QueryRowContext(ctx, `SELECT id FROM main.tasks WHERE rowid=?`, rowid).Scan(&id)
+			sp.Project, sp.Title, st.Main("todo"), sp.Owner, sp.Session, sp.Account, sp.Parent, sp.Type, sp.Priority, StrArray(lj), sp.Desc, rj, sp.Due, sid, sp.Points, now, db.Session, sp.Team)
+		if err != nil {
+			return err
 		}
-	}
-	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		if c, _ := r.RowsAffected(); c == 1 {
+			if rowid, err := r.LastInsertId(); err == nil {
+				_ = conn.QueryRowContext(ctx, `SELECT id FROM main.tasks WHERE rowid=?`, rowid).Scan(&id)
+			}
+		}
+		return nil
+	}); err != nil {
 		return "", err
 	}
-	commit = true
 	if id == "" {
 		x := sp.Parent
 		if x == "" {
@@ -598,31 +585,18 @@ func Update(db *store.DB, st StatusSet, id string, changes []Change, warn io.Wri
 		guard = " AND " + HierarchyOKSQL(ftype, fparent, id) + " AND type=" + q(rtype) + " AND parent_id IS NULLIF(" + q(rparent.String) + ",'')"
 	}
 	ctx := context.Background()
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return Updated{}, err
-	}
-	defer conn.Close()
 	db.RaceHook()
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return Updated{}, err
-	}
-	commit := false
-	defer func() {
-		if !commit {
-			_, _ = conn.ExecContext(ctx, "ROLLBACK")
+	var n int64
+	if err := store.WriteTx(ctx, db.DB, func(conn *sql.Conn) error {
+		r, err := conn.ExecContext(ctx, "UPDATE main.tasks SET "+strings.Join(sets, ",")+", updated_at=? WHERE herdr_session=? AND id=?"+guard+sguard, now, db.Session, id)
+		if err != nil {
+			return err
 		}
-	}()
-	r, err := conn.ExecContext(ctx, "UPDATE main.tasks SET "+strings.Join(sets, ",")+", updated_at=? WHERE herdr_session=? AND id=?"+guard+sguard, now, db.Session, id)
-	if err != nil {
+		n, _ = r.RowsAffected()
+		return nil
+	}); err != nil {
 		return Updated{}, err
 	}
-	n, _ := r.RowsAffected()
-	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return Updated{}, err
-	}
-	commit = true
-	conn.Close()
 	if n != 1 {
 		if sguard != "" {
 			var one int

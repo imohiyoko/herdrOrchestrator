@@ -21,33 +21,22 @@ func DueScan(db *sql.DB, session, closedSQL, today string, within int, project s
 		return fmt.Sprintf("NOT EXISTS (SELECT 1 FROM main.task_events e WHERE e.herdr_session=%s AND e.task_id=t.id AND e.kind='%s' AND e.ref=%s)", store.Quote(session), kind, store.Quote(day))
 	}
 	ctx := context.Background()
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer conn.Close()
-	if _, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return 0, 0, err
-	}
-	defer func() {
-		if err != nil {
-			_, _ = conn.ExecContext(ctx, "ROLLBACK")
-		}
-	}()
-	r, err := conn.ExecContext(ctx, `INSERT INTO main.task_events (herdr_session, task_id, kind, old, new, actor, ref, created_at)
+	err = store.WriteTx(ctx, db, func(conn *sql.Conn) error {
+		r, err := conn.ExecContext(ctx, `INSERT INTO main.task_events (herdr_session, task_id, kind, old, new, actor, ref, created_at)
       SELECT ?, t.id, 'overdue', NULL, t.due, 'system', ?, ? FROM tasks t
       WHERE t.due IS NOT NULL AND t.status NOT IN (`+closedSQL+`) AND t.due < ?`+pw+` AND `+seen("overdue")+` ORDER BY t.due, t.id`, session, day, ts, today)
-	if err != nil {
-		return 0, 0, err
-	}
-	overdue, _ = r.RowsAffected()
-	r, err = conn.ExecContext(ctx, fmt.Sprintf(`INSERT INTO main.task_events (herdr_session, task_id, kind, old, new, actor, ref, created_at)
+		if err != nil {
+			return err
+		}
+		overdue, _ = r.RowsAffected()
+		r, err = conn.ExecContext(ctx, fmt.Sprintf(`INSERT INTO main.task_events (herdr_session, task_id, kind, old, new, actor, ref, created_at)
       SELECT ?, t.id, 'due_soon', NULL, t.due, 'system', ?, ? FROM tasks t
       WHERE t.due IS NOT NULL AND t.status NOT IN (`+closedSQL+`) AND t.due >= ? AND t.due <= date(?, '+%d days')`+pw+` AND `+seen("due_soon")+` ORDER BY t.due, t.id`, within), session, day, ts, today, today)
-	if err != nil {
-		return 0, 0, err
-	}
-	soon, _ = r.RowsAffected()
-	_, err = conn.ExecContext(ctx, "COMMIT")
+		if err != nil {
+			return err
+		}
+		soon, _ = r.RowsAffected()
+		return nil
+	})
 	return overdue, soon, err
 }

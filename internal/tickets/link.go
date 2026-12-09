@@ -84,42 +84,30 @@ func Link(db *store.DB, from, typ, to, by, now string) (bool, error) {
 		return false, err
 	}
 	ctx := context.Background()
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer conn.Close()
 	db.RaceHook()
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return false, err
-	}
-	commit := false
-	defer func() {
-		if !commit {
-			_, _ = conn.ExecContext(ctx, "ROLLBACK")
-		}
-	}()
-	if typ == "blocks" {
-		var cyc int
-		err := conn.QueryRowContext(ctx, `SELECT EXISTS (WITH RECURSIVE r(id) AS (SELECT ?1 UNION SELECT l.to_id FROM task_links l JOIN r ON l.from_id=r.id WHERE l.link_type='blocks')
+	var n int64
+	if err := store.WriteTx(ctx, db.DB, func(conn *sql.Conn) error {
+		if typ == "blocks" {
+			var cyc int
+			err := conn.QueryRowContext(ctx, `SELECT EXISTS (WITH RECURSIVE r(id) AS (SELECT ?1 UNION SELECT l.to_id FROM task_links l JOIN r ON l.from_id=r.id WHERE l.link_type='blocks')
 			SELECT 1 FROM r WHERE id=?2)`, to, from).Scan(&cyc)
-		if err != nil {
-			return false, err
+			if err != nil {
+				return err
+			}
+			if cyc != 0 {
+				return invalid("blocks が循環します: %s → %s", from, to)
+			}
 		}
-		if cyc != 0 {
-			return false, invalid("blocks が循環します: %s → %s", from, to)
-		}
-	}
-	r, err := conn.ExecContext(ctx, `INSERT OR IGNORE INTO main.task_links (from_id, link_type, to_id, created_by, created_at, herdr_session)
+		r, err := conn.ExecContext(ctx, `INSERT OR IGNORE INTO main.task_links (from_id, link_type, to_id, created_by, created_at, herdr_session)
 		VALUES (?, ?, ?, ?, ?, ?)`, from, typ, to, by, now, db.Session)
-	if err != nil {
+		if err != nil {
+			return err
+		}
+		n, _ = r.RowsAffected()
+		return nil
+	}); err != nil {
 		return false, err
 	}
-	n, _ := r.RowsAffected()
-	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return false, err
-	}
-	commit = true
 	return n == 1, nil
 }
 
@@ -246,36 +234,24 @@ func SprintClose(db *store.DB, sts StatusSet, id, carry, now string) (int64, err
 		ok += " AND EXISTS (SELECT 1 FROM main.sprints WHERE herdr_session=?1 AND id=" + to + " AND state!='closed')"
 	}
 	ctx := context.Background()
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer conn.Close()
 	db.RaceHook()
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return 0, err
-	}
-	commit := false
-	defer func() {
-		if !commit {
-			_, _ = conn.ExecContext(ctx, "ROLLBACK")
+	var moved, closed int64
+	if err := store.WriteTx(ctx, db.DB, func(conn *sql.Conn) error {
+		r, err := conn.ExecContext(ctx, "UPDATE main.tasks SET sprint_id="+to+", updated_at=?2 WHERE herdr_session=?1 AND sprint_id="+n+
+			" AND status NOT IN ("+sts.SQLList("done", "cancelled")+") AND "+ok, db.Session, now)
+		if err != nil {
+			return err
 		}
-	}()
-	r, err := conn.ExecContext(ctx, "UPDATE main.tasks SET sprint_id="+to+", updated_at=?2 WHERE herdr_session=?1 AND sprint_id="+n+
-		" AND status NOT IN ("+sts.SQLList("done", "cancelled")+") AND "+ok, db.Session, now)
-	if err != nil {
+		moved, _ = r.RowsAffected()
+		r, err = conn.ExecContext(ctx, "UPDATE main.sprints SET state='closed', closed_at=?2 WHERE herdr_session=?1 AND id="+n+" AND "+ok, db.Session, now)
+		if err != nil {
+			return err
+		}
+		closed, _ = r.RowsAffected()
+		return nil
+	}); err != nil {
 		return 0, err
 	}
-	moved, _ := r.RowsAffected()
-	r, err = conn.ExecContext(ctx, "UPDATE main.sprints SET state='closed', closed_at=?2 WHERE herdr_session=?1 AND id="+n+" AND "+ok, db.Session, now)
-	if err != nil {
-		return 0, err
-	}
-	closed, _ := r.RowsAffected()
-	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return 0, err
-	}
-	commit = true
 	if closed != 1 {
 		dest := carry
 		if dest == "" {

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 )
 
 // Key は 1 つの設定のキーの情報(config_key_info)。
@@ -87,10 +89,11 @@ func DBRow(db *sql.DB, session, key string) (body string, shared, ok bool) {
 	return
 }
 
-// noConfigTable は config そのものが無い(表がまだ作られていない)か。誤りの文面では見分けず、sqlite_master で確かめる。
+// noConfigTable は config そのものが無い(表がまだ作られていない)か。誤りの文面では見分けず、DB のカタログで確かめる。
+// config がビューで、その参照先が無いときは「ある」とする(読めないのは失敗)。
 func noConfigTable(db *sql.DB) bool {
-	var n int
-	return db.QueryRow(`SELECT count(*) FROM main.sqlite_master WHERE name='config'`).Scan(&n) == nil && n == 0
+	ok, err := store.RelationExists(db, "config")
+	return err == nil && !ok
 }
 
 // dbRow は DBRow に加えて、問い合わせの失敗(行が無い・表がまだ無いは失敗にしない)を返す。
