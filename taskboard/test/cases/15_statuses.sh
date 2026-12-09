@@ -64,7 +64,7 @@ eq "statuses: leftover builtin in_progress counts as held (agents open_tasks)" \
 
 # --- ボード: 列は分類の順(同じ分類は書いた順)。設定に無い状態のチケットが残っていれば、その列も後ろに足す
 s=$($TB sprint-add -p st2 -n s1); $TB sprint-start "$s" >/dev/null
-$TB update "$o2" --sprint "$s" >/dev/null 2>&1 || sqlite3 "$TB_DB" "UPDATE tasks SET sprint_id=${s#S-} WHERE id='$o2';"
+$TB update "$o2" --sprint "$s" >/dev/null 2>&1 || sqlite3 "$TB_DB" "UPDATE tasks SET sprint_id='${s#S-}' WHERE id='$o2';"
 k=$($TB add -p st2 -t k --sprint "$s")
 eq "statuses: board columns follow categories, leftovers appended" "$($TB board "$s" --json | jq -r '.columns | keys_unsorted | join(" ")')" "backlog doing qa waiting stuck shipped dropped in_progress"
 eq "statuses: board card in configured column" "$($TB board "$s" --json | jq -r '.columns.backlog[0].id')" "$k"

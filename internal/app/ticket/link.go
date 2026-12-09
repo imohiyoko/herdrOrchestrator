@@ -5,7 +5,6 @@ package ticket
 import (
 	"context"
 	"regexp"
-	"strconv"
 	"time"
 
 	"github.com/imohiyoko/API/define"
@@ -138,7 +137,7 @@ func linkOps(env *app.Env) []app.Op {
 		func(ctx context.Context, in SprintAddReq) (SprintResult, error) {
 			return withWriter(env, who(ctx), false, func(w *writer) (SprintResult, error) {
 				n, err := tickets.SprintAdd(w.db, tickets.SprintSpec{Project: in.Project, Name: in.Name, Start: in.Start, End: in.End, Goal: in.Goal}, w.now)
-				return SprintResult{ID: "S-" + strconv.FormatInt(n, 10)}, err
+				return SprintResult{ID: n}, err
 			})
 		},
 		define.Doc("スプリントを作る(planned。tb sprint-add)"),

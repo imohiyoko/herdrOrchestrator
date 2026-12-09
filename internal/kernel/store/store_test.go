@@ -252,3 +252,84 @@ func TestWriteTxRollsBackAfterCancel(t *testing.T) {
 		t.Fatalf("rows = %d (%v), want 1", n, err)
 	}
 }
+
+// 034: 連番だったスプリントの ID が <project>-<ISO 週> になり、タスクと履歴の参照も写る。
+func TestSprintTextIDMigration(t *testing.T) {
+	old := fstest.MapFS{}
+	ents, err := schemafs.FS.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), "034_") {
+			continue
+		}
+		b, _ := schemafs.FS.ReadFile(e.Name())
+		old[e.Name()] = &fstest.MapFile{Data: b}
+	}
+	p := filepath.Join(t.TempDir(), "tasks.db")
+	db := open(t, p, "s1", &Options{Schema: old, NoSession: true})
+	for _, q := range []string{
+		// 12/07(月)の週 = 2026W50、12/13(日)も同じ週、2027-01-01(金)は ISO では 2026W53。開始日なしは s<旧番号>。同じ週が重なったら旧番号を足す
+		`INSERT INTO sprints (id, project, name, start_date, state, created_at, herdr_session) VALUES
+		 (1,'ledger','a','2026-12-07','active','t','s1'), (2,'ledger','b','2026-12-13','closed','t','s1'),
+		 (3,'ledger','c','2027-01-01','planned','t','s1'), (4,'ledger','d',NULL,'planned','t','s1'), (5,'other','e','2026-12-07','planned','t','s2')`,
+		`INSERT INTO tasks (id, project, title, created_at, updated_at, herdr_session, sprint_id) VALUES
+		 ('T-ledger-001','ledger','x','t','t','s1',1), ('T-ledger-002','ledger','y','t','t','s1',3), ('T-ledger-003','ledger','z','t','t','s1',NULL)`,
+		`INSERT INTO task_events (herdr_session, task_id, kind, old, new, actor, created_at) VALUES
+		 ('s1','T-ledger-001','sprint',NULL,'S-1','human','t'), ('s1','T-ledger-001','sprint','S-1','S-3','human','t'), ('s1','T-ledger-001','status','S-1','x','human','t')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+	db = open(t, p, "s1", &Options{NoSession: true})
+	ids := map[string]string{}
+	rows, err := db.Query(`SELECT id, state FROM sprints WHERE herdr_session='s1' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id, st string
+		rows.Scan(&id, &st)
+		ids[id] = st
+	}
+	rows.Close()
+	want := map[string]string{"ledger-2026W50": "active", "ledger-2026W50-2": "closed", "ledger-2026W53": "planned", "ledger-s4": "planned"}
+	if len(ids) != len(want) {
+		t.Fatalf("ids = %v, want %v", ids, want)
+	}
+	for k, v := range want {
+		if ids[k] != v {
+			t.Errorf("ids = %v, want %v", ids, want)
+			break
+		}
+	}
+	var other string
+	if err := db.QueryRow(`SELECT id FROM sprints WHERE herdr_session='s2'`).Scan(&other); err != nil || other != "other-2026W50" {
+		t.Errorf("別 session のスプリント = %q, %v", other, err)
+	}
+	var s1, s2 string
+	var s3 sql.NullString
+	db.QueryRow(`SELECT sprint_id FROM tasks WHERE id='T-ledger-001'`).Scan(&s1)
+	db.QueryRow(`SELECT sprint_id FROM tasks WHERE id='T-ledger-002'`).Scan(&s2)
+	db.QueryRow(`SELECT sprint_id FROM tasks WHERE id='T-ledger-003'`).Scan(&s3)
+	if s1 != "ledger-2026W50" || s2 != "ledger-2026W53" || s3.Valid {
+		t.Errorf("tasks.sprint_id = %q %q %v", s1, s2, s3)
+	}
+	var ev string
+	db.QueryRow(`SELECT group_concat(COALESCE(old,'-')||'>'||new, ' ') FROM task_events WHERE kind='sprint' ORDER BY id`).Scan(&ev)
+	if ev != "->S-ledger-2026W50 S-ledger-2026W50>S-ledger-2026W53" {
+		t.Errorf("履歴 = %q", ev)
+	}
+	var other2 string
+	db.QueryRow(`SELECT old FROM task_events WHERE kind='status'`).Scan(&other2)
+	if other2 != "S-1" {
+		t.Errorf("sprint 以外の履歴は触らない: %q", other2)
+	}
+	// active は project ごとに 1 つ(索引が張り直されている)
+	if _, err := db.Exec(`INSERT INTO sprints (id, project, name, state, created_at, herdr_session) VALUES ('ledger-x','ledger','n','active','t','s1')`); err == nil {
+		t.Errorf("sprints_one_active が効いていない")
+	}
+}

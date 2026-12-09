@@ -372,7 +372,7 @@ func openDB() (*app.DB, error) {
 
 var (
 	reID     = regexp.MustCompile(`^T-[A-Za-z0-9_]+-[0-9]{3,}$`)
-	reSprint = regexp.MustCompile(`^S-[0-9]+$`)
+	reSprint = regexp.MustCompile(`^S-[A-Za-z0-9_]+-[A-Za-z0-9_-]+$`)
 	reDue    = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 	reDays   = regexp.MustCompile(`^[0-9]{1,4}$`)
 )
@@ -478,7 +478,7 @@ func cmdList(args []string, w, stderr io.Writer) error {
 				appticket.AddTo(&in.Parents, v)
 			case "--sprint":
 				if v != "backlog" && !reSprint.MatchString(v) {
-					return usage("スプリント ID は S-<番号> 形式: %s", v)
+					return usage("スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): %s", v)
 				}
 				appticket.AddTo(&in.Sprints, v)
 			case "--due-within":

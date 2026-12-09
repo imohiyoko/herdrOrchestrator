@@ -49,17 +49,17 @@ eq "sprint-add: bad end" "$(tlerr $TB sprint-add -p tlc -n x --end 11/30)" $'tb:
 eq "sprint-add: end before start" "$(tlerr $TB sprint-add -p tlc -n x --start 2026-11-10 --end 2026-11-01)" $'tb: sprint-add: --end は --start より後にする\n(tb help で使い方)\nrc=2'
 eq "sprint-add: unknown" "$(tlerr $TB sprint-add -p tlc -n x --bogus)" $'tb: sprint-add: 不明な引数 --bogus\n(tb help で使い方)\nrc=2'
 s1=$($TB sprint-add -p tlc -n "一番目" --start 2026-11-01 --end 2026-11-01 --goal "目標")
-s2=$($TB sprint-add --name 二番目 --project tlc --goal '')
-s3=$($TB sprint-add -p tlc -n 三番目)
+s2=$($TB sprint-add --name second --project tlc --goal '')
+s3=$($TB sprint-add -p tlc -n third)
 s4=$($TB sprint-add -p tlc2 -n other)
 s1=${s1#S-} s2=${s2#S-} s3=${s3#S-} s4=${s4#S-}
-eq "sprint-add: rows" "$(sqlite3 "$TB_DB" "SELECT project, name, IFNULL(goal,'NULL'), IFNULL(start_date,'NULL'), IFNULL(end_date,'NULL'), state FROM sprints WHERE id IN ($s1,$s2,$s3,$s4) ORDER BY id;")" $'tlc|一番目|目標|2026-11-01|2026-11-01|planned\ntlc|二番目|NULL|NULL|NULL|planned\ntlc|三番目|NULL|NULL|NULL|planned\ntlc2|other|NULL|NULL|NULL|planned'
+eq "sprint-add: rows" "$(sqlite3 "$TB_DB" "SELECT project, name, IFNULL(goal,'NULL'), IFNULL(start_date,'NULL'), IFNULL(end_date,'NULL'), state FROM sprints WHERE id IN ('$s1','$s2','$s3','$s4') ORDER BY rowid;")" $'tlc|一番目|目標|2026-11-01|2026-11-01|planned\ntlc|second|NULL|NULL|NULL|planned\ntlc|third|NULL|NULL|NULL|planned\ntlc2|other|NULL|NULL|NULL|planned'
 
 # ---- sprint-start
 eq "sprint-start: no args" "$(tlerr $TB sprint-start)" $'tb: sprint-start S-<n>\n(tb help で使い方)\nrc=2'
 eq "sprint-start: two args" "$(tlerr $TB sprint-start "S-$s1" "S-$s2")" $'tb: sprint-start S-<n>\n(tb help で使い方)\nrc=2'
-eq "sprint-start: bad id" "$(tlerr $TB sprint-start 1)" $'tb: スプリント ID は S-<番号> 形式: 1\n(tb help で使い方)\nrc=2'
-eq "sprint-start: missing" "$(tlerr $TB sprint-start S-999999)" $'tb: スプリントが見つかりません: S-999999\nrc=1'
+eq "sprint-start: bad id" "$(tlerr $TB sprint-start 1)" $'tb: スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): 1\n(tb help で使い方)\nrc=2'
+eq "sprint-start: missing" "$(tlerr $TB sprint-start S-tlc-999999)" $'tb: スプリントが見つかりません: S-tlc-999999\nrc=1'
 eq "sprint-start: ok" "$(tlerr $TB sprint-start "S-$s1" | tlsp)" $'S-1st active\nrc=0'
 eq "sprint-start: again" "$(tlerr $TB sprint-start "S-$s1" | tlsp)" $'tb: planned のスプリントだけ始められます(active): S-1st\nrc=1'
 eq "sprint-start: second active" "$(tlerr $TB sprint-start "S-$s2" | tlsp)" $'tb: project tlc には active なスプリントがあります(先に tb sprint-close)\nrc=1'
@@ -69,19 +69,19 @@ eq "sprint-start: other project" "$(tlerr $TB sprint-start "S-$s4" | tlsp)" $'S-
 $TB update "$a" --sprint "S-$s1" --points 2 >/dev/null; $TB update "$b" --sprint "S-$s1" >/dev/null; $TB update "$c" --sprint "S-$s1" >/dev/null
 $TB claim "$b" --owner w1 >/dev/null; $TB done "$b" -d x -m y >/dev/null; $TB cancel "$c" >/dev/null
 eq "sprint-close: no args" "$(tlerr $TB sprint-close)" $'tb: sprint-close S-<n> [--carry S-<m>]\n(tb help で使い方)\nrc=2'
-eq "sprint-close: bad id" "$(tlerr $TB sprint-close x)" $'tb: スプリント ID は S-<番号> 形式: x\n(tb help で使い方)\nrc=2'
+eq "sprint-close: bad id" "$(tlerr $TB sprint-close x)" $'tb: スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): x\n(tb help で使い方)\nrc=2'
 eq "sprint-close: unknown" "$(tlerr $TB sprint-close "S-$s1" --bogus)" $'tb: sprint-close: 不明な引数 --bogus\n(tb help で使い方)\nrc=2'
 eq "sprint-close: --carry needs a value" "$(tlerr $TB sprint-close "S-$s1" --carry)" $'tb: --carry に値が必要です\n(tb help で使い方)\nrc=2'
 eq "sprint-close: carry to itself" "$(tlerr $TB sprint-close "S-$s1" --carry "S-$s1" | tlsp)" $'tb: sprint-close: 同じスプリントには移せません\n(tb help で使い方)\nrc=2'
-eq "sprint-close: carry bad id" "$(tlerr $TB sprint-close "S-$s1" --carry x | tlsp)" $'tb: スプリント ID は S-<番号> 形式: x\n(tb help で使い方)\nrc=2'
-eq "sprint-close: carry missing" "$(tlerr $TB sprint-close "S-$s1" --carry S-999999 | tlsp)" $'tb: スプリントが見つかりません: S-999999\nrc=1'
+eq "sprint-close: carry bad id" "$(tlerr $TB sprint-close "S-$s1" --carry x | tlsp)" $'tb: スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): x\n(tb help で使い方)\nrc=2'
+eq "sprint-close: carry missing" "$(tlerr $TB sprint-close "S-$s1" --carry S-tlc-999999 | tlsp)" $'tb: スプリントが見つかりません: S-tlc-999999\nrc=1'
 eq "sprint-close: carry other project" "$(tlerr $TB sprint-close "S-$s1" --carry "S-$s4" | tlsp)" $'tb: スプリント S-4th は project tlc2 のものです(タスクは tlc)\n(tb help で使い方)\nrc=2'
 eq "sprint-close: carry" "$(tlerr $TB sprint-close "S-$s1" --carry "S-$s2" | tlsp)" $'S-1st closed(未完了 1 件を S-2nd へ)\nrc=0'
 eq "sprint-close: twice" "$(tlerr $TB sprint-close "S-$s1" | tlsp)" $'tb: すでに閉じています: S-1st\nrc=1'
 eq "sprint-close: carry into closed" "$(tlerr $TB sprint-close "S-$s3" --carry "S-$s1" | tlsp)" $'tb: 閉じたスプリントには入れられません: S-1st\n(tb help で使い方)\nrc=2'
 eq "sprint-close: backlog" "$(tlerr $TB sprint-close "S-$s2" | tlsp)" $'S-2nd closed(未完了 1 件を バックログ へ)\nrc=0'
 eq "sprint-close: empty" "$(tlerr $TB sprint-close "S-$s3" | tlsp)" $'S-3rd closed(未完了 0 件を バックログ へ)\nrc=0'
-eq "sprint-close: sprints" "$($TB sprints -p tlc | tlsp)" $'S-1st\tclosed\ttlc\t一番目\t2026-11-01..2026-11-01\t1/1\t0/0\nS-2nd\tclosed\ttlc\t二番目\t-..-\t0/0\t0/0\nS-3rd\tclosed\ttlc\t三番目\t-..-\t0/0\t0/0'
+eq "sprint-close: sprints" "$($TB sprints -p tlc | tlsp)" $'S-1st\tclosed\ttlc\t一番目\t2026-11-01..2026-11-01\t1/1\t0/0\nS-2nd\tclosed\ttlc\tsecond\t-..-\t0/0\t0/0\nS-3rd\tclosed\ttlc\tthird\t-..-\t0/0\t0/0'
 eq "sprint-close: task history" "$($TB history "$a" | tlmask | tlsp)" $'E-N\tTS\tT-tlc-001\tcreated\t-\ttodo\thuman\t-\nE-N\tTS\tT-tlc-001\tlink\t-\tblocks T-tlc-002\thuman\t-\nE-N\tTS\tT-tlc-001\tlink\t-\trelates T-tlc-003\thuman\t-\nE-N\tTS\tT-tlc-001\tlink\t-\tduplicated_by T-tlc2-001\thuman\t-\nE-N\tTS\tT-tlc-001\tlink\t-\trelates T-tlc-002\tw1\t-\nE-N\tTS\tT-tlc-001\tunlink\tblocks T-tlc-002\t-\thuman\t-\nE-N\tTS\tT-tlc-001\tunlink\trelates T-tlc-003\t-\tw1\t-\nE-N\tTS\tT-tlc-001\tpoints\t-\t2\thuman\t-\nE-N\tTS\tT-tlc-001\tsprint\t-\tS-1st\thuman\t-\nE-N\tTS\tT-tlc-001\tsprint\tS-1st\tS-2nd\thuman\t-\nE-N\tTS\tT-tlc-001\tsprint\tS-2nd\t-\thuman\t-'
 eq "sprint-close: done stays" "$($TB history "$b" --json | jq -r 'select(.kind=="sprint") | .new' | tlsp)" $'S-1st'
 

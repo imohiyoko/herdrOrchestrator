@@ -179,7 +179,7 @@ func OpenRecent(q rowfmt.Q, n int) []rowfmt.Row {
 }
 
 // SprintTaskIDs はスプリント S-<id> に入っているチケットの id(閉じたものも含む)。
-func SprintTaskIDs(q rowfmt.Q, id int) []string {
+func SprintTaskIDs(q rowfmt.Q, id string) []string {
 	r, _ := q("SELECT id FROM tasks WHERE sprint_id=? ORDER BY id", id)
 	out := make([]string, 0, len(r))
 	for _, x := range r {

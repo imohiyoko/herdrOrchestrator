@@ -3,7 +3,6 @@ package webui
 import (
 	"fmt"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -377,8 +376,8 @@ func (s *Server) pageTask(q *rq, tid string, c pageCtx) (string, string, bool) {
 	}
 	if _, ok := t["sprint_id"]; ok {
 		if t["sprint_id"] != nil {
-			n := strconv.FormatInt(intOf(t["sprint_id"]), 10)
-			info = append(info, kv{"スプリント", `<a href="/board?sprint=S-` + n + `">S-` + n + `</a>`})
+			n := pyStr(t["sprint_id"])
+			info = append(info, kv{"スプリント", `<a href="/board?sprint=S-` + E(n) + `">S-` + E(n) + `</a>`})
 		} else {
 			info = append(info, kv{"スプリント", "バックログ"})
 		}
