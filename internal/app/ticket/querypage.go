@@ -187,13 +187,13 @@ func HasSprintTable(q rowfmt.Q) bool {
 }
 
 // SprintRows はスプリントと進み(列は sprints の全部と n・done_n・pts・done_pts)。project が空でなければその PJ だけ。
-// 並びは active → planned → ほか、PJ、新しい順。
+// 並びは active → planned → ほか、PJ、新しい順(作った時刻、同じなら ID)。
 func SprintRows(q rowfmt.Q, project string) []rowfmt.Row {
 	sq := "SELECT s.*, COALESCE(SUM(t.id IS NOT NULL AND t.status NOT IN (__CANCELLED_STATUSES__)),0) AS n, SUM(t.status IN (__DONE_STATUSES__)) AS done_n," +
 		" COALESCE(SUM(CASE WHEN t.status NOT IN (__CANCELLED_STATUSES__) THEN t.points END),0) AS pts," +
 		" COALESCE(SUM(CASE WHEN t.status IN (__DONE_STATUSES__) THEN t.points END),0) AS done_pts" +
 		" FROM sprints s LEFT JOIN tasks t ON t.sprint_id=s.id"
-	tail := " GROUP BY s.id ORDER BY CASE s.state WHEN 'active' THEN 1 WHEN 'planned' THEN 2 ELSE 3 END, s.project, s.id DESC"
+	tail := " GROUP BY s.id ORDER BY CASE s.state WHEN 'active' THEN 1 WHEN 'planned' THEN 2 ELSE 3 END, s.project, s.created_at DESC, s.id DESC"
 	if project != "" {
 		r, _ := q(sq+" WHERE s.project=?"+tail, project)
 		return r

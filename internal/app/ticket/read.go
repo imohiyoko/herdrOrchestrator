@@ -242,7 +242,7 @@ func sprints(db *store.DB, st tickets.StatusSet, in SprintsReq) (string, error) 
               COALESCE(SUM(t.id IS NOT NULL AND t.status NOT IN (` + cancelled + `)),0) AS tasks, SUM(t.status IN (` + done + `)) AS done,
               COALESCE(SUM(CASE WHEN t.status NOT IN (` + cancelled + `) THEN t.points END),0) AS points, COALESCE(SUM(CASE WHEN t.status IN (` + done + `) THEN t.points END),0) AS done_points
             FROM sprints s LEFT JOIN tasks t ON t.sprint_id=s.id WHERE (` + where + `)
-            GROUP BY s.id ORDER BY s.project, CASE s.state WHEN 'active' THEN 1 WHEN 'planned' THEN 2 ELSE 3 END, s.id`
+            GROUP BY s.id ORDER BY s.project, CASE s.state WHEN 'active' THEN 1 WHEN 'planned' THEN 2 ELSE 3 END, s.created_at, s.id`
 	var b strings.Builder
 	if in.JSON {
 		os, err := objs(db.DB, nil, q, qa...)

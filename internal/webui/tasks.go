@@ -34,7 +34,7 @@ var (
 	reLabel        = regexp.MustCompile(`^[^` + pySpaceCls + `,"']{1,40}$`)
 	reOwner        = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 	reShortTS      = regexp.MustCompile(`^(\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2})T(\p{Nd}{2}:\p{Nd}{2})(:\p{Nd}{2}(\.\p{Nd}+)?)?Z?$`)
-	reSprint       = regexp.MustCompile(`^S-[A-Za-z0-9_]+-[A-Za-z0-9_-]{1,60}$`)
+	reSprint       = regexp.MustCompile(`^S-[A-Za-z0-9_]+-[A-Za-z0-9_-]+$`)
 	reRefURL       = regexp.MustCompile(`^https?://[^` + pySpaceCls + `"'<>]{1,500}$`)
 	taskViews      = [][2]string{{"open", "未完了"}, {"closed", "閉じたもの"}, {"all", "すべて"}}
 	dueViews       = [][2]string{{"overdue", "期限切れ"}, {"soon", "期限間近"}}

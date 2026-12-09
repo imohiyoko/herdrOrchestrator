@@ -338,7 +338,17 @@ func Add(db *store.DB, st StatusSet, sp AddSpec, warn io.Writer, now string) (st
 		return "", err
 	}
 	sid := ""
-	if sp.Sprint != "" {
+	if sp.Sprint == "" {
+		// 指定が無ければ、その project の active なスプリントに入れる(無ければバックログ)。外すときは --sprint backlog
+		err := db.DB.QueryRow(`SELECT id FROM sprints WHERE project=? AND state='active' LIMIT 1`, sp.Project).Scan(&sid)
+		if err == nil {
+			if err := NeedSprint("S-" + sid); err != nil { // 下で SQL に埋めるので形を確かめる
+				return "", err
+			}
+		} else if err != sql.ErrNoRows {
+			return "", err
+		}
+	} else if sp.Sprint != "backlog" {
 		var err error
 		if sid, err = SprintForTask(db.DB, sp.Sprint, sp.Project); err != nil {
 			return "", err

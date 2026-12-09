@@ -49,11 +49,11 @@ eq "sprint-add: bad end" "$(tlerr $TB sprint-add -p tlc -n x --end 11/30)" $'tb:
 eq "sprint-add: end before start" "$(tlerr $TB sprint-add -p tlc -n x --start 2026-11-10 --end 2026-11-01)" $'tb: sprint-add: --end は --start より後にする\n(tb help で使い方)\nrc=2'
 eq "sprint-add: unknown" "$(tlerr $TB sprint-add -p tlc -n x --bogus)" $'tb: sprint-add: 不明な引数 --bogus\n(tb help で使い方)\nrc=2'
 s1=$($TB sprint-add -p tlc -n "一番目" --start 2026-11-01 --end 2026-11-01 --goal "目標")
-s2=$($TB sprint-add --name two --project tlc --goal '')
-s3=$($TB sprint-add -p tlc -n three)
+s2=$($TB sprint-add --name second --project tlc --goal '')
+s3=$($TB sprint-add -p tlc -n third)
 s4=$($TB sprint-add -p tlc2 -n other)
 s1=${s1#S-} s2=${s2#S-} s3=${s3#S-} s4=${s4#S-}
-eq "sprint-add: rows" "$(sqlite3 "$TB_DB" "SELECT project, name, IFNULL(goal,'NULL'), IFNULL(start_date,'NULL'), IFNULL(end_date,'NULL'), state FROM sprints WHERE id IN ('$s1','$s2','$s3','$s4') ORDER BY rowid;")" $'tlc|一番目|目標|2026-11-01|2026-11-01|planned\ntlc|two|NULL|NULL|NULL|planned\ntlc|three|NULL|NULL|NULL|planned\ntlc2|other|NULL|NULL|NULL|planned'
+eq "sprint-add: rows" "$(sqlite3 "$TB_DB" "SELECT project, name, IFNULL(goal,'NULL'), IFNULL(start_date,'NULL'), IFNULL(end_date,'NULL'), state FROM sprints WHERE id IN ('$s1','$s2','$s3','$s4') ORDER BY rowid;")" $'tlc|一番目|目標|2026-11-01|2026-11-01|planned\ntlc|second|NULL|NULL|NULL|planned\ntlc|third|NULL|NULL|NULL|planned\ntlc2|other|NULL|NULL|NULL|planned'
 
 # ---- sprint-start
 eq "sprint-start: no args" "$(tlerr $TB sprint-start)" $'tb: sprint-start S-<n>\n(tb help で使い方)\nrc=2'
@@ -81,7 +81,7 @@ eq "sprint-close: twice" "$(tlerr $TB sprint-close "S-$s1" | tlsp)" $'tb: すで
 eq "sprint-close: carry into closed" "$(tlerr $TB sprint-close "S-$s3" --carry "S-$s1" | tlsp)" $'tb: 閉じたスプリントには入れられません: S-1st\n(tb help で使い方)\nrc=2'
 eq "sprint-close: backlog" "$(tlerr $TB sprint-close "S-$s2" | tlsp)" $'S-2nd closed(未完了 1 件を バックログ へ)\nrc=0'
 eq "sprint-close: empty" "$(tlerr $TB sprint-close "S-$s3" | tlsp)" $'S-3rd closed(未完了 0 件を バックログ へ)\nrc=0'
-eq "sprint-close: sprints" "$($TB sprints -p tlc | tlsp)" $'S-1st\tclosed\ttlc\t一番目\t2026-11-01..2026-11-01\t1/1\t0/0\nS-2nd\tclosed\ttlc\ttwo\t-..-\t0/0\t0/0\nS-3rd\tclosed\ttlc\tthree\t-..-\t0/0\t0/0'
+eq "sprint-close: sprints" "$($TB sprints -p tlc | tlsp)" $'S-1st\tclosed\ttlc\t一番目\t2026-11-01..2026-11-01\t1/1\t0/0\nS-2nd\tclosed\ttlc\tsecond\t-..-\t0/0\t0/0\nS-3rd\tclosed\ttlc\tthird\t-..-\t0/0\t0/0'
 eq "sprint-close: task history" "$($TB history "$a" | tlmask | tlsp)" $'E-N\tTS\tT-tlc-001\tcreated\t-\ttodo\thuman\t-\nE-N\tTS\tT-tlc-001\tlink\t-\tblocks T-tlc-002\thuman\t-\nE-N\tTS\tT-tlc-001\tlink\t-\trelates T-tlc-003\thuman\t-\nE-N\tTS\tT-tlc-001\tlink\t-\tduplicated_by T-tlc2-001\thuman\t-\nE-N\tTS\tT-tlc-001\tlink\t-\trelates T-tlc-002\tw1\t-\nE-N\tTS\tT-tlc-001\tunlink\tblocks T-tlc-002\t-\thuman\t-\nE-N\tTS\tT-tlc-001\tunlink\trelates T-tlc-003\t-\tw1\t-\nE-N\tTS\tT-tlc-001\tpoints\t-\t2\thuman\t-\nE-N\tTS\tT-tlc-001\tsprint\t-\tS-1st\thuman\t-\nE-N\tTS\tT-tlc-001\tsprint\tS-1st\tS-2nd\thuman\t-\nE-N\tTS\tT-tlc-001\tsprint\tS-2nd\t-\thuman\t-'
 eq "sprint-close: done stays" "$($TB history "$b" --json | jq -r 'select(.kind=="sprint") | .new' | tlsp)" $'S-1st'
 

@@ -39,6 +39,12 @@ eq "board: label filter" "$($TB board "$s1" -l ui --json | jq -c '[.columns[][] 
 eq "board: no active sprint" "$(rc $TB board -p nosuch)" "1"
 eq "sprints: list counts" "$($TB sprints -p sp | head -1 | cut -f1,2,6,7)" "$(printf '%s\tactive\t1/3\t3/10' "$s1")"
 
+# --- add で --sprint を省くと、その project の active なスプリントに入る(--sprint backlog で外す)
+e1=$($TB add -p sp2 -t auto-in); e2=$($TB add -p sp2 -t opt-out --sprint backlog)
+eq "sprints: add without --sprint joins the active sprint" "$($TB show "$e1" | jq -r .sprint_id)" "${ox#S-}"
+eq "sprints: add --sprint backlog stays out" "$($TB show "$e2" | jq -r .sprint_id)" "null"
+eq "sprints: no active sprint means backlog" "$($TB show "$($TB add -p sp3 -t none)" | jq -r .sprint_id)" "null"
+
 # --- 閉じる: 未完了は --carry 先(無ければバックログ)へ
 eq "sprints: close with carry" "$($TB sprint-close "$s1" --carry "$s2")" "$s1 closed(未完了 2 件を $s2 へ)"
 eq "sprints: done task stays in closed sprint" "$($TB show "$a" | jq -r .sprint_id)" "${s1#S-}"

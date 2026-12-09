@@ -156,7 +156,7 @@ func SprintCode(sp SprintSpec) (string, error) {
 		if ey, ew := e.ISOWeek(); ey == y && ew == w {
 			return fmt.Sprintf("%s-%dW%02d", sp.Project, y, w), nil
 		}
-		days := int(e.Sub(t).Hours()/24) + 1
+		days := int((e.Unix()-t.Unix())/86400) + 1 // Duration は約 292 年で飽和するので秒の差で数える
 		return fmt.Sprintf("%s-%s-%dd", sp.Project, t.Format("20060102"), days), nil
 	}
 	slug := strings.Trim(reSlugOut.ReplaceAllString(strings.TrimSpace(sp.Name), "-"), "-_")
