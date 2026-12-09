@@ -17,7 +17,7 @@ var navGroups = []struct {
 	head  string
 	items [][2]string
 }{
-	{"状況", [][2]string{{"/", "概要"}, {"/notifications", "緊急通知"}}},
+	{"状況", [][2]string{{"/", "概要"}, {"/dashboard", "ダッシュボード"}, {"/notifications", "緊急通知"}}},
 	{"agent", [][2]string{{"/agents", "agent"}, {"/sessions", "セッション"}}},
 	{"作業", [][2]string{{"/tasks", "タスク"}, {"/board", "ボード"}}},
 	{"やりとり", [][2]string{{"/inbox", "報告・承認待ち"}, {"/approvals", "承認(Q)"}, {"/outbox", "送信"}, {"/ledger", "送信履歴"}}},
@@ -25,7 +25,7 @@ var navGroups = []struct {
 }
 
 // navAlias はタブを持たない画面と、そのとき光らせるタブ。
-var navAlias = map[string]string{"/agent-graph": "/agents", "/org": "/agents", "/agent-new": "/agents"}
+var navAlias = map[string]string{"/agent-graph": "/agents", "/org": "/agents", "/agent-new": "/agents", "/roles": "/perms"}
 
 // pageOpts は views.page の引数(ページごとの指定)。
 type pageOpts struct {
@@ -84,7 +84,7 @@ func (s *Server) page(q *rq, title, body, path, logout string, o pageOpts) strin
 	if !o.norefresh {
 		note = fmt.Sprintf("自動更新 %d 秒(見ていないタブでは止まる)", refreshSec)
 	}
-	h.WriteString("<p class=note>" + note + " / 変更できるのは job の設定と定義・報告の「対応済み」・agent の停止 / 復活 / 作成・チケットの状態と状態の定義・スプリント・policy・承認待ち(Q-n)の承認 / 却下だけ(書き込みは tb が行う。送信履歴は読み取りのみ) / 機密を含みうる画面です / Chrome 通知は「緊急通知」で設定</p></main></body></html>")
+	h.WriteString("<p class=note>" + note + " / 変更できるのは job の設定と定義・報告の「対応済み」・agent の停止 / 復活 / 作成・チケットの状態と状態の定義・スプリント・policy・ロールの定義・承認待ち(Q-n)の承認 / 却下だけ(書き込みは tb が行う。送信履歴は読み取りのみ) / 機密を含みうる画面です / Chrome 通知は「緊急通知」で設定</p></main></body></html>")
 	return h.String()
 }
 
@@ -267,6 +267,7 @@ type pageFn func(s *Server, q *rq, c pageCtx) (string, string)
 // pages はパスごとの画面(/jobs/<job>・/docs/view・/tasks/<id>・/agents/<key> は server.go の route が別に扱う)。
 var pages = map[string]pageFn{
 	"/":              (*Server).pageOverview,
+	"/dashboard":     (*Server).pageDashboard,
 	"/notifications": (*Server).pageNotifications,
 	"/outbox":        (*Server).pageOutbox,
 	"/sessions":      (*Server).pageSessions,
@@ -283,4 +284,5 @@ var pages = map[string]pageFn{
 	"/org":           (*Server).pageOrg,
 	"/agent-new":     (*Server).pageAgentNewRoute,
 	"/statuses":      (*Server).pageStatuses,
+	"/roles":         (*Server).pageRoles,
 }

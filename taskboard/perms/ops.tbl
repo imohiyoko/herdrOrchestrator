@@ -52,6 +52,25 @@ git:ls-remote      allow
 git:clone          allow
 git:push           ask
 git:push-force     deny     # --force・削除・+refspec・--mirror・--prune
+# 既定では人だけの操作(コマンドの中の確かめ)。役割に渡すときは操作名を human: から書く(* や agent:* の行は当たらない)
+#   human:agent-parent      tb agent-new --parent(対象は作る agent)
+#   human:agent-place       tb agent-new / agent-revive の置き場所 --pane など(対象は作る・戻す agent)
+#   human:agent-task        tb agent-new --task(対象は作る agent)
+#   human:agent-killable    tb agent-revive --killable(対象は戻す agent)
+#   human:agent-stop-force  tb agent-stop --force(対象は止める agent)
+#   human:role-change       自分の持つ役割・role:change を許される役割の書き換えと付け替え(対象は役割の名前。自分の役割の付け替えは self)
+#   human:recipe-part       人だけの部品(risk が human-only)を使うレシピの実行(対象は部品の名前)
+#   human:approve           人だけが決める承認待ち(spawn の凍結中・--all・deny の例外)の承認と却下(対象は依頼者。自分の依頼は不可)
+#   human:approve-always    承認と一緒に --always で policy に allow の行を書く(対象は依頼者)
+#   human:agent-protected   設定 protect で保護された agent の tb agent-restart(対象は agent)
+#   human:notify-ack        notifier agent でなくても tb notify ack を返す(対象は *)
+#   human:team-assign       チームの lead でなくても tb team assign で担当を決める(対象はチーム)
+#   human:recipe-cancel     ほかの agent が頼んだ R-<n> を tb recipe cancel で取り消す(対象は依頼者)
+#   human:alert-result      担当の解析役でなくても tb alert-result を返す(対象は *)
+#   human:approval-priority ほかの agent が頼んだ Q-<n> の優先度を変える(対象は依頼者)
+#   human:proposal-resolve  設定役でなくても改善提案を閉じる(対象は *)
+# human:approve は、処理の途中で止まった承認待ち L-<n> の片付け(却下)にも効く
+human:*            deny
 approve:*          deny
 policy:*           deny     # 権限の変更(対象は変える行の主体。例: @agent:w1 policy:send:* @agent:w2 = allow)
 *                  ask

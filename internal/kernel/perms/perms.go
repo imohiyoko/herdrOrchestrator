@@ -374,7 +374,7 @@ func Judge(db *sql.DB, session, who string, whoFn func() (string, error), op, ta
 			continue
 		}
 		s, o, tg := f[0], f[1], f[2]
-		if !util.Glob(o, op) || s == "human" {
+		if !util.Glob(o, op) || s == "human" || !HumanOpRow(o, op) {
 			continue
 		}
 		if who == Caller {
@@ -448,6 +448,15 @@ func (j Judgement) Resolve(tier, rule, floor string) (string, string) {
 		tier = floor
 	}
 	return tier, rule
+}
+
+// HumanPrefix は既定では人だけの操作(human:<名前>。ops.tbl の既定は deny)の名前の頭。
+const HumanPrefix = "human:"
+
+// HumanOpRow は、policy の行の操作名 o を操作 op に当ててよいか。human: の操作には、操作名を human: から書いた行だけが当たる
+// (前からある * や agent:* のような広い行で、人だけの操作まで黙って開かないように)。
+func HumanOpRow(o, op string) bool {
+	return !strings.HasPrefix(op, HumanPrefix) || strings.HasPrefix(o, HumanPrefix)
 }
 
 // Granted は行で明示した許可か(bash の grant_of: 当たる行のいちばん厳しい効果が allow で、確かめられない行が締めていない)。
@@ -960,9 +969,9 @@ func opReserved(op string) bool {
 	if i := strings.IndexAny(op, "*?\\["); i >= 0 {
 		pre = op[:i]
 	} else {
-		return strings.HasPrefix(op, "cmd:") || strings.HasPrefix(op, "approve:") || strings.HasPrefix(op, "policy:") || op == "agent:flag"
+		return strings.HasPrefix(op, "cmd:") || strings.HasPrefix(op, "approve:") || strings.HasPrefix(op, "policy:") || strings.HasPrefix(op, HumanPrefix) || op == "agent:flag"
 	}
-	for _, r := range []string{"cmd:", "approve:", "policy:", "agent:flag"} {
+	for _, r := range []string{"cmd:", "approve:", "policy:", HumanPrefix, "agent:flag"} {
 		if strings.HasPrefix(r, pre) || strings.HasPrefix(pre, r) {
 			return true
 		}

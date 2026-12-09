@@ -86,6 +86,15 @@ func decideOutbox(db *store.DB, o IO, who string, oid int64, approve, always boo
 	return code, 0, err
 }
 
+// alwaysOK は人でない承認者 ap が --always を policy の human:approve-always <依頼者> で許されているか。
+func alwaysOK(j *approval.Judge, ap, who, by string) bool {
+	if ap != who || ap == "human" {
+		return false
+	}
+	_, ok := j.HumanOK(who, "approve-always", by)
+	return ok
+}
+
 func approveOutbox(db *store.DB, o IO, who string, oid int64, always bool) (int, error) {
 	j := approval.NewJudge(db.DB, db.Session)
 	ob, ok, err := message.GetOutbox(db.DB, oid)
@@ -104,7 +113,8 @@ func approveOutbox(db *store.DB, o IO, who string, oid int64, always bool) (int,
 	if err != nil {
 		return 0, err
 	}
-	if always && (ap.Name != "human" || who != "human") { // scheduler など(system:<名前>)も policy は書かない(tb の require_human と同じ)
+	// scheduler など(system:<名前>)も policy は書かない(tb の require_human と同じ)。agent は policy の human:approve-always <依頼者> で許されたときだけ
+	if always && (ap.Name != "human" || who != "human") && !alwaysOK(j, ap.Name, who, ob.From) {
 		return 0, refuse("tb approve: --always(今後は承認なしにする)は人だけが使えます")
 	}
 	if ob.Status != "pending" {

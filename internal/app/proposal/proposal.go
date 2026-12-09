@@ -202,7 +202,7 @@ func resolve(ctx context.Context, env *app.Env, in ResolveReq) (ResolveResult, e
 	}
 	defer done()
 	if by := who(ctx); by != app.Who(app.Human()) && !strings.HasPrefix(by, "system:") { // agent は設定役だけ
-		if pt := proposal.Target(db.DB, db.Session); pt == "" || by != pt {
+		if pt := proposal.Target(db.DB, db.Session); (pt == "" || by != pt) && !humanOK(db, by, "proposal-resolve", "*") {
 			return ResolveResult{}, define.Errorf(define.CodeFailedPrecondition, "提案を閉じられるのは設定役(%s。projects の proposal の行)か人だけです", pt)
 		}
 	}

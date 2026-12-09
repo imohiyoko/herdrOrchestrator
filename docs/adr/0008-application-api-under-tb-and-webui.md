@@ -350,6 +350,7 @@ ADR 0004 の依存の検査に次を足す。今ある違反は許容リスト�
 - DB の型と開き方は `app.DB`・`app.OpenDB`、JSON の行や表示を組む部品は `app/rowfmt/jv.go` から使う。これで tb(`internal/tbcli`)の許容リストは空になった。
 - Web UI が DB を読むだけで開く・行を読む部品は `app.OpenRO`・`app.Each`・`app.QuoteSQL`、ジョブの実際に効く設定と時刻の読み方は `app/job/sched.go`、herdr の実体の場所は `app/herdr.Bin` から使う。
 - 段 5: 許容リストが空になったので、`testdata/layers-allow.txt` と `-update` を消し、層の検査を違反 0 で固定した。tb の入口の `perms.Gate` は、移した動詞では API の Authorizer と二重のまま残している(結果は同じ。外すのは、tb のすべての動詞が API の操作になってから)。
+- Web UI のロールの画面(`/roles`)のために、役割の定義を型のある項目で返す `agent.role.defs`(`GET /v1/role-defs`。名前・出どころ・本文。門は `cmd:agent:role-list`)を足した。書き込みは既存の `agent.role.write`・`agent.role.edit`・`agent.role.unset` を人として呼ぶ(policy と同じくログインのパスワードを求める)。
 
 ## 検討した代替案
 

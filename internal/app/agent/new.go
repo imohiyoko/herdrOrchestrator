@@ -75,13 +75,26 @@ func (p *PanePlacement) place() transport.Place {
 	return transport.Place{Label: p.Workspace, Split: p.Split, Direction: p.Direction}
 }
 
-// paneErr は置き場所の確かめ(人だけ。pane の id・workspace の名前・向き)。
-func paneErr(cmd, who string, p *PanePlacement) error {
+// humanErr は既定では人だけの指定の確かめ: 人か、policy で human:<op> を許された主体だけが通る(ops.tbl の既定は deny)。
+func humanErr(j *approval.Judge, who, op, target, what string) error {
+	if who == "human" {
+		return nil
+	}
+	if j != nil {
+		if _, ok := j.HumanOK(who, op, target); ok {
+			return nil
+		}
+	}
+	return define.Errorf(define.CodePermissionDenied, "%sは人か、policy で human:%s を許された agent だけです(%s)", what, op, who)
+}
+
+// paneErr は置き場所の確かめ(人か、policy で human:agent-place を許された agent。pane の id・workspace の名前・向き)。
+func paneErr(j *approval.Judge, cmd, who, name string, p *PanePlacement) error {
 	if p == nil {
 		return nil
 	}
-	if who != "human" {
-		return define.Errorf(define.CodePermissionDenied, "%s: 置き場所(pane)を指定できるのは人だけです(%s)", cmd, who)
+	if err := humanErr(j, who, "agent-place", name, cmd+": 置き場所(pane)を指定できるの"); err != nil {
+		return err
 	}
 	switch {
 	case p.Split != "" && p.Workspace != "":
@@ -98,13 +111,25 @@ func paneErr(cmd, who string, p *PanePlacement) error {
 	return nil
 }
 
-// placeErr は親と置き場所の確かめ(人だけ。親は台帳にいる別の agent。pane の id と向き)。
+// placeErr は親と置き場所の確かめ(人か、policy で human:agent-parent / agent-place / agent-task を許された agent。
+// 親は台帳にいる別の agent。pane の id と向き)。
 func placeErr(db *store.DB, who string, in NewReq) error {
 	if in.Parent == "" && in.Pane == nil && in.Task == "" {
 		return nil
 	}
+	var j *approval.Judge
 	if who != "human" {
-		return define.Errorf(define.CodePermissionDenied, "agent-new: 親・置き場所(pane)・任せるタスクを指定できるのは人だけです(%s)", who)
+		j = approval.NewJudge(db.DB, db.Session)
+	}
+	if in.Parent != "" {
+		if err := humanErr(j, who, "agent-parent", in.Name, "agent-new: 親を指定できるの"); err != nil {
+			return err
+		}
+	}
+	if in.Task != "" {
+		if err := humanErr(j, who, "agent-task", in.Name, "agent-new: 任せるタスクを指定できるの"); err != nil {
+			return err
+		}
 	}
 	if in.Task != "" && !reTask.MatchString(in.Task) {
 		return usageErr("agent-new: タスクの ID は T-<project>-<番号>: %s", in.Task)
@@ -122,7 +147,7 @@ func placeErr(db *store.DB, who string, in NewReq) error {
 			return define.Errorf(define.CodeFailedPrecondition, "agent-new: 親 %s が台帳にいません", in.Parent)
 		}
 	}
-	return paneErr("agent-new", who, in.Pane)
+	return paneErr(j, "agent-new", who, in.Name, in.Pane)
 }
 
 // NormalizeCwd は agent-new の --cwd を絶対パスにする: 空なら既定の場所、~ は HOME、相対パスは PWD から。

@@ -1,0 +1,11 @@
+# 親のいる子の承認待ちと質問・止まった報告が片付かないとき、手の空いた親に回す(tb reminder parents。ADR 0012)。agent を介さず決定論的に実行。
+# 1 件につき 1 回に 1 体だけ、親(tb agent parent add で足したものも含む)のうち今 idle で、まだ届けていない者に送る。全員に届けたら exhausted で止める。
+# 最初の承認待ちの知らせ・報告の配送で届いた親は、届けた者として数える。子に tb send で答えが届いていれば、その質問は回さない。
+# 先に tb reminder parents --dry-run で誰に回すかを確かめる。待つ分は --after-min(既定 10。TB_PARENT_FOLLOWUP_MIN)。
+# 注意: COMMAND は bash -c でそのまま実行される。このファイルは人が管理し、外部入力を埋め込まない。
+COMMAND='cd /path/to/taskboard && bin/tb reminder parents --after-min 10'
+COMMAND_TIMEOUT=60
+WINDOW=09:00-21:00
+INTERVAL_MIN=5
+DAYS=daily
+TZ=Asia/Tokyo

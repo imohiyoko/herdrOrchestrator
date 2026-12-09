@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -67,6 +68,10 @@ type OpArgs struct {
 		Parent string `json:"parent"`
 		Task   string `json:"task"`
 	} `json:"spawn"`
+	// agent-new の --parent / --task と、agent-new / agent-revive の置き場所(policy で human:agent-* を許された agent の依頼が承認待ちになったとき)
+	Parent string         `json:"parent"`
+	Task   string         `json:"task"`
+	Pane   *PanePlacement `json:"pane"`
 }
 
 // Parsed は args を読む(読めなければ空)。
@@ -140,7 +145,12 @@ func CheckApprover(j *approval.Judge, cmd, who, act, by string) (Approver, error
 		return Approver{Name: "human"}, nil
 	case strings.HasPrefix(who, "system:") || who == "":
 		return Approver{}, deny("%s: この承認待ちは人が自分の端末で実行します(%s からは承認できません)", cmd, who)
-	case act == "":
+	case act == "": // 人だけが決める承認待ち(spawn の凍結中・--all)。policy の human:approve <依頼者> で agent に渡せる(自分の依頼は不可)
+		if by != "" && by != who {
+			if rule, ok := j.HumanOK(who, "approve", by); ok {
+				return Approver{who, rule}, nil
+			}
+		}
 		return Approver{}, deny("%s: この承認待ちは人が自分の端末で実行します(agent '%s' の pane からは承認できません)", cmd, who)
 	case who == by:
 		return Approver{}, deny("%s: 自分の依頼は承認できません(agent '%s')。人が自分の端末で実行します", cmd, who)
@@ -232,7 +242,7 @@ func Decide(env *app.Env, who string, in DecideReq, approve bool) (DecideResult,
 		if err != nil {
 			return DecideResult{}, err
 		}
-		if in.Always && ap.Name != "human" {
+		if in.Always && ap.Name != "human" && !alwaysOK(j, who, o.By) {
 			return DecideResult{}, define.Errorf(define.CodeFailedPrecondition, "tb agent-approve: --always(今後は承認なしにする)は人だけが使えます")
 		}
 		if o.Stat != "pending" {
@@ -252,6 +262,12 @@ func Decide(env *app.Env, who string, in DecideReq, approve bool) (DecideResult,
 		}
 		return r, err
 	})
+}
+
+// alwaysOK は --always(policy に allow の行を書く)を、人でない承認者が policy の human:approve-always <依頼者> で許されているか。
+func alwaysOK(j *approval.Judge, who, by string) bool {
+	_, ok := j.HumanOK(who, "approve-always", by)
+	return ok
 }
 
 // alwaysAllow は --always: policy に pat = allow を書き、書けたら知らせの 1 行を返す(書けなくても承認はそのまま)。
@@ -345,14 +361,14 @@ func runOp(db *store.DB, st tickets.StatusSet, o OpRow, stderr io.Writer) Result
 			kind = KindDefault
 		}
 		return NewWith(context.Background(), db, NewSpec{Name: o.Target, Cwd: a.Cwd, Model: a.Model, Role: a.Role, Team: a.Team, Prompt: a.Prompt, Kill: kill,
-			By: o.By, SpawnedBy: a.Spawn.Parent, SpawnTask: a.Spawn.Task, Kind: kind}, stderr)
+			By: o.By, SpawnedBy: cmp.Or(a.Spawn.Parent, a.Parent), SpawnTask: cmp.Or(a.Spawn.Task, a.Task), Kind: kind, At: a.Pane.place()}, stderr)
 	case "stop":
 		return Stop(db, st, o.Target, a.Force == 1, o.By)
 	case "revive":
 		if a.ModelSet == 1 { // tb model-set(承認後)
 			return ModelSetRun(db, o.Target, o.Args, o.By, stderr)
 		}
-		return Revive(db, o.Target, a.Fresh == 1, a.Model, a.Prompt, o.By, stderr)
+		return ReviveAt(context.Background(), db, o.Target, a.Fresh == 1, a.Model, a.Prompt, o.By, a.Pane.place(), cmp.Or(a.Killable, "unknown"), stderr)
 	}
 	return Result{Code: 1, Out: "不明な操作: " + o.Op}
 }
@@ -361,7 +377,7 @@ func rejectRow(env *app.Env, db *store.DB, o OpRow, ap Approver) (DecideResult, 
 	id := o.ID
 	// agent は処理中(印のある)の行を却下できない。人は、途中で止まって印だけ残った行も片付けられる
 	free := " AND decided_at IS NULL"
-	if ap.Name == "human" {
+	if _, ok := approval.NewJudge(db.DB, db.Session).HumanOK(ap.Name, "approve", o.By); ok && ap.Name != o.By {
 		free = ""
 	}
 	res, err := db.Exec(`UPDATE main.agent_ops SET status='rejected', result=COALESCE(result,'')||?, decided_at=? WHERE herdr_session=? AND id=? AND status='pending'`+free,

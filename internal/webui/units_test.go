@@ -105,6 +105,21 @@ func TestNextRuns(t *testing.T) {
 	if r, _ := nextRuns(off, 5); len(r) != 0 {
 		t.Errorf("一時停止は予定なし: %v", r)
 	}
+	ir := info()
+	ir.intervalRules = 2
+	if r, note := nextRuns(ir, 5); len(r) != 0 || !strings.Contains(note, "INTERVAL_RULES") {
+		t.Errorf("INTERVAL_RULES は予定を出さない: %v %s", r, note)
+	}
+	if got := intervalText(ir); got != "時刻・条件(INTERVAL_RULES)で変わる間隔。どの行にも合わなければ 30 分おき" {
+		t.Errorf("intervalText(INTERVAL_RULES) = %s", got)
+	}
+	ir.intervalSec = 0
+	if got := intervalText(ir); !strings.HasSuffix(got, "どの行にも合わなければ動かない") {
+		t.Errorf("intervalText(既定なし) = %s", got)
+	}
+	if got := intervalText(&jobInfo{intervalSec: 20}); got != "20 秒おき" {
+		t.Errorf("intervalText(秒) = %s", got)
+	}
 	bad := info()
 	bad.tz = "No/Such"
 	if _, note := nextRuns(bad, 5); !strings.Contains(note, "不明") {

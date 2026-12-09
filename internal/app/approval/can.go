@@ -162,13 +162,19 @@ func Can(db *sql.DB, session, who, op, target string) (string, []string) {
 		v, rule := j.Of("role:change", who)
 		verdict = v
 		return out(rule)
+	case strings.HasPrefix(op, "human:"): // 既定では人だけの操作。human: から書いた policy の行で allow されたときだけ
+		if r, ok := j.GrantOf(who, op, target); ok {
+			return out(r)
+		}
+		verdict = "deny"
+		return out("policy に " + op + " を許す行がない(既定は人だけ)")
 	case strings.HasPrefix(op, "approve:"):
 		if who == target {
 			verdict = "deny"
 			return out("自分の依頼は承認できない")
 		}
 		if r, ok := j.GrantOf(who, op, target); ok {
-			return out(r + "(--always・--all 系・spawn-freeze 中は人だけ)")
+			return out(r + "(--always・--all 系・spawn-freeze 中・deny の例外は、人か human:approve / human:approve-always を許された agent だけ)")
 		}
 		verdict = "deny"
 		return out("policy に " + op + " " + target + " を許す approve の行がない(承認は人だけ)")

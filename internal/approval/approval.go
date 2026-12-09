@@ -48,15 +48,66 @@ func cutHash(s string) string {
 	return s
 }
 
-// parentOf は grant_parent_of(spawned_by。読めなければ ok=false)。
+// parentOf は org の「-> ~parent」に使う 1 体の親: 立てた親(spawned_by)がまだ親(agent_parents)ならそれ、
+// 外されていれば親のうち名前の順で最初のもの。組織図の上司は 1 人のまま(ADR 0012)。読めなければ ok=false。
 func (j *Judge) parentOf(name string) (string, bool) {
-	var p string
-	err := j.DB.QueryRow(`SELECT COALESCE(spawned_by,'') FROM agents WHERE name=?`, name).Scan(&p)
-	if err == sql.ErrNoRows {
-		return "", true
+	ps, ok := j.parentsOf(name)
+	if !ok || len(ps) == 0 {
+		return "", ok
 	}
-	return p, err == nil
+	var sby string
+	if err := j.DB.QueryRow(`SELECT COALESCE(spawned_by,'') FROM agents WHERE name=?`, name).Scan(&sby); err != nil && err != sql.ErrNoRows {
+		return "", false
+	}
+	for _, p := range ps {
+		if p == sby {
+			return p, true
+		}
+	}
+	return ps[0], true
 }
+
+// parentsOf は今の親(agent_parents。名前の順)。子の行が 1 つも無ければ(表の無い古い DB、表より前に台帳へ入った行)
+// 立てた親(spawned_by)だけ。子の親は何体でもよく、~child / ~parent / ~sibling / ~descendant は「親のうち誰か」で当たる(ADR 0012)。
+// 読めなければ ok=false。
+func (j *Judge) parentsOf(name string) ([]string, bool) {
+	var out []string
+	rows, err := j.DB.Query(`SELECT parent FROM agent_parents WHERE child=? ORDER BY parent`, name)
+	if err == nil {
+		for rows.Next() {
+			var p string
+			if rows.Scan(&p) != nil {
+				rows.Close()
+				return nil, false
+			}
+			if p != "" {
+				out = append(out, p)
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, false
+		}
+		if len(out) > 0 {
+			return out, true
+		}
+	} else if !strings.Contains(err.Error(), "no such table") {
+		return nil, false
+	}
+	var p string
+	err = j.DB.QueryRow(`SELECT COALESCE(spawned_by,'') FROM agents WHERE name=?`, name).Scan(&p)
+	if err == sql.ErrNoRows || (err == nil && p == "") {
+		return nil, true
+	}
+	if err != nil {
+		return nil, false
+	}
+	return []string{p}, true
+}
+
+// Parents は今の親(agent_parents。表が無ければ spawned_by)。読めなければ ok=false。
+func (j *Judge) Parents(name string) ([]string, bool) { return j.parentsOf(name) }
 
 // Relation は grant_relation: 0 当たる / 1 当たらない / 2 台帳を読めず確かめられない。
 func (j *Judge) Relation(a, b, rel string) int {
@@ -66,42 +117,67 @@ func (j *Judge) Relation(a, b, rel string) int {
 		}
 		return 1
 	}
+	has := func(xs []string, s string) bool {
+		for _, x := range xs {
+			if x == s {
+				return true
+			}
+		}
+		return false
+	}
 	switch rel {
 	case "~child":
-		p, ok := j.parentOf(b)
+		ps, ok := j.parentsOf(b)
 		if !ok {
 			return 2
 		}
-		return yes(p != "" && p == a)
+		return yes(a != "" && has(ps, a))
 	case "~parent":
-		p, ok := j.parentOf(a)
+		ps, ok := j.parentsOf(a)
 		if !ok {
 			return 2
 		}
-		return yes(p != "" && p == b)
+		return yes(b != "" && has(ps, b))
 	case "~sibling":
-		p, ok := j.parentOf(a)
+		if a == b {
+			return 1
+		}
+		pa, ok := j.parentsOf(a)
 		if !ok {
 			return 2
 		}
-		x, ok := j.parentOf(b)
+		pb, ok := j.parentsOf(b)
 		if !ok {
 			return 2
 		}
-		return yes(p != "" && p == x && a != b)
-	case "~descendant":
-		x := b
-		for i := 0; i < orgDepth; i++ {
-			var ok bool
-			if x, ok = j.parentOf(x); !ok {
-				return 2
-			}
-			if x == "" {
-				return 1
-			}
-			if x == a {
+		for _, p := range pa {
+			if has(pb, p) {
 				return 0
 			}
+		}
+		return 1
+	case "~descendant":
+		// b から親を上へたどって a に着くか(親が複数なら全部の道。輪は seen で止める)
+		seen := map[string]bool{b: true}
+		cur := []string{b}
+		for i := 0; i < orgDepth && len(cur) > 0; i++ {
+			var next []string
+			for _, x := range cur {
+				ps, ok := j.parentsOf(x)
+				if !ok {
+					return 2
+				}
+				for _, p := range ps {
+					if p == a {
+						return 0
+					}
+					if !seen[p] {
+						seen[p] = true
+						next = append(next, p)
+					}
+				}
+			}
+			cur = next
 		}
 		return 1
 	case "~report", "~subordinate", "~manager", "~superior", "~peer":
@@ -274,6 +350,15 @@ func (j *Judge) GrantOf(who, op, target string) (string, bool) {
 		return "", false
 	}
 	return g.BRule, true
+}
+
+// HumanOK は既定では人だけの操作(human:<op>)を who がしてよいか。人は常に通る。agent と system は policy の行
+// (操作名を human: から書いた行)で明示に allow されたときだけ(既定の表は deny)。rule は根拠の行(人なら空)。
+func (j *Judge) HumanOK(who, op, target string) (rule string, ok bool) {
+	if who == "human" {
+		return "", true
+	}
+	return j.GrantOf(who, perms.HumanPrefix+op, target)
 }
 
 // Authorize は approval_of の効果(allow / ask / deny)と根拠。act は古い形の操作名(send:task:w1 など)。

@@ -53,7 +53,7 @@ func (s *Server) pageJobs(q *rq, c pageCtx) (string, string) {
 		last, lr := jobLast(n)
 		var sched, st, what string
 		if info != nil {
-			sched = E(intervalText(info)) + "おき / " + E(info.start) + "-" + E(info.end) + " / " + E(info.days)
+			sched = E(intervalText(info)) + " / " + E(info.start) + "-" + E(info.end) + " / " + E(info.days)
 			if info.at != "" {
 				sched = "1 回だけ " + E(info.at)
 			}
@@ -245,8 +245,17 @@ func (v *sv) jobOverview(name string, info *jobInfo) string {
 			E(orStr(defs.get("COMMAND_TIMEOUT"), "既定")) + " 秒)" + ifs(cx["COMMAND"], inexactHTML) + fold(masked, "コマンド") + maskNote(n)})
 	}
 	nxt, nnote := nextRuns(info, 3)
-	rows = append(rows, kv{"いつ", E(intervalText(info)) + "おき / " + E(info.start) + "-" + E(info.end) + " / " + E(info.days) + " / TZ " + E(info.tz) +
+	rows = append(rows, kv{"いつ", E(intervalText(info)) + " / " + E(info.start) + "-" + E(info.end) + " / " + E(info.days) + " / TZ " + E(info.tz) +
 		ifs(!info.enabled, ` <span class=warn>一時停止中</span>`)})
+	for _, x := range [][3]string{
+		{"INTERVAL_RULES", "時刻・条件での間隔", "INTERVAL_RULES: 上から見て、条件をすべて満たした最初の行の間隔で動きます(off はその間動かさない)。変えるには tb job edit"},
+		{"INTERVAL_WHEN", "間隔の条件", "INTERVAL_WHEN: when=<名前> が見るコマンド(終了コード 0 で当たり)。Web UI からは変えられません"},
+	} {
+		if d := defs.get(x[0]); d != "" {
+			masked, n := mask(Clean(d))
+			rows = append(rows, kv{x[1], E(x[2]) + ifs(cx[x[0]], inexactHTML) + fold(masked, x[0]) + maskNote(n)})
+		}
+	}
 	if len(nxt) > 0 {
 		var es []string
 		for _, x := range nxt {
@@ -348,9 +357,18 @@ func (s *Server) pageJobDraft(q *rq, name, csrf, errMsg string, saved bool, done
 	}
 	hid := `<input type=hidden name=csrf value="` + E(csrf) + `">`
 	sec := info.intervalSec
+	ivNote, ivReq := `分は 1440 まで、秒は 86400 まで`, " required"
+	if info.intervalRules > 0 {
+		ivNote += `。INTERVAL_RULES があるので、ここで変わるのはどの行にも合わないときの間隔。空欄なら conf の値(無ければ、どの行にも合わないときは動かない)`
+		ivReq = ""
+	}
 	unit, iv := "sec", sec
 	if sec%60 == 0 {
 		unit, iv = "min", sec/60
+	}
+	ivVal := strconv.Itoa(iv)
+	if sec <= 0 {
+		unit, ivVal = "min", ""
 	}
 	var units strings.Builder
 	for _, u := range intervalUnit {
@@ -358,8 +376,8 @@ func (s *Server) pageJobDraft(q *rq, name, csrf, errMsg string, saved bool, done
 	}
 	qn := pyQuote(name, "/")
 	form := `<form method=post action="/jobs/` + qn + `">` + hid + `<input type=hidden name=action value=save>` +
-		`<p><label>間隔<br><input type=number name=interval min=1 max=86400 required value="` + strconv.Itoa(iv) + `"></label> ` +
-		`<select name=interval_unit>` + units.String() + `</select> <span class=note>分は 1440 まで、秒は 86400 まで</span></p>` +
+		`<p><label>間隔<br><input type=number name=interval min=1 max=86400` + ivReq + ` value="` + ivVal + `"></label> ` +
+		`<select name=interval_unit>` + units.String() + `</select> <span class=note>` + ivNote + `</span></p>` +
 		`<p><label>開始 <input type=time name=start step=1 required value="` + E(info.start) + `"></label> ` +
 		`<label>終了 <input type=time name=end step=1 required value="` + E(info.end) + `"></label>` +
 		` <span class=note>両端を含む(秒を省いた終了はその分の 59 秒まで)。日またぎは不可。TZ は ` + E(info.tz) + `</span></p>` +

@@ -14,6 +14,7 @@ var ConfKeys = map[string]bool{
 	"PROMPT_VARS": true, "PROMPT_VAR_TIMEOUT": true, "COMMAND": true, "COMMAND_TIMEOUT": true, "GATE": true, "GATE_TIMEOUT": true,
 	"WINDOW": true, "START": true, "END": true, "INTERVAL_MIN": true, "INTERVAL_SEC": true, "DAYS": true, "SKIP_IF": true,
 	"TZ": true, "ENABLED": true, "WATCHER": true, "OWNER": true, "AT": true, "MANUAL": true,
+	"INTERVAL_RULES": true, "INTERVAL_WHEN": true, "INTERVAL_WHEN_TIMEOUT": true,
 }
 
 var reConfName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

@@ -227,7 +227,7 @@ func Cancel(env *app.Env, db *store.DB, who, rid string) (CancelResult, error) {
 	if err != nil {
 		return CancelResult{}, err
 	}
-	if by != "human" && by != requester {
+	if by != "human" && by != requester && !humanOK(db, by, "recipe-cancel", requester) {
 		return CancelResult{}, define.Errorf(define.CodePermissionDenied, "R-%s を取り消せるのは人と、頼んだ agent(%s)だけです", idS, requester)
 	}
 	if status != "queued" {
