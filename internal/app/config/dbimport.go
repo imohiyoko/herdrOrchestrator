@@ -213,6 +213,7 @@ func runImport(cp *store.DB, dstPath, session, mark, who string, now func() stri
 		return "", err
 	}
 	defer conn.Exec(`DETACH dst`) //nolint:errcheck
+	// ATTACH した写しをまたぐ SQLite だけの取り込みなので、store.WriteTx ではなくこの接続で直接トランザクションを開く
 	if _, err := conn.Exec(`BEGIN IMMEDIATE`); err != nil {
 		return "", err
 	}

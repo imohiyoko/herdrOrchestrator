@@ -8,6 +8,7 @@ package agent
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -250,7 +251,7 @@ func sleepWith(ctx context.Context, db *store.DB, name, by string, recheck func(
 }
 
 // ReserveWake は起こす枠の確保(ADR 0010 の 3): 動作中の上限(running と waking を数える)と空きメモリを確かめ、
-// 足りれば台帳を sleeping → waking にする。確かめと書き込みは 1 つのトランザクション(BEGIN IMMEDIATE。DB 全体で直列)。
+// 足りれば台帳を sleeping → waking にする。確かめと書き込みは 1 つのトランザクション(store.WriteTx。DB 全体で直列)。
 // 確保できなければ理由(空なら確保した)。sleeping でなければ ok=false。
 func ReserveWake(db *store.DB, name string) (why string, ok bool) {
 	set := limits.Load(db.DB, db.Session)
@@ -261,59 +262,48 @@ func ReserveWake(db *store.DB, name string) (why string, ok bool) {
 	wmax, wlim := set.Max("wake_max_concurrent")
 	gap, _ := strconv.Atoi(set.Get("wake_min_interval_sec"))
 	ctx := context.Background()
-	c, err := db.Conn(ctx)
-	if err != nil {
-		return err.Error(), false
-	}
-	defer c.Close()
-	if _, err := c.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return err.Error(), false
-	}
-	done := false
-	defer func() {
-		if !done {
-			_, _ = c.ExecContext(ctx, "ROLLBACK")
+	// 確保できない理由も、DB のエラーも、エラーとして返して取り消す(どちらも理由の文として呼び手に返す)
+	err := store.WriteTx(ctx, db.DB, func(c *sql.Conn) error {
+		var n int
+		// 起こしている途中(waking)は、借用が切れていても数える(起こす側が落ちても agent は動いていることがある。
+		// 片付けるのは同期で、WakeContext は確保の直前に同期している)
+		if err := c.QueryRowContext(ctx, `SELECT COUNT(*) FROM main.agents WHERE herdr_session=? AND state IN (`+agents.Occupying+`)`, db.Session).Scan(&n); err != nil {
+			return err
 		}
-	}()
-	var n int
-	// 起こしている途中(waking)は、借用が切れていても数える(起こす側が落ちても agent は動いていることがある。
-	// 片付けるのは同期で、WakeContext は確保の直前に同期している)
-	if err := c.QueryRowContext(ctx, `SELECT COUNT(*) FROM main.agents WHERE herdr_session=? AND state IN (`+agents.Occupying+`)`, db.Session).Scan(&n); err != nil {
-		return err.Error(), false
-	}
-	if limits.Exceeds(n+1, max, lim) {
-		return fmt.Sprintf("動作中の agent が上限です(動作中 %d、上限 max_running_agents=%d)。起こしません", n, max), false
-	}
-	// 起こす速さの上限(ADR 0010 の追記 4): 同時に起こしている途中の数と、直前に起こし始めてからの間隔
-	var waking int
-	var last sql.NullString
-	if err := c.QueryRowContext(ctx, `SELECT COALESCE(SUM(state='waking'),0), MAX(wake_started_at) FROM main.agents WHERE herdr_session=?`, db.Session).Scan(&waking, &last); err != nil {
-		return err.Error(), false
-	}
-	if limits.Exceeds(waking+1, wmax, wlim) {
-		return fmt.Sprintf("ほかの agent を起こしている途中です(起こしている途中 %d、上限 wake_max_concurrent=%d)。起こしません", waking, wmax), false
-	}
-	now := time.Now().UTC()
-	if gap > 0 && last.Valid {
-		if t, err := time.Parse(time.RFC3339, last.String); err == nil {
-			if wait := t.Add(time.Duration(gap) * time.Second).Sub(now); wait > 0 {
-				return fmt.Sprintf("直前に起こし始めてから %d 秒たっていません(wake_min_interval_sec=%d。あと %.0f 秒)。起こしません", gap, gap, math.Ceil(wait.Seconds())), false
+		if limits.Exceeds(n+1, max, lim) {
+			return fmt.Errorf("動作中の agent が上限です(動作中 %d、上限 max_running_agents=%d)。起こしません", n, max)
+		}
+		// 起こす速さの上限(ADR 0010 の追記 4): 同時に起こしている途中の数と、直前に起こし始めてからの間隔
+		var waking int
+		var last sql.NullString
+		if err := c.QueryRowContext(ctx, `SELECT COALESCE(SUM(state='waking'),0), MAX(wake_started_at) FROM main.agents WHERE herdr_session=?`, db.Session).Scan(&waking, &last); err != nil {
+			return err
+		}
+		if limits.Exceeds(waking+1, wmax, wlim) {
+			return fmt.Errorf("ほかの agent を起こしている途中です(起こしている途中 %d、上限 wake_max_concurrent=%d)。起こしません", waking, wmax)
+		}
+		now := time.Now().UTC()
+		if gap > 0 && last.Valid {
+			if t, err := time.Parse(time.RFC3339, last.String); err == nil {
+				if wait := t.Add(time.Duration(gap) * time.Second).Sub(now); wait > 0 {
+					return fmt.Errorf("直前に起こし始めてから %d 秒たっていません(wake_min_interval_sec=%d。あと %.0f 秒)。起こしません", gap, gap, math.Ceil(wait.Seconds()))
+				}
 			}
 		}
-	}
-	ts := nowTS()
-	res, err := c.ExecContext(ctx, `UPDATE main.agents SET state='waking', wake_started_at=?, updated_at=? WHERE herdr_session=? AND name=? AND state='sleeping'`,
-		now.Format("2006-01-02T15:04:05.000Z"), ts, db.Session, name)
+		ts := nowTS()
+		res, err := c.ExecContext(ctx, `UPDATE main.agents SET state='waking', wake_started_at=?, updated_at=? WHERE herdr_session=? AND name=? AND state='sleeping'`,
+			now.Format("2006-01-02T15:04:05.000Z"), ts, db.Session, name)
+		if err != nil {
+			return err
+		}
+		if k, _ := res.RowsAffected(); k != 1 {
+			return errors.New(name + " は眠っていません")
+		}
+		return nil
+	})
 	if err != nil {
 		return err.Error(), false
 	}
-	if k, _ := res.RowsAffected(); k != 1 {
-		return name + " は眠っていません", false
-	}
-	if _, err := c.ExecContext(ctx, "COMMIT"); err != nil {
-		return err.Error(), false
-	}
-	done = true
 	return "", true
 }
 

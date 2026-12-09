@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
 	"github.com/imohiyoko/herdrorchestrator/internal/notify"
 )
 
@@ -242,25 +243,16 @@ func (q *Q) Watch() error {
 	return nil
 }
 
-// commit は BEGIN IMMEDIATE; ...; COMMIT(失敗は黙って捨てる。どれか 1 つでも失敗したら何も残さない)。
+// commit は stmts を 1 つの書き込みトランザクションで流す(失敗は黙って捨てる。どれか 1 つでも失敗したら何も残さない)。
 func (q *Q) commit(stmts []stmt) {
-	conn, err := q.DB.Conn(ctx())
-	if err != nil {
-		return
-	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(ctx(), "BEGIN IMMEDIATE"); err != nil {
-		return
-	}
-	for _, s := range stmts {
-		if _, err := conn.ExecContext(ctx(), s.q, s.args...); err != nil {
-			_, _ = conn.ExecContext(ctx(), "ROLLBACK")
-			return
+	_ = store.WriteTx(ctx(), q.DB, func(c *sql.Conn) error {
+		for _, s := range stmts {
+			if _, err := c.ExecContext(ctx(), s.q, s.args...); err != nil {
+				return err
+			}
 		}
-	}
-	if _, err := conn.ExecContext(ctx(), "COMMIT"); err != nil {
-		_, _ = conn.ExecContext(ctx(), "ROLLBACK")
-	}
+		return nil
+	})
 }
 
 func ctx() context.Context { return context.Background() }

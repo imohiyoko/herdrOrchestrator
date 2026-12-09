@@ -66,34 +66,20 @@ func dropSpace(s string) string {
 }
 
 // Add は提案を保存し、チケットの担当を target にして、振った番号(P-<n> の n)を返す。
-// ビュー経由では last_insert_rowid() が使えないので、同じトランザクション(BEGIN IMMEDIATE)で振った番号を読む。
+// ビュー経由では last_insert_rowid() が使えないので、同じ書き込みトランザクション(store.WriteTx)で振った番号を読む。
 func Add(db *sql.DB, session, role, title, text, by, target string) (id int64, err error) {
 	ctx := context.Background()
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return 0, err
-	}
-	defer func() {
-		if err != nil {
-			_, _ = conn.ExecContext(ctx, "ROLLBACK")
+	err = store.WriteTx(ctx, db, func(c *sql.Conn) error {
+		if _, err := c.ExecContext(ctx, `INSERT INTO main.proposals (herdr_session, role_file, title, text, status, by_name, created_at) VALUES (?, ?, ?, ?, 'open', ?, ?)`,
+			session, role, title, text, by, now()); err != nil {
+			return err
 		}
-	}()
-	if _, err = conn.ExecContext(ctx, `INSERT INTO main.proposals (herdr_session, role_file, title, text, status, by_name, created_at) VALUES (?, ?, ?, ?, 'open', ?, ?)`,
-		session, role, title, text, by, now()); err != nil {
-		return 0, err
-	}
-	if _, err = conn.ExecContext(ctx, `UPDATE main.tasks SET owner_agent=? WHERE herdr_session=? AND id=(SELECT task_id FROM main.proposal_details WHERE proposal_no=(SELECT MAX(proposal_no) FROM main.proposal_details))`,
-		target, session); err != nil {
-		return 0, err
-	}
-	if err = conn.QueryRowContext(ctx, `SELECT MAX(proposal_no) FROM main.proposal_details`).Scan(&id); err != nil {
-		return 0, err
-	}
-	_, err = conn.ExecContext(ctx, "COMMIT")
+		if _, err := c.ExecContext(ctx, `UPDATE main.tasks SET owner_agent=? WHERE herdr_session=? AND id=(SELECT task_id FROM main.proposal_details WHERE proposal_no=(SELECT MAX(proposal_no) FROM main.proposal_details))`,
+			target, session); err != nil {
+			return err
+		}
+		return c.QueryRowContext(ctx, `SELECT MAX(proposal_no) FROM main.proposal_details`).Scan(&id)
+	})
 	return id, err
 }
 

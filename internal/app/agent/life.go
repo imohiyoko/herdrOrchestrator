@@ -162,7 +162,7 @@ const KillKeep = "keep"
 //
 // 登録は起動枠の確保を兼ねる(ADR 0010 の 3「ふつうの起動も起動の直前に同じ枠の確保を通す」): 起動する前に呼び、
 // 動作中の数(running と waking。自分の行は除く)と空きメモリを、行を running にする書き込みと同じトランザクション
-// (BEGIN IMMEDIATE。DB 全体で直列)で確かめる。足りなければ何も書かず *NoSlotError を返す。台帳にまだ行の無い起動
+// (store.WriteTx。DB 全体で直列)で確かめる。足りなければ何も書かず *NoSlotError を返す。台帳にまだ行の無い起動
 // (new・spawn)は、この INSERT がそのまま予約になる。すでに waking の行(ReserveWake で確保済み)は数え直さない。
 func Register(db *store.DB, name, cwd, model, role, by, kill, why, kind string) error {
 	ts := nowTS()
@@ -177,37 +177,24 @@ func Register(db *store.DB, name, cwd, model, role, by, kill, why, kind string) 
 	set := limits.Load(db.DB, db.Session)
 	max, lim := set.Max("max_running_agents")
 	ctx := context.Background()
-	c, err := db.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer c.Close()
-	if _, err := c.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return err
-	}
-	done := false
-	defer func() {
-		if !done {
-			_, _ = c.ExecContext(ctx, "ROLLBACK")
-		}
-	}()
-	var cur string
-	if err := c.QueryRowContext(ctx, `SELECT state FROM main.agents WHERE herdr_session=? AND name=?`, db.Session, name).Scan(&cur); err != nil && err != sql.ErrNoRows {
-		return err
-	}
-	if cur != "waking" {
-		if w := MemoryShort(set); w != "" {
-			return &NoSlotError{Why: w}
-		}
-		var n int
-		if err := c.QueryRowContext(ctx, `SELECT COUNT(*) FROM main.agents WHERE herdr_session=? AND name<>? AND state IN (`+agents.Occupying+`)`, db.Session, name).Scan(&n); err != nil {
+	return store.WriteTx(ctx, db.DB, func(c *sql.Conn) error {
+		var cur string
+		if err := c.QueryRowContext(ctx, `SELECT state FROM main.agents WHERE herdr_session=? AND name=?`, db.Session, name).Scan(&cur); err != nil && err != sql.ErrNoRows {
 			return err
 		}
-		if limits.Exceeds(n+1, max, lim) {
-			return &NoSlotError{Why: fmt.Sprintf("動作中の agent が上限です(動作中 %d、上限 max_running_agents=%d)", n, max)}
+		if cur != "waking" {
+			if w := MemoryShort(set); w != "" {
+				return &NoSlotError{Why: w}
+			}
+			var n int
+			if err := c.QueryRowContext(ctx, `SELECT COUNT(*) FROM main.agents WHERE herdr_session=? AND name<>? AND state IN (`+agents.Occupying+`)`, db.Session, name).Scan(&n); err != nil {
+				return err
+			}
+			if limits.Exceeds(n+1, max, lim) {
+				return &NoSlotError{Why: fmt.Sprintf("動作中の agent が上限です(動作中 %d、上限 max_running_agents=%d)", n, max)}
+			}
 		}
-	}
-	if _, err := c.ExecContext(ctx, `INSERT INTO main.agents (name, kind, herdr_session, cwd, model, role, state, killable, killable_reason, killable_by, killable_at, created_by, created_at, updated_at)
+		if _, err := c.ExecContext(ctx, `INSERT INTO main.agents (name, kind, herdr_session, cwd, model, role, state, killable, killable_reason, killable_by, killable_at, created_by, created_at, updated_at)
     VALUES (?, ?, ?, NULLIF(?,''), NULLIF(?,''), NULLIF(?,''), 'running', ?, NULLIF(?,''), ?, ?, ?, ?, ?)
     ON CONFLICT(herdr_session, name) DO UPDATE SET state=CASE WHEN state='waking' THEN 'waking' ELSE 'running' END, stopped_at=NULL, pane_id=NULL, kind=excluded.kind,
       cwd=COALESCE(excluded.cwd, cwd), model=COALESCE(excluded.model, model), role=COALESCE(excluded.role, role),
@@ -216,14 +203,11 @@ func Register(db *store.DB, name, cwd, model, role, by, kill, why, kind string) 
       killable_by=CASE WHEN ? THEN killable_by ELSE excluded.killable_by END,
       killable_at=CASE WHEN ? THEN killable_at ELSE excluded.killable_at END,
       killable_session=CASE WHEN ? THEN killable_session ELSE NULL END, updated_at=excluded.updated_at`,
-		name, kind, db.Session, cwd, model, role, kill, why, kby, kat, by, ts, ts, keep, keep, keep, keep, keep); err != nil {
-		return err
-	}
-	if _, err := c.ExecContext(ctx, "COMMIT"); err != nil {
-		return err
-	}
-	done = true
-	return nil
+			name, kind, db.Session, cwd, model, role, kill, why, kby, kat, by, ts, ts, keep, keep, keep, keep, keep); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 // NoSlotError は Register が起動枠を確保できなかったとき(動作中の上限か空きメモリ)。台帳は何も変えていない。
