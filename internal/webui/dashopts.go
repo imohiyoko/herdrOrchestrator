@@ -35,9 +35,31 @@ var dashKinds = []struct{ key, label, color string }{
 var dashDefaultHL = []string{"blocked"}
 
 type dashOpts struct {
-	days int
-	hl   map[string]bool
-	who  string // この担当のチケット・動きも光らせる(空なら無し)
+	days   int
+	hl     map[string]bool
+	who    string          // この担当のチケット・動きも光らせる(空なら無し)
+	hide   map[string]bool // 累積フロー図で隠す帯(cfdBands の key)
+	sprint string          // このスプリント(S-<n>)のチケットだけを見る(空ならすべて)
+	ids    map[string]bool // sprint のチケットの id(描くときに埋める。nil なら絞らない)
+}
+
+// keep は、このチケットを数えるか(スプリントで絞っていなければすべて)。
+func (o dashOpts) keep(id string) bool { return o.ids == nil || o.ids[id] }
+
+// cfdBands は累積フロー図の帯(下から積む順)。?hide= で個別に隠せる。
+var cfdBands = []struct{ key, label, color string }{
+	{"done", "完了", colDone},
+	{"started", "着手済み", colActive},
+	{"todo", "未着手", colTodo},
+}
+
+func isCfdBand(k string) bool {
+	for _, x := range cfdBands {
+		if x.key == k {
+			return true
+		}
+	}
+	return false
 }
 
 func isDashKind(k string) bool {
@@ -49,14 +71,29 @@ func isDashKind(k string) bool {
 	return false
 }
 
-// parseDashOpts は ?days=&hl=&who= を読む。知らない値は捨てて既定に戻す。
+// parseDashOpts は ?days=&hl=&who=&hide= を読む。知らない値は捨てて既定に戻す。
 // explicit は、クエリで期間か光らせるものを指定したか(クッキーに残すかどうか)。
 func parseDashOpts(qs map[string][]string) (o dashOpts, explicit bool) {
-	o = dashOpts{days: dashDays, hl: map[string]bool{}}
+	o = dashOpts{days: dashDays, hl: map[string]bool{}, hide: map[string]bool{}}
 	_, hasDays := qs["days"]
 	_, hasHL := qs["hl"]
 	_, hasWho := qs["who"]
-	explicit = hasDays || hasHL || hasWho
+	_, hasHide := qs["hide"]
+	_, hasSprint := qs["sprint"]
+	explicit = hasDays || hasHL || hasWho || hasHide || hasSprint
+	if v := qs["sprint"]; len(v) > 0 && reSprint.MatchString(strings.TrimSpace(v[0])) {
+		o.sprint = strings.TrimSpace(v[0])
+	}
+	for _, x := range qs["hide"] {
+		for _, k := range strings.Split(x, ",") {
+			if k = strings.TrimSpace(k); isCfdBand(k) {
+				o.hide[k] = true
+			}
+		}
+	}
+	if len(o.hide) == len(cfdBands) { // 全部は隠さない
+		o.hide = map[string]bool{}
+	}
 	if v := qs["days"]; len(v) > 0 {
 		if n, err := strconv.Atoi(strings.TrimSpace(v[0])); err == nil {
 			for _, p := range dashPeriods {
@@ -102,15 +139,30 @@ func (o dashOpts) query() string {
 	if o.who != "" {
 		vs.Set("who", o.who)
 	}
+	if o.sprint != "" {
+		vs.Set("sprint", o.sprint)
+	}
+	var hs []string
+	for _, b := range cfdBands {
+		if o.hide[b.key] {
+			hs = append(hs, b.key)
+		}
+	}
+	if len(hs) > 0 {
+		vs.Set("hide", strings.Join(hs, ","))
+	}
 	return vs.Encode()
 }
 
 func (o dashOpts) href() string { return "/dashboard?" + o.query() }
 
 func (o dashOpts) clone() dashOpts {
-	n := dashOpts{days: o.days, who: o.who, hl: map[string]bool{}}
+	n := dashOpts{days: o.days, who: o.who, sprint: o.sprint, hl: map[string]bool{}, hide: map[string]bool{}}
 	for k, v := range o.hl {
 		n.hl[k] = v
+	}
+	for k, v := range o.hide {
+		n.hide[k] = v
 	}
 	return n
 }
@@ -167,10 +219,34 @@ func glowCls(kind string) string {
 	return " glow g-" + kind
 }
 
-// dashControls は期間と光らせるものの切り替え(リンクの並び)。counts は種類ごとの今の件数、owners は担当の候補。
-func dashControls(o dashOpts, counts map[string]int, owners []string) string {
+// dashSprint はスプリントの選択肢(S-<n> と見出し)。
+type dashSprint struct{ id, label string }
+
+// dashControls は期間・スプリント・光らせるものの切り替え(リンクの並び)。counts は種類ごとの今の件数、owners は担当の候補。
+func dashControls(o dashOpts, counts map[string]int, owners []string, sprints []dashSprint) string {
 	var b strings.Builder
-	b.WriteString(`<div class=dctl><div class=chips><span class=flabel>期間</span>`)
+	b.WriteString(`<div class=dctl>`)
+	if len(sprints) > 0 {
+		b.WriteString(`<div class=chips><span class=flabel>スプリント</span>`)
+		all := o.clone()
+		all.sprint = ""
+		if o.sprint == "" {
+			b.WriteString(`<a class="dchip on" aria-current="true" href="` + E(all.href()) + `">すべて</a>`)
+		} else {
+			b.WriteString(`<a class=dchip href="` + E(all.href()) + `">すべて</a>`)
+		}
+		for _, sp := range sprints {
+			n := o.clone()
+			n.sprint = sp.id
+			cur := ""
+			if sp.id == o.sprint {
+				cur = ` on" aria-current="true`
+			}
+			b.WriteString(`<a class="dchip` + cur + `" href="` + E(n.href()) + `">` + E(sp.label) + `</a>`)
+		}
+		b.WriteString(`</div>`)
+	}
+	b.WriteString(`<div class=chips><span class=flabel>期間</span>`)
 	for _, p := range dashPeriods {
 		n := o.clone()
 		n.days = p
@@ -229,4 +305,34 @@ func sortedOwners(open map[string]int) []string {
 		return ws[i] < ws[j]
 	})
 	return ws
+}
+
+// cfdToggles は累積フロー図の帯を出す・隠す切り替え(最後の 1 つは隠せない)。
+func cfdToggles(o dashOpts) string {
+	shown := 0
+	for _, b := range cfdBands {
+		if !o.hide[b.key] {
+			shown++
+		}
+	}
+	var s strings.Builder
+	s.WriteString(`<div class="chips cfdtg"><span class=flabel>表示する帯</span>`)
+	for i := len(cfdBands) - 1; i >= 0; i-- { // 図の上から順
+		b := cfdBands[i]
+		on := !o.hide[b.key]
+		dot := `<span class=dot style="background:` + b.color + `"></span>`
+		if on && shown == 1 {
+			s.WriteString(`<span class="dchip on" aria-pressed="true" title="最後の帯は隠せません">` + dot + b.label + `</span>`)
+			continue
+		}
+		n := o.clone()
+		n.hide[b.key] = on
+		cur := ""
+		if on {
+			cur = ` on" aria-pressed="true`
+		}
+		s.WriteString(`<a class="dchip` + cur + `" href="` + E(n.href()) + `">` + dot + b.label + `</a>`)
+	}
+	s.WriteString(`</div>`)
+	return s.String()
 }

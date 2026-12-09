@@ -127,13 +127,43 @@ func niceMax(n int) int {
 	return 4 * int(math.Ceil(x/m)*m)
 }
 
-// flowSVG は累積フロー図(下から完了・進行中・未着手の帯を積む)。
-func flowSVG(pts []flowPoint) string {
+// flowSVG は累積フロー図(下から完了・進行中・未着手の帯を積む)。hide の帯は除いて積み直し、目盛りもそれに合わせる。
+func flowSVG(pts []flowPoint, hide map[string]bool) string {
 	const w, h, l, r, t, b = 760.0, 260.0, 40.0, 92.0, 12.0, 26.0
 	pw, ph := w-l-r, h-t-b
+	val := map[string]func(flowPoint) int{
+		"done":    func(p flowPoint) int { return p.closed },
+		"started": func(p flowPoint) int { return p.started - p.closed },
+		"todo":    func(p flowPoint) int { return p.created - p.started },
+	}
+	type vband struct {
+		label, color string
+		v            func(flowPoint) int
+	}
+	var vis []vband
+	for _, cb := range cfdBands {
+		if !hide[cb.key] {
+			vis = append(vis, vband{cb.label, cb.color, val[cb.key]})
+		}
+	}
+	if len(vis) == 0 {
+		for _, cb := range cfdBands {
+			vis = append(vis, vband{cb.label, cb.color, val[cb.key]})
+		}
+	}
+	all := len(vis) == len(cfdBands)
+	// below(k, p) は k 番目の帯の下端(それより下の見えている帯の合計)
+	below := func(k int, p flowPoint) int {
+		n := 0
+		for j := 0; j < k; j++ {
+			n += vis[j].v(p)
+		}
+		return n
+	}
+	total := func(p flowPoint) int { return below(len(vis), p) }
 	top := 0
 	for _, p := range pts {
-		top = max(top, p.created)
+		top = max(top, total(p))
 	}
 	ymax := niceMax(top)
 	x := func(i int) float64 {
@@ -154,10 +184,6 @@ func flowSVG(pts []flowPoint) string {
 		}
 		return `<polygon points="` + strings.TrimSpace(s.String()) + `" fill="` + color + `" fill-opacity=".85" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>`
 	}
-	zero := func(flowPoint) int { return 0 }
-	closed := func(p flowPoint) int { return p.closed }
-	started := func(p flowPoint) int { return p.started }
-	created := func(p flowPoint) int { return p.created }
 	var g strings.Builder
 	fmt.Fprintf(&g, `<svg class=cfd viewBox="0 0 %d %d" role=img aria-labelledby=cfdt><title id=cfdt>チケットの累積フロー(直近 %d 日)</title>`, int(w), int(h), len(pts))
 	for i := 0; i <= 4; i++ {
@@ -165,12 +191,17 @@ func flowSVG(pts []flowPoint) string {
 		fmt.Fprintf(&g, `<line x1="%s" x2="%s" y1="%s" y2="%s" stroke="#d0d7de" stroke-width="1"/>`, f(l), f(l+pw), f(y(n)), f(y(n)))
 		fmt.Fprintf(&g, `<text x="%s" y="%s" text-anchor=end class=ax>%d</text>`, f(l-6), f(y(n)+4), n)
 	}
-	g.WriteString(band(zero, closed, colDone) + band(closed, started, colActive) + band(started, created, colTodo))
-	var line strings.Builder
-	for i, p := range pts {
-		line.WriteString(f(x(i)) + "," + f(y(p.created)) + " ")
+	for k, vb := range vis {
+		k := k
+		g.WriteString(band(func(p flowPoint) int { return below(k, p) }, func(p flowPoint) int { return below(k+1, p) }, vb.color))
 	}
-	g.WriteString(`<polyline points="` + strings.TrimSpace(line.String()) + `" fill="none" stroke="#1f2328" stroke-width="2" stroke-linejoin="round"/>`)
+	if all { // 上の線は作ったチケットの累計(全部の帯を出しているときだけ)
+		var line strings.Builder
+		for i, p := range pts {
+			line.WriteString(f(x(i)) + "," + f(y(p.created)) + " ")
+		}
+		g.WriteString(`<polyline points="` + strings.TrimSpace(line.String()) + `" fill="none" stroke="#1f2328" stroke-width="2" stroke-linejoin="round"/>`)
+	}
 	tick := 7
 	switch {
 	case len(pts) <= 7:
@@ -187,25 +218,16 @@ func flowSVG(pts []flowPoint) string {
 	}
 	// 右端の直接ラベル(帯の真ん中。重なるときは下へずらす)
 	last := pts[len(pts)-1]
-	labels := []struct {
-		name  string
-		n     int
-		mid   float64
-		color string
-	}{
-		{"未着手", last.created - last.started, (y(last.started) + y(last.created)) / 2, colTodo},
-		{"着手済み", last.started - last.closed, (y(last.closed) + y(last.started)) / 2, colActive},
-		{"完了", last.closed, (y(0) + y(last.closed)) / 2, colDone},
-	}
 	prev := -1e9
-	for _, lb := range labels {
-		yy := math.Max(lb.mid+4, prev+15)
+	for k := len(vis) - 1; k >= 0; k-- { // 上の帯から
+		mid := (y(below(k, last)) + y(below(k+1, last))) / 2
+		yy := math.Max(mid+4, prev+15)
 		prev = yy
 		fmt.Fprintf(&g, `<rect x="%s" y="%s" width="8" height="8" rx="2" fill="%s"/><text x="%s" y="%s" class=lb>%s %d</text>`,
-			f(l+pw+8), f(yy-8), lb.color, f(l+pw+20), f(yy), lb.name, lb.n)
+			f(l+pw+8), f(yy-8), vis[k].color, f(l+pw+20), f(yy), vis[k].label, vis[k].v(last))
 	}
 	// 今の点(ゆっくり脈打つ)
-	fmt.Fprintf(&g, `<circle class=now cx="%s" cy="%s" r="4" fill="#1f2328" stroke="#fff" stroke-width="2"/>`, f(x(len(pts)-1)), f(y(last.created)))
+	fmt.Fprintf(&g, `<circle class=now cx="%s" cy="%s" r="4" fill="#1f2328" stroke="#fff" stroke-width="2"/>`, f(x(len(pts)-1)), f(y(total(last))))
 	// 日ごとの当たり判定(マウスを載せると、その日の値が出る)
 	step := pw
 	if len(pts) > 1 {
@@ -237,8 +259,14 @@ func signed(n int) string {
 func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 	v := q.data()
 	st := v.statuses()
-	tasks := v.flowTasks()
 	o := dashOptsOf(q, c)
+	sprints := v.dashSprints(&o)
+	var tasks []flowTask
+	for _, t := range v.flowTasks() {
+		if o.keep(t.id) {
+			tasks = append(tasks, t)
+		}
+	}
 	now := nowFn().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	tomorrow := today.AddDate(0, 0, 1)
@@ -305,9 +333,13 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 	}
 	var body strings.Builder
 	body.WriteString(doneNotice(c) + editErr(c))
-	body.WriteString(dashControls(o, counts, sortedOwners(ownerOpen)))
+	body.WriteString(dashControls(o, counts, sortedOwners(ownerOpen), sprints))
 	body.WriteString(`<p class=note>日付は UTC。チケットはレーンのボタンで次の状態へ動かせます(<code>tb ticket move</code> と同じ扱い)。` +
 		`細かい変更は <a href="/tasks">タスク</a> と <a href="/board">ボード</a> から。</p>`)
+	if len(tasks) == 0 && o.sprint != "" {
+		body.WriteString(`<p class=note>スプリント ` + E(o.sprint) + ` にはまだチケットがありません。<code>tb update &lt;id&gt; --sprint ` + E(o.sprint) + `</code> で入れられます。</p>`)
+		return "ダッシュボード", body.String()
+	}
 	if len(tasks) == 0 {
 		body.WriteString(`<p class=note>まだチケットがありません。<code>tb add</code> で作ると、ここに積み上がっていきます。</p>`)
 		return "ダッシュボード", body.String()
@@ -339,8 +371,11 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 
 	pts := flowSeries(tasks, today, o.days)
 	body.WriteString(fmt.Sprintf(`<h2>累積フロー(直近 %d 日)</h2>`, o.days))
-	body.WriteString(`<div class=panel>` + flowSVG(pts) +
-		`<p class=note>上の線が作ったチケットの累計。下から完了・着手済み(blocked を含む)・未着手の帯が積み重なり、完了の帯が上の線に追いつくほど片づいています。` +
+	cfdNote := `<p class=note>上の線が作ったチケットの累計。下から完了・着手済み(blocked を含む)・未着手の帯が積み重なり、完了の帯が上の線に追いつくほど片づいています。`
+	if len(o.hide) > 0 {
+		cfdNote = `<p class=note>隠した帯を除いて積み直しています(目盛りも見えている帯に合わせます)。`
+	}
+	body.WriteString(`<div class=panel>` + cfdToggles(o) + flowSVG(pts, o.hide) + cfdNote +
 		`着手と完了の時刻はチケットの履歴から(履歴の無い古いチケットは最後の更新の時刻)。</p></div>`)
 
 	if c.csrf != "" {
@@ -446,7 +481,17 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 
 	// 最近の動き
 	var rows [][]string
-	for _, e := range appticket.RecentEvents(v.qChecked, v.sess, dashEvents) {
+	nev := dashEvents
+	if o.ids != nil {
+		nev = dashOpenMax // スプリントで絞るときは多めに読んで、そのチケットの動きだけを dashEvents 件まで
+	}
+	for _, e := range appticket.RecentEvents(v.qChecked, v.sess, nev) {
+		if !o.keep(pyStr(e["task_id"])) {
+			continue
+		}
+		if len(rows) == dashEvents {
+			break
+		}
 		what, glow := "", ""
 		at, _ := parseTS(e["created_at"])
 		isToday := !at.IsZero() && !at.Before(today)
@@ -528,6 +573,9 @@ func (v *sv) dashLanes(c pageCtx, o dashOpts) string {
 	}
 	byCat := map[string][]row{}
 	for _, r := range appticket.OpenRecent(v.qChecked, dashOpenMax) {
+		if !o.keep(pyStr(r["id"])) {
+			continue
+		}
 		cat := st.cat[pyStr(r["status"])]
 		byCat[cat] = append(byCat[cat], r)
 	}
@@ -591,4 +639,44 @@ func (v *sv) dashLanes(c pageCtx, o dashOpts) string {
 			`<p class=note>カードを別のレーンへドラッグしても動かせます(落とした先のレーンの最初の状態になります)。</p>`)
 	}
 	return b.String()
+}
+
+// dashSprints はスプリントの選択肢(閉じていないものと、閉じたものの新しい 3 つ)。
+// o.sprint が選択肢にあれば、そのチケットの id を o.ids に埋める(無いスプリントなら選択を外す)。
+func (v *sv) dashSprints(o *dashOpts) []dashSprint {
+	if !v.hasSprints() {
+		o.sprint = ""
+		return nil
+	}
+	var out []dashSprint
+	closed := 0
+	found := false
+	for _, x := range appticket.SprintRows(v.qChecked, "") {
+		id := "S-" + pyStr(x["id"])
+		st := pyStr(x["state"])
+		if st == "closed" {
+			if closed >= 3 && id != o.sprint {
+				continue
+			}
+			closed++
+		}
+		label := id + " " + pyStr(x["name"])
+		if st != "active" {
+			label += "(" + st + ")"
+		}
+		out = append(out, dashSprint{id, label})
+		if id == o.sprint {
+			found = true
+		}
+	}
+	if !found {
+		o.sprint = ""
+		return out
+	}
+	n, _ := strconv.Atoi(strings.TrimPrefix(o.sprint, "S-"))
+	o.ids = map[string]bool{}
+	for _, id := range appticket.SprintTaskIDs(v.qChecked, n) {
+		o.ids[id] = true
+	}
+	return out
 }

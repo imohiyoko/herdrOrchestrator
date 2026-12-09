@@ -80,3 +80,4 @@ svg.cfd .now{animation:cfdpulse 2.4s ease-in-out infinite}@keyframes cfdpulse{50
 @keyframes glow{50%{box-shadow:0 0 0 2px var(--g),0 0 22px 6px color-mix(in srgb,var(--g) 30%,transparent)}}
 .tile.glow,.tcard.glow{border-color:var(--g)}.gtext.glow{border-radius:4px;padding:0 4px}
 @media (prefers-reduced-motion:reduce){.glow{animation:none}}
+.cfdtg{margin:6px 0 2px}.cfdtg .dchip .dot{opacity:.3}.cfdtg .dchip.on .dot{opacity:1;box-shadow:none}
