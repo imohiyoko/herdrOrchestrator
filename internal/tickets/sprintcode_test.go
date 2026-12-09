@@ -14,6 +14,7 @@ func TestSprintCode(t *testing.T) {
 		{SprintSpec{Project: "ledger", Name: "x", Start: "2027-01-01"}, "ledger-2026W53", false}, // ISO 週の年は暦の年と違うことがある
 		{SprintSpec{Project: "ledger", Name: "x", Start: "2026-12-07", End: "2026-12-20"}, "ledger-20261207-14d", false},
 		{SprintSpec{Project: "ledger", Name: "x", Start: "2026-12-10", End: "2026-12-14"}, "ledger-20261210-5d", false}, // 週をまたぐ
+		{SprintSpec{Project: "ledger", Name: "x", Start: "2026-01-01", End: "2400-01-01"}, "ledger-20260101-136601d", false}, // 約 292 年を超えても日数がずれない
 		{SprintSpec{Project: "ledger", Name: "春の 開発 sprint"}, "ledger-sprint", false},
 		{SprintSpec{Project: "ledger", Name: "2026-W50 first"}, "ledger-2026-W50-first", false},
 		{SprintSpec{Project: "ledger", Name: "スプリント"}, "", true},

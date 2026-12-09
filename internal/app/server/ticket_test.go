@@ -218,7 +218,7 @@ func TestTicketLinkSprint(t *testing.T) {
 	if e != nil || sp.ID != "S-p-s" {
 		t.Fatalf("sprint.add: %+v %v", sp, e)
 	}
-	if _, e := callOp[ticket.SprintResult](t, env, app.Human(), "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "s"}); e == nil || !strings.Contains(e.Message, "既にあります") {
+	if _, e := callOp[ticket.SprintResult](t, env, app.Human(), "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "s"}); e == nil || !strings.Contains(e.Message, "既にあります") || e.Code != define.CodeFailedPrecondition {
 		t.Errorf("同じ ID: %v", e)
 	}
 	// agent も作れる(チケットの作成と同じ扱い。既定 allow)。開始日から ISO 週の ID になる
@@ -293,5 +293,30 @@ func TestTicketCommentReopen(t *testing.T) {
 	}
 	if r, e := callOp[ticket.ReopenResult](t, env, app.Human(), "ticket.reopen", ticket.ReopenReq{ID: "3"}); e != nil || !r.NotResolved {
 		t.Errorf("二度目: %+v %v", r, e)
+	}
+}
+
+func TestTicketSprintAddAgentDeny(t *testing.T) {
+	t.Setenv("HERDR_PANE_ID", "")
+	env := ticketFixture(t, "@agent:w1 cmd:ticket:sprint-add * = deny\n")
+	if _, e := callOp[ticket.SprintResult](t, env, app.Agent("w1"), "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "s"}); e == nil || e.Code != define.CodePermissionDenied {
+		t.Fatalf("deny: %v", e)
+	}
+	if q1(t, env, `SELECT COUNT(*) FROM sprints WHERE id='p-s'`) != "0" {
+		t.Fatal("deny なのにスプリントを作った")
+	}
+}
+
+func TestTicketSprintAddAgentAsk(t *testing.T) {
+	t.Setenv("HERDR_PANE_ID", "")
+	env := ticketFixture(t, "@agent:w1 cmd:ticket:sprint-add * = ask\n")
+	perms.Queue = func(op, target, rule, what string) (string, error) { return "Q-7", nil }
+	defer func() { perms.Queue = nil }()
+	res, e := callOp[ticket.SprintResult](t, env, app.Agent("w1"), "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "s"})
+	if e != nil || res.Pending == nil || res.Pending.ID != "Q-7" {
+		t.Fatalf("ask: %+v %v", res, e)
+	}
+	if q1(t, env, `SELECT COUNT(*) FROM sprints WHERE id='p-s'`) != "0" {
+		t.Fatal("ask なのにスプリントを作った")
 	}
 }
