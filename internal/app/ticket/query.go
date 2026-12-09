@@ -148,10 +148,15 @@ func ProxyPendingHuman(q rowfmt.Q) []rowfmt.Row {
 // 履歴の表が無い DB では、着手・閉じた時刻を NULL にして返す(呼び手が更新時刻で埋める)。
 func FlowRows(q rowfmt.Q, session string) []rowfmt.Row {
 	const base = "SELECT t.id, t.status, t.owner_agent, t.created_at, t.updated_at"
+	// 相関副問い合わせだとチケット数 × 2 回 task_events を引くので、status イベントを task_id ごとに 1 回で集計して結合する。
 	r, ok := q(base+`,
- (SELECT MIN(e.created_at) FROM main.task_events e WHERE e.herdr_session=? AND e.task_id=t.id AND e.kind='status' AND e.new NOT IN (__TODO_STATUSES__)) AS started_at,
- (SELECT MAX(e.created_at) FROM main.task_events e WHERE e.herdr_session=? AND e.task_id=t.id AND e.kind='status' AND e.new IN (__CLOSED_STATUSES__)) AS closed_at
- FROM tasks t`, session, session)
+ f.started_at AS started_at, f.closed_at AS closed_at
+ FROM tasks t LEFT JOIN (
+  SELECT e.task_id AS task_id,
+   MIN(CASE WHEN e.new NOT IN (__TODO_STATUSES__) THEN e.created_at END) AS started_at,
+   MAX(CASE WHEN e.new IN (__CLOSED_STATUSES__) THEN e.created_at END) AS closed_at
+  FROM main.task_events e WHERE e.herdr_session=? AND e.kind='status' GROUP BY e.task_id
+ ) f ON f.task_id=t.id`, session)
 	if ok {
 		return r
 	}
