@@ -2,7 +2,7 @@
 # run.sh から番号順に source される(前のファイルが作った状態は使わない)
 # --- チケットの読み取り(show / tree / labels / sprints / board / history / events)の使い方・文面・終了コード(期待値は消した bash 版の出力から作った。今はこれが約束)。project は trc / trc2 だけを使う
 trerr() { "$@" 2>&1; echo "rc=$?"; }
-trmask() { sed -E -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9:]{8}Z?/TS/g' -e 's/\b([ES])-[0-9]+\b/\1-N/g' -e 's/"sprint_id": ?[0-9]+/"sprint_id":N/g'; }
+trmask() { sed -E -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9:]{8}Z?/TS/g' -e 's/\bE-[0-9]+\b/E-N/g' -e 's/\bS-[A-Za-z0-9_]+-[A-Za-z0-9_-]+\b/S-N/g' -e 's/"sprint_id": ?"[^"]*"/"sprint_id":N/g'; }
 
 # ---- 使い方と引数の誤り
 eq "show: no id" "$(trerr $TB show)" $'tb: show <id>\n(tb help で使い方)\nrc=2'
@@ -14,8 +14,8 @@ eq "labels: unknown" "$(trerr $TB labels --bogus)" $'tb: labels: 不明な引数
 eq "sprints: bad state" "$(trerr $TB sprints --state x)" $'tb: state は planned / active / closed のどれか: x\n(tb help で使い方)\nrc=2'
 eq "sprints: unknown" "$(trerr $TB sprints --bogus)" $'tb: sprints: 不明な引数 --bogus\n(tb help で使い方)\nrc=2'
 eq "board: no arg" "$(trerr $TB board)" $'tb: board S-<n> | board -p <project>\n(tb help で使い方)\nrc=2'
-eq "board: bad sprint" "$(trerr $TB board S-x)" $'tb: スプリント ID は S-<番号> 形式: S-x\n(tb help で使い方)\nrc=2'
-eq "board: missing sprint" "$(trerr $TB board S-999999)" $'tb: スプリントが見つかりません: S-999999\nrc=1'
+eq "board: bad sprint" "$(trerr $TB board S-x)" $'tb: スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): S-x\n(tb help で使い方)\nrc=2'
+eq "board: missing sprint" "$(trerr $TB board S-trc-999999)" $'tb: スプリントが見つかりません: S-trc-999999\nrc=1'
 eq "board: no active" "$(trerr $TB board -p trc)" $'tb: project trc に active なスプリントがありません(tb sprints -p trc)\nrc=1'
 eq "history: no id" "$(trerr $TB history)" $'tb: history <id> [--json]\n(tb help で使い方)\nrc=2'
 eq "history: two ids" "$(trerr $TB history T-trc-001 T-trc-002)" $'tb: history <id> [--json]\n(tb help で使い方)\nrc=2'

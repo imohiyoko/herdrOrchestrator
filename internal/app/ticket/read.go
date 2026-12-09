@@ -69,7 +69,7 @@ type EventsReq struct {
 }
 
 var (
-	reSprint  = regexp.MustCompile(`^S-[0-9]+$`)
+	reSprint  = regexp.MustCompile(`^S-[A-Za-z0-9_]+-[A-Za-z0-9_-]+$`)
 	reEventID = regexp.MustCompile(`^E-([0-9]{1,18})$`)
 	reKind    = regexp.MustCompile(`^[a-z_]{1,32}$`)
 )
@@ -288,7 +288,7 @@ func board(db *store.DB, st tickets.StatusSet, in BoardReq) (string, error) {
 		}
 	}
 	if sid != "" && !reSprint.MatchString(sid) {
-		return "", badArg("スプリント ID は S-<番号> 形式: %s", sid)
+		return "", badArg("スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): %s", sid)
 	}
 	if sid == "" {
 		if in.Project == "" {
@@ -307,8 +307,9 @@ func board(db *store.DB, st tickets.StatusSet, in BoardReq) (string, error) {
 		return "", define.Errorf(define.CodeNotFound, "スプリントが見つかりません: %s", sid)
 	}
 	row := srows[0]
+	qa = append([]any{strings.TrimPrefix(sid, "S-")}, qa...) // sprint_id=? が先頭
 	q := `SELECT id, status, type, priority, COALESCE(owner_agent,'-') AS owner, points, labels, title FROM tasks
-            WHERE sprint_id=` + strings.TrimPrefix(sid, "S-") + where + ` ORDER BY ` + tickets.PriorityRank + `, id`
+            WHERE sprint_id=?` + where + ` ORDER BY ` + tickets.PriorityRank + `, id`
 	cols := boardCols(st)
 	ds, err := objs(db.DB, nil, "SELECT DISTINCT status FROM ("+q+") ORDER BY status", qa...)
 	if err != nil {

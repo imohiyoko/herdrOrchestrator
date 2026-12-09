@@ -34,7 +34,7 @@ var (
 	reLabel        = regexp.MustCompile(`^[^` + pySpaceCls + `,"']{1,40}$`)
 	reOwner        = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 	reShortTS      = regexp.MustCompile(`^(\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2})T(\p{Nd}{2}:\p{Nd}{2})(:\p{Nd}{2}(\.\p{Nd}+)?)?Z?$`)
-	reSprint       = regexp.MustCompile(`^S-[0-9]{1,9}$`)
+	reSprint       = regexp.MustCompile(`^S-[A-Za-z0-9_]+-[A-Za-z0-9_-]{1,60}$`)
 	reRefURL       = regexp.MustCompile(`^https?://[^` + pySpaceCls + `"'<>]{1,500}$`)
 	taskViews      = [][2]string{{"open", "未完了"}, {"closed", "閉じたもの"}, {"all", "すべて"}}
 	dueViews       = [][2]string{{"overdue", "期限切れ"}, {"soon", "期限間近"}}
@@ -728,7 +728,7 @@ func (s *Server) pageBoard(q *rq, c pageCtx) (string, string) {
 	proj, sid, label := runesN(c.one("project"), 100), c.one("sprint"), c.one("label")
 	var errs []string
 	if sid != "" && !reSprint.MatchString(sid) {
-		errs = append(errs, "スプリントは S-<番号> です")
+		errs = append(errs, "スプリントは S-<project>-<期間>(例 S-ledger-2026W50)です")
 		sid = ""
 	}
 	if label != "" && !reLabel.MatchString(label) {
@@ -771,9 +771,9 @@ func (s *Server) pageBoard(q *rq, c pageCtx) (string, string) {
 	}
 	sopts := ""
 	for _, x := range sprints {
-		id := strconv.FormatInt(intOf(x["id"]), 10)
-		sopts += `<option value="S-` + id + `"` + sel(cur != nil && intOf(x["id"]) == intOf(cur["id"]), " selected") + `>` +
-			`S-` + id + ` ` + ev(x["project"]) + ` / ` + ev(x["name"]) + ` [` + ev(x["state"]) + `]</option>`
+		id := pyStr(x["id"])
+		sopts += `<option value="S-` + E(id) + `"` + sel(cur != nil && id == pyStr(cur["id"]), " selected") + `>` +
+			`S-` + E(id) + ` ` + ev(x["project"]) + ` / ` + ev(x["name"]) + ` [` + ev(x["state"]) + `]</option>`
 	}
 	body += `<form method=get action="/board"><p>` +
 		`<label>PJ <select name=project>` + popts + `</select></label> ` +
@@ -789,9 +789,8 @@ func (s *Server) pageBoard(q *rq, c pageCtx) (string, string) {
 	if cur == nil {
 		body += "<p>表示するスプリントがありません(active なものが無いか、まだ作っていません)。手元で <code>tb sprint-add</code> / <code>tb sprint-start</code>。</p>"
 	} else {
-		cid := intOf(cur["id"])
-		cs := strconv.FormatInt(cid, 10)
-		body += `<h2>S-` + cs + ` ` + ev(cur["name"]) + ` <span class=note>[` + ev(cur["state"]) + `] ` + dash(cur["start_date"]) + ` 〜 ` + dash(cur["end_date"]) +
+		cid := pyStr(cur["id"])
+		body += `<h2>S-` + E(cid) + ` ` + ev(cur["name"]) + ` <span class=note>[` + ev(cur["state"]) + `] ` + dash(cur["start_date"]) + ` 〜 ` + dash(cur["end_date"]) +
 			`・` + ev(cur["project"]) + `</span></h2>`
 		if truthy(cur["goal"]) {
 			body += "<p>目標: " + ev(cur["goal"]) + "</p>"
@@ -810,7 +809,7 @@ func (s *Server) pageBoard(q *rq, c pageCtx) (string, string) {
 			return `<div class=card>` + tlink(t["id"]) + ` ` + priorityHTML(t["priority"]) + ` <span class=note>` + E(typ) + `</span>` + pts + `<br>` +
 				E(head(t["title"], titleMax)) + `<br><span class=note>` + E(orStr(truthyStr(t["owner_agent"]), "-")) + `</span> ` +
 				labelsHTML(t["labels"], func(l string) string {
-					return "/board?" + pyURLEncode([][2]string{{"sprint", "S-" + cs}, {"label", l}})
+					return "/board?" + pyURLEncode([][2]string{{"sprint", "S-" + cid}, {"label", l}})
 				}) + `</div>`
 		}
 		bcols := v.boardColumns()
@@ -840,7 +839,7 @@ func (s *Server) pageBoard(q *rq, c pageCtx) (string, string) {
 	}
 	var srows [][]string
 	for _, x := range sprints {
-		id := strconv.FormatInt(intOf(x["id"]), 10)
+		id := E(pyStr(x["id"]))
 		srows = append(srows, []string{`<a href="/board?sprint=S-` + id + `">S-` + id + `</a>`, ev(x["project"]), ev(x["name"]), ev(x["state"]),
 			dash(x["start_date"]) + ` 〜 ` + dash(x["end_date"]), fmt.Sprintf("%d / %d", intOf(x["done_n"]), intOf(x["n"])),
 			fmt.Sprintf("%d / %d", intOf(x["done_pts"]), intOf(x["pts"])), sprintOps(x, sprints, c.csrf)})

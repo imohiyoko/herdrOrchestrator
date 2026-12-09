@@ -6,7 +6,7 @@ _te_saved=$(declare -p HERDR_PANE_ID TB_STATUSES TB_LABELS TB_SYSTEM_LABELS 2>/d
 unset HERDR_PANE_ID
 export TB_STATUSES=$TMP/te-statuses.conf TB_LABELS=$TMP/te-labels.conf TB_SYSTEM_LABELS=$TMP/te-syslabels.conf; rm -f "$TB_STATUSES" "$TB_LABELS" "$TB_SYSTEM_LABELS"
 teerr() { "$@" 2>&1; echo "rc=$?"; }
-temask() { sed -E -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9:]{8}Z?/TS/g' -e 's/\bE-[0-9]+\b/E-N/g' -e 's/\bS-[0-9]+\b/S-N/g'; }
+temask() { sed -E -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9:]{8}Z?/TS/g' -e 's/\bE-[0-9]+\b/E-N/g' -e 's/\bS-[A-Za-z0-9_]+-[A-Za-z0-9_-]+\b/S-N/g'; }
 terow() { sqlite3 "$TB_DB" "SELECT id, status, title, type, priority, IFNULL(parent_id,'-'), IFNULL(owner_agent,'-'), IFNULL(session_id,'-'), IFNULL(account,'-'), labels, IFNULL(description,'-'), refs, IFNULL(due,'-'), IFNULL(sprint_id,'-') IS NOT '-', IFNULL(points,'-'), reported_at IS NULL FROM tasks WHERE id='$1';"; }
 
 # ---- add: 使い方
@@ -28,8 +28,8 @@ eq "add: ref with space" "$(teerr $TB add -p tec -t x --ref 'https://x.test/a b'
 eq "add: bad parent" "$(teerr $TB add -p tec -t x --parent x)" $'tb: タスク ID は T-<project>-NNN 形式: x\n(tb help で使い方)\nrc=2'
 eq "add: missing parent" "$(teerr $TB add -p tec -t x --parent T-tec-999)" $'tb: タスクが見つかりません: T-tec-999\nrc=1'
 eq "add: subtask needs a parent" "$(teerr $TB add -p tec -t x --type subtask)" $'tb: subtask には --parent が必要です\n(tb help で使い方)\nrc=2'
-eq "add: bad sprint" "$(teerr $TB add -p tec -t x --sprint 3)" $'tb: スプリント ID は S-<番号> 形式: 3\n(tb help で使い方)\nrc=2'
-eq "add: missing sprint" "$(teerr $TB add -p tec -t x --sprint S-999999)" $'tb: スプリントが見つかりません: S-999999\nrc=1'
+eq "add: bad sprint" "$(teerr $TB add -p tec -t x --sprint 3)" $'tb: スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): 3\n(tb help で使い方)\nrc=2'
+eq "add: missing sprint" "$(teerr $TB add -p tec -t x --sprint S-tec-999999)" $'tb: スプリントが見つかりません: S-tec-999999\nrc=1'
 eq "add: nothing written" "$(sqlite3 "$TB_DB" "SELECT COUNT(*) FROM tasks WHERE project='tec';")" $'0'
 
 # ---- add: 保存する値

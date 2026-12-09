@@ -5,9 +5,11 @@ package tickets
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/config"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
@@ -18,8 +20,9 @@ var LinkTypes = []string{"blocks", "relates", "duplicates"}
 
 var (
 	reID      = regexp.MustCompile(`^T-[A-Za-z0-9_]+-[0-9]{3,}$`)
-	reSprint  = regexp.MustCompile(`^S-[0-9]+$`)
+	reSprint  = regexp.MustCompile(`^S-[A-Za-z0-9_]+-[A-Za-z0-9_-]+$`) // S-<project>-<期間>(例 S-ledger-2026W50)
 	reProject = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+	reSlugOut = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 )
 
 // NeedID は tb の need_id(文言も同じ)。
@@ -33,7 +36,7 @@ func NeedID(id string) error {
 // NeedSprint は need_sprint。
 func NeedSprint(id string) error {
 	if !reSprint.MatchString(id) {
-		return invalid("スプリント ID は S-<番号> 形式: %s", id)
+		return invalid("スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): %s", id)
 	}
 	return nil
 }
@@ -131,26 +134,66 @@ type SprintSpec struct {
 	Project, Name, Start, End, Goal string
 }
 
-// SprintAdd はスプリントを作る(planned)。番号を返す。
-func SprintAdd(db *store.DB, sp SprintSpec, now string) (int64, error) {
+// SprintCode はスプリントの ID(S- を除いた <project>-<期間>)を決める。
+//   - 開始日があり、終わりが無いか同じ ISO 週の中: <project>-<ISO 年>W<週>(例 ledger-2026W50)
+//   - 開始日があり、それより長い: <project>-<開始日 YYYYMMDD>-<日数>d(例 ledger-20261207-14d)
+//   - 開始日が無い: <project>-<名前の英数字・_ ・- だけ残したもの>
+func SprintCode(sp SprintSpec) (string, error) {
+	if sp.Start != "" {
+		t, err := time.Parse("2006-01-02", sp.Start)
+		if err != nil {
+			return "", invalid("sprint-add: --start は YYYY-MM-DD の日付: %s", sp.Start)
+		}
+		if sp.End == "" {
+			y, w := t.ISOWeek()
+			return fmt.Sprintf("%s-%dW%02d", sp.Project, y, w), nil
+		}
+		e, err := time.Parse("2006-01-02", sp.End)
+		if err != nil {
+			return "", invalid("sprint-add: --end は YYYY-MM-DD の日付: %s", sp.End)
+		}
+		y, w := t.ISOWeek()
+		if ey, ew := e.ISOWeek(); ey == y && ew == w {
+			return fmt.Sprintf("%s-%dW%02d", sp.Project, y, w), nil
+		}
+		days := int(e.Sub(t).Hours()/24) + 1
+		return fmt.Sprintf("%s-%s-%dd", sp.Project, t.Format("20060102"), days), nil
+	}
+	slug := strings.Trim(reSlugOut.ReplaceAllString(strings.TrimSpace(sp.Name), "-"), "-_")
+	if slug == "" {
+		return "", invalid("sprint-add: 名前から ID を作れません(英数字を含む名前か --start が要ります): %s", sp.Name)
+	}
+	return sp.Project + "-" + slug, nil
+}
+
+// SprintAdd はスプリントを作る(planned)。ID(S-<project>-<期間>)を返す。同じ ID があれば断る。
+func SprintAdd(db *store.DB, sp SprintSpec, now string) (string, error) {
 	if sp.Project == "" {
-		return 0, invalid("sprint-add: -p <project> が必要です")
+		return "", invalid("sprint-add: -p <project> が必要です")
 	}
 	if err := NeedProject(sp.Project); err != nil {
-		return 0, err
+		return "", err
 	}
 	if strings.TrimFunc(sp.Name, config.IsSpace) == "" {
-		return 0, invalid("sprint-add: -n <名前> が必要です")
+		return "", invalid("sprint-add: -n <名前> が必要です")
 	}
 	if sp.Start != "" && sp.End != "" && sp.End < sp.Start {
-		return 0, invalid("sprint-add: --end は --start より後にする")
+		return "", invalid("sprint-add: --end は --start より後にする")
 	}
-	r, err := db.Exec(`INSERT INTO main.sprints (project, name, goal, start_date, end_date, created_at, herdr_session)
-		VALUES (?, ?, NULLIF(?,''), NULLIF(?,''), NULLIF(?,''), ?, ?)`, sp.Project, sp.Name, sp.Goal, sp.Start, sp.End, now, db.Session)
+	code, err := SprintCode(sp)
 	if err != nil {
-		return 0, err
+		return "", err
 	}
-	return r.LastInsertId()
+	// 同じ ID の同時作成は PRIMARY KEY が断る(下の INSERT が失敗する)。先に見るのは文面のため
+	var one int
+	if db.QueryRow(`SELECT 1 FROM sprints WHERE id=?`, code).Scan(&one) == nil {
+		return "", refuse("同じスプリントが既にあります: S-%s(期間か名前を変える)", code)
+	}
+	if _, err := db.Exec(`INSERT INTO main.sprints (id, project, name, goal, start_date, end_date, created_at, herdr_session)
+		VALUES (?, ?, ?, NULLIF(?,''), NULLIF(?,''), NULLIF(?,''), ?, ?)`, code, sp.Project, sp.Name, sp.Goal, sp.Start, sp.End, now, db.Session); err != nil {
+		return "", refuse("スプリントを作れませんでした(S-%s): %v", code, err)
+	}
+	return "S-" + code, nil
 }
 
 // SprintRow は sprint_row: スプリントの state と project。
@@ -158,7 +201,7 @@ func SprintRow(db *sql.DB, id string) (state, project string, err error) {
 	if err := NeedSprint(id); err != nil {
 		return "", "", err
 	}
-	err = db.QueryRow(`SELECT state, project FROM sprints WHERE id=`+strings.TrimPrefix(id, "S-")).Scan(&state, &project)
+	err = db.QueryRow(`SELECT state, project FROM sprints WHERE id=?`, strings.TrimPrefix(id, "S-")).Scan(&state, &project)
 	if err == sql.ErrNoRows {
 		return "", "", refuse("スプリントが見つかりません: %s", id)
 	}
@@ -175,8 +218,8 @@ func SprintStart(db *store.DB, id, now string) error {
 		return refuse("planned のスプリントだけ始められます(%s): %s", st, id)
 	}
 	r, err := db.Exec(`UPDATE main.sprints SET state='active', started_at=?
-		WHERE herdr_session=? AND id=`+strings.TrimPrefix(id, "S-")+` AND state='planned'
-		AND NOT EXISTS (SELECT 1 FROM sprints WHERE project=? AND state='active')`, now, db.Session, project)
+		WHERE herdr_session=? AND id=? AND state='planned'
+		AND NOT EXISTS (SELECT 1 FROM sprints WHERE project=? AND state='active')`, now, db.Session, strings.TrimPrefix(id, "S-"), project)
 	if err != nil {
 		return err
 	}
@@ -193,7 +236,7 @@ func SprintForTask(db *sql.DB, id, project string) (string, error) {
 	}
 	n := strings.TrimPrefix(id, "S-")
 	var st, p string
-	err := db.QueryRow(`SELECT state, project FROM sprints WHERE id=`+n).Scan(&st, &p)
+	err := db.QueryRow(`SELECT state, project FROM sprints WHERE id=?`, n).Scan(&st, &p)
 	if err == sql.ErrNoRows {
 		return "", refuse("スプリントが見つかりません: %s", id)
 	}
@@ -218,7 +261,7 @@ func SprintClose(db *store.DB, sts StatusSet, id, carry, now string) (int64, err
 	if st == "closed" {
 		return 0, refuse("すでに閉じています: %s", id)
 	}
-	to := "NULL"
+	to := ""
 	if carry != "" {
 		if carry == id {
 			return 0, invalid("sprint-close: 同じスプリントには移せません")
@@ -228,22 +271,20 @@ func SprintClose(db *store.DB, sts StatusSet, id, carry, now string) (int64, err
 		}
 	}
 	n := strings.TrimPrefix(id, "S-")
-	// 閉じる側・移す先が閉じていないことを書く時点で確かめる(並行した close と競っても二重に動かさない)
-	ok := "EXISTS (SELECT 1 FROM main.sprints WHERE herdr_session=?1 AND id=" + n + " AND state!='closed')"
-	if to != "NULL" {
-		ok += " AND EXISTS (SELECT 1 FROM main.sprints WHERE herdr_session=?1 AND id=" + to + " AND state!='closed')"
-	}
+	// 閉じる側・移す先が閉じていないことを書く時点で確かめる(並行した close と競っても二重に動かさない)。?3 = 閉じる側、?4 = 移す先(空ならバックログ)
+	ok := "EXISTS (SELECT 1 FROM main.sprints WHERE herdr_session=?1 AND id=?3 AND state!='closed')" +
+		" AND (?4='' OR EXISTS (SELECT 1 FROM main.sprints WHERE herdr_session=?1 AND id=?4 AND state!='closed'))"
 	ctx := context.Background()
 	db.RaceHook()
 	var moved, closed int64
 	if err := store.WriteTx(ctx, db.DB, func(conn *sql.Conn) error {
-		r, err := conn.ExecContext(ctx, "UPDATE main.tasks SET sprint_id="+to+", updated_at=?2 WHERE herdr_session=?1 AND sprint_id="+n+
-			" AND status NOT IN ("+sts.SQLList("done", "cancelled")+") AND "+ok, db.Session, now)
+		r, err := conn.ExecContext(ctx, "UPDATE main.tasks SET sprint_id=NULLIF(?4,''), updated_at=?2 WHERE herdr_session=?1 AND sprint_id=?3"+
+			" AND status NOT IN ("+sts.SQLList("done", "cancelled")+") AND "+ok, db.Session, now, n, to)
 		if err != nil {
 			return err
 		}
 		moved, _ = r.RowsAffected()
-		r, err = conn.ExecContext(ctx, "UPDATE main.sprints SET state='closed', closed_at=?2 WHERE herdr_session=?1 AND id="+n+" AND "+ok, db.Session, now)
+		r, err = conn.ExecContext(ctx, "UPDATE main.sprints SET state='closed', closed_at=?2 WHERE herdr_session=?1 AND id=?3 AND "+ok, db.Session, now, n, to)
 		if err != nil {
 			return err
 		}

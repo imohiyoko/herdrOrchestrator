@@ -441,7 +441,7 @@ func sprintOps(x row, sprints []row, csrf string) string {
 	if csrf == "" {
 		return "-"
 	}
-	id := "S-" + strconv.FormatInt(intOf(x["id"]), 10)
+	id := "S-" + pyStr(x["id"])
 	hid := `<input type=hidden name=csrf value="` + E(csrf) + `"><input type=hidden name=sprint value="` + id + `">`
 	switch x["state"] {
 	case "planned":
@@ -451,7 +451,7 @@ func sprintOps(x row, sprints []row, csrf string) string {
 		carry.WriteString(`<option value="">バックログへ</option>`)
 		for _, y := range sprints {
 			if y["state"] == "planned" && pyStr(y["project"]) == pyStr(x["project"]) {
-				cid := "S-" + strconv.FormatInt(intOf(y["id"]), 10)
+				cid := "S-" + pyStr(y["id"])
 				carry.WriteString(`<option value="` + cid + `">` + cid + ` へ</option>`)
 			}
 		}
@@ -492,7 +492,7 @@ func (s *Server) postSprint(q *rq, f form) (string, string, string, func(pageCtx
 	case "start", "close":
 		id := f["sprint"]
 		if !reSprint.MatchString(id) {
-			return "/board", "", "スプリントは S-<番号> です", render
+			return "/board", "", "スプリントは S-<project>-<期間>(例 S-ledger-2026W50)です", render
 		}
 		in := ticket.SprintReq{ID: id}
 		if c := f["carry"]; f["op"] == "close" && c != "" {

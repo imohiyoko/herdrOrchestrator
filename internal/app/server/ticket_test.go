@@ -215,8 +215,15 @@ func TestTicketLinkSprint(t *testing.T) {
 		t.Errorf("終了が開始より前: %v", e)
 	}
 	sp, e := callOp[ticket.SprintResult](t, env, app.Human(), "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "s"})
-	if e != nil || sp.ID == "" {
+	if e != nil || sp.ID != "S-p-s" {
 		t.Fatalf("sprint.add: %+v %v", sp, e)
+	}
+	if _, e := callOp[ticket.SprintResult](t, env, app.Human(), "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "s"}); e == nil || !strings.Contains(e.Message, "既にあります") {
+		t.Errorf("同じ ID: %v", e)
+	}
+	// agent も作れる(チケットの作成と同じ扱い。既定 allow)。開始日から ISO 週の ID になる
+	if wk, e := callOp[ticket.SprintResult](t, env, app.Agent("w1"), "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "2026-W50", Start: "2026-12-07", End: "2026-12-11"}); e != nil || wk.ID != "S-p-2026W50" {
+		t.Errorf("agent の sprint.add: %+v %v", wk, e)
 	}
 	if _, e := callOp[ticket.SprintResult](t, env, app.Human(), "ticket.sprint.start", ticket.SprintReq{ID: sp.ID}); e != nil {
 		t.Fatalf("start: %v", e)
@@ -225,7 +232,7 @@ func TestTicketLinkSprint(t *testing.T) {
 		t.Errorf("二度目の start: %v", e)
 	}
 	db, done, _ := env.DB()
-	db.Exec(`UPDATE main.tasks SET sprint_id=` + strings.TrimPrefix(sp.ID, "S-") + ` WHERE id IN ('T-p-001','T-p-002')`)
+	db.Exec(`UPDATE main.tasks SET sprint_id=? WHERE id IN ('T-p-001','T-p-002')`, strings.TrimPrefix(sp.ID, "S-"))
 	done()
 	if res, e := callOp[ticket.SprintResult](t, env, app.Human(), "ticket.sprint.close", ticket.SprintReq{ID: sp.ID}); e != nil || res.Moved != 2 {
 		t.Fatalf("close: %+v %v", res, e)

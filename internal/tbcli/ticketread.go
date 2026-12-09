@@ -36,7 +36,7 @@ func needProject(v string) error {
 
 func needSprint(v string) error {
 	if !reSprint.MatchString(v) {
-		return usage("スプリント ID は S-<番号> 形式: %s", v)
+		return usage("スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): %s", v)
 	}
 	return nil
 }

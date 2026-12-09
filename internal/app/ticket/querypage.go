@@ -203,7 +203,7 @@ func SprintRows(q rowfmt.Q, project string) []rowfmt.Row {
 }
 
 // SprintTasks はスプリント id のチケット(label が空でなければそのラベルのもの)を優先度の順に 300 件まで。
-func SprintTasks(q rowfmt.Q, id int64, label string) []rowfmt.Row {
+func SprintTasks(q rowfmt.Q, id string, label string) []rowfmt.Row {
 	r, _ := q("SELECT * FROM tasks WHERE sprint_id=? AND (?='' OR EXISTS (SELECT 1 FROM json_each(tasks.labels) WHERE value=?))"+
 		" ORDER BY CASE priority WHEN 'highest' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 WHEN 'low' THEN 4 ELSE 5 END, id"+
 		" LIMIT 300", id, label, label)

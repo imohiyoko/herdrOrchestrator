@@ -361,7 +361,7 @@ func Add(db *store.DB, st StatusSet, sp AddSpec, warn io.Writer, now string) (st
 	// ID は DB 全体で一意(採番は全セッションの行を見る。ここだけ herdr_session で絞らない)
 	cond := HierarchyOKSQL(sp.Type, sp.Parent, "")
 	if sid != "" {
-		cond += " AND EXISTS (SELECT 1 FROM sprints WHERE id=" + sid + " AND state!='closed')"
+		cond += " AND EXISTS (SELECT 1 FROM sprints WHERE id='" + sid + "' AND state!='closed')" // sid は SprintForTask が形を確かめた英数字・_・-
 	}
 	ctx := context.Background()
 	var id string
@@ -371,7 +371,7 @@ func Add(db *store.DB, st StatusSet, sp AddSpec, warn io.Writer, now string) (st
 		SELECT 'T-'||?1||'-'||printf('%03d', MAX(COALESCE(MAX(CAST(substr(id, length(?1)+4) AS INTEGER)),0),
 		         COALESCE((SELECT MAX(CAST(value AS INTEGER)) FROM main.tb_flags WHERE key='ticket-rm-max:'||?1),0))+1),
 		       ?1, ?2, ?3, NULLIF(?4,''), NULLIF(?5,''), NULLIF(?6,''), NULLIF(?7,''), ?8, ?9, ?10, NULLIF(?11,''), ?12, NULLIF(?13,''),
-		       CAST(NULLIF(?14,'') AS INTEGER), CAST(NULLIF(?15,'') AS INTEGER), ?16, ?16, ?17, NULLIF(?18,'')
+		       NULLIF(?14,''), CAST(NULLIF(?15,'') AS INTEGER), ?16, ?16, ?17, NULLIF(?18,'')
 		FROM main.tasks WHERE project=?1 HAVING `+cond,
 			sp.Project, sp.Title, st.Main("todo"), sp.Owner, sp.Session, sp.Account, sp.Parent, sp.Type, sp.Priority, StrArray(lj), sp.Desc, rj, sp.Due, sid, sp.Points, now, db.Session, sp.Team)
 		if err != nil {
@@ -527,8 +527,8 @@ func Update(db *store.DB, st StatusSet, id string, changes []Change, warn io.Wri
 			if err != nil {
 				return Updated{}, err
 			}
-			sets = append(sets, "sprint_id="+sn)
-			sguard = " AND EXISTS (SELECT 1 FROM sprints WHERE id=" + sn + " AND state!='closed')" // 書く時点でも閉じていない
+			sets = append(sets, "sprint_id='"+sn+"'")                                                // sn は SprintForTask が形を確かめた英数字・_・-
+			sguard = " AND EXISTS (SELECT 1 FROM sprints WHERE id='" + sn + "' AND state!='closed')" // 書く時点でも閉じていない
 		}
 	}
 	ftype, fparent := rtype, rparent.String
@@ -600,7 +600,7 @@ func Update(db *store.DB, st StatusSet, id string, changes []Change, warn io.Wri
 	if n != 1 {
 		if sguard != "" {
 			var one int
-			if db.QueryRow(`SELECT 1 FROM sprints WHERE id=`+strings.TrimPrefix(nsprint, "S-")+` AND state!='closed'`).Scan(&one) != nil {
+			if db.QueryRow(`SELECT 1 FROM sprints WHERE id=? AND state!='closed'`, strings.TrimPrefix(nsprint, "S-")).Scan(&one) != nil {
 				return Updated{}, invalid("閉じたスプリントには入れられません: %s", nsprint)
 			}
 		}

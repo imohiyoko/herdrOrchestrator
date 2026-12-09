@@ -372,7 +372,7 @@ func openDB() (*app.DB, error) {
 
 var (
 	reID     = regexp.MustCompile(`^T-[A-Za-z0-9_]+-[0-9]{3,}$`)
-	reSprint = regexp.MustCompile(`^S-[0-9]+$`)
+	reSprint = regexp.MustCompile(`^S-[A-Za-z0-9_]+-[A-Za-z0-9_-]+$`)
 	reDue    = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 	reDays   = regexp.MustCompile(`^[0-9]{1,4}$`)
 )

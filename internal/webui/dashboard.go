@@ -673,7 +673,7 @@ func (v *sv) dashSprints(o *dashOpts) []dashSprint {
 		o.sprint = ""
 		return out
 	}
-	n, _ := strconv.Atoi(strings.TrimPrefix(o.sprint, "S-"))
+	n := strings.TrimPrefix(o.sprint, "S-")
 	o.ids = map[string]bool{}
 	for _, id := range appticket.SprintTaskIDs(v.qChecked, n) {
 		o.ids[id] = true

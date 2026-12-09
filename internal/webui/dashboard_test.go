@@ -254,17 +254,17 @@ func TestDashboardHideBands(t *testing.T) {
 func TestDashboardSprint(t *testing.T) {
 	testDB(t, dashFixtureSQL+`
 INSERT INTO sprints (id, project, name, state, created_at, herdr_session) VALUES
- (3, 'p', 'march', 'active', '2026-03-01T00:00:00Z', 'default'),
- (4, 'p', 'april', 'planned', '2026-03-01T00:00:00Z', 'default');
-UPDATE tasks SET sprint_id=3 WHERE id IN ('T-p-1','T-p-2');`)
+ ('p-3', 'p', 'march', 'active', '2026-03-01T00:00:00Z', 'default'),
+ ('p-4', 'p', 'april', 'planned', '2026-03-01T00:00:00Z', 'default');
+UPDATE tasks SET sprint_id='p-3' WHERE id IN ('T-p-1','T-p-2');`)
 	dashNow(t)
 	s := &Server{}
 	q := &rq{name: "default"}
 	defer func() { q.v.close() }()
-	_, body := s.pageDashboard(q, pageCtx{csrf: "X", opts: &pageOpts{}, qs: map[string][]string{"sprint": {"S-3"}}})
+	_, body := s.pageDashboard(q, pageCtx{csrf: "X", opts: &pageOpts{}, qs: map[string][]string{"sprint": {"S-p-3"}}})
 	for _, x := range []string{
-		`<a class="dchip on" aria-current="true" href="/dashboard?days=30&amp;hl=blocked&amp;sprint=S-3">S-3 march</a>`,
-		`href="/dashboard?days=30&amp;hl=blocked&amp;sprint=S-4">S-4 april(planned)</a>`,
+		`<a class="dchip on" aria-current="true" href="/dashboard?days=30&amp;hl=blocked&amp;sprint=S-p-3">S-p-3 march</a>`,
+		`href="/dashboard?days=30&amp;hl=blocked&amp;sprint=S-p-4">S-p-4 april(planned)</a>`,
 		`<a class=dchip href="/dashboard?days=30&amp;hl=blocked">すべて</a>`,
 		`<span class=tlabel>未完了</span><span class=tval>1</span>`, `data-id="T-p-2"`, `✅ in_progress → done`,
 	} {
@@ -277,11 +277,11 @@ UPDATE tasks SET sprint_id=3 WHERE id IN ('T-p-1','T-p-2');`)
 			t.Errorf("スプリント外の %q が出る", x)
 		}
 	}
-	_, body = s.pageDashboard(q, pageCtx{opts: &pageOpts{}, qs: map[string][]string{"sprint": {"S-4"}}})
-	if !strings.Contains(body, "スプリント S-4 にはまだチケットがありません") {
+	_, body = s.pageDashboard(q, pageCtx{opts: &pageOpts{}, qs: map[string][]string{"sprint": {"S-p-4"}}})
+	if !strings.Contains(body, "スプリント S-p-4 にはまだチケットがありません") {
 		t.Errorf("空のスプリント: %s", body)
 	}
-	_, body = s.pageDashboard(q, pageCtx{opts: &pageOpts{}, qs: map[string][]string{"sprint": {"S-99"}}})
+	_, body = s.pageDashboard(q, pageCtx{opts: &pageOpts{}, qs: map[string][]string{"sprint": {"S-p-99"}}})
 	if !strings.Contains(body, `<span class=tlabel>未完了</span><span class=tval>3</span>`) {
 		t.Errorf("無いスプリントは絞らない")
 	}
