@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -239,6 +241,58 @@ func TestTicketLinkSprint(t *testing.T) {
 	}
 	if _, e := callOp[ticket.SprintResult](t, env, app.Human(), "ticket.sprint.close", ticket.SprintReq{ID: "S-x"}); e == nil || e.Code != define.CodeInvalidArgument {
 		t.Errorf("不正な ID: %v", e)
+	}
+}
+
+// 流れごとにスプリントを持つ: active は project・流れごとに 1 つ、tb add は labels と title から流れを決めて入れる。
+func TestTicketSprintPerFlow(t *testing.T) {
+	env := ticketFixture(t, "")
+	h := app.Human()
+	if err := os.WriteFile(filepath.Join(os.Getenv("TB_CONFIG_DIR"), "flows.conf"), []byte("label pj:alpha alpha\nlabel kind:review review\nlabel kind:dd dd\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(flow string) string {
+		r, e := callOp[ticket.SprintResult](t, env, h, "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "w", Start: "2026-12-07", End: "2026-12-11", Flow: flow})
+		if e != nil {
+			t.Fatalf("sprint.add %s: %v", flow, e)
+		}
+		if _, e := callOp[ticket.SprintResult](t, env, h, "ticket.sprint.start", ticket.SprintReq{ID: r.ID}); e != nil {
+			t.Fatalf("sprint.start %s: %v", r.ID, e)
+		}
+		return r.ID
+	}
+	rev, yon, oth := mk("review"), mk("alpha"), mk("other") // 同じ project に active が 3 つ並べる
+	if rev != "S-review-2026W50" || yon != "S-alpha-2026W50" || oth != "S-other-2026W50" {
+		t.Fatalf("ID: %s %s %s", rev, yon, oth)
+	}
+	if _, e := callOp[ticket.SprintResult](t, env, h, "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "w", Flow: "Bad Flow"}); e == nil || e.Code != define.CodeInvalidArgument {
+		t.Errorf("流れの形: %v", e)
+	}
+	// 同じ流れの 2 つ目は始められない
+	r2, e := callOp[ticket.SprintResult](t, env, h, "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "next", Flow: "review"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e := callOp[ticket.SprintResult](t, env, h, "ticket.sprint.start", ticket.SprintReq{ID: r2.ID}); e == nil || !strings.Contains(e.Message, "active") {
+		t.Errorf("同じ流れの 2 つ目の start: %v", e)
+	}
+	for i, c := range []struct {
+		labels []string
+		title  string
+		want   string
+	}{
+		{[]string{"pj:alpha"}, "x", yon},
+		{[]string{"kind:review"}, "x", rev},
+		{nil, "雑多", oth},
+		{[]string{"kind:dd"}, "dd の流れは active が無い", oth}, // 無ければ other へ
+	} {
+		r, e := callOp[ticket.AddResult](t, env, h, "ticket.add", ticket.AddReq{Project: "p", Title: c.title, Labels: c.labels})
+		if e != nil {
+			t.Fatalf("add %d: %v", i, e)
+		}
+		if got := q1(t, env, `SELECT 'S-'||sprint_id FROM tasks WHERE id=?`, r.ID); got != c.want {
+			t.Errorf("add %d(%v): sprint = %q, want %q", i, c.labels, got, c.want)
+		}
 	}
 }
 

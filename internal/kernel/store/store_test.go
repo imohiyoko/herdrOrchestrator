@@ -261,7 +261,7 @@ func TestSprintTextIDMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range ents {
-		if strings.HasPrefix(e.Name(), "034_") {
+		if strings.HasPrefix(e.Name(), "034_") || strings.HasPrefix(e.Name(), "035_") {
 			continue
 		}
 		b, _ := schemafs.FS.ReadFile(e.Name())

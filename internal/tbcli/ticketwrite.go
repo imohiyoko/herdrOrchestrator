@@ -125,7 +125,7 @@ func cmdUnlink(args []string, w, stderr io.Writer) error {
 	return nil
 }
 
-// cmdSprintAdd は tb sprint-add -p <project> -n <名前> [--start D] [--end D] [--goal G] → S-<n>。中身は ticket.sprint.add。
+// cmdSprintAdd は tb sprint-add -p <project> -n <名前> [--flow <流れ>] [--start D] [--end D] [--goal G] → S-<流れ>-<期間>。中身は ticket.sprint.add。
 func cmdSprintAdd(args []string, w, stderr io.Writer) error {
 	db, _, err := openWrite(stderr)
 	if err != nil {
@@ -147,6 +147,8 @@ func cmdSprintAdd(args []string, w, stderr io.Writer) error {
 			p = &in.End
 		case "--goal":
 			p = &in.Goal
+		case "--flow":
+			p = &in.Flow
 		default:
 			return usage("sprint-add: 不明な引数 %s", a)
 		}

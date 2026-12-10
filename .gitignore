@@ -36,3 +36,4 @@ taskboard/config/deadlines.conf
 dist/
 
 taskboard/config/nudge.conf
+taskboard/config/flows.conf

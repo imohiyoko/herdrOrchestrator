@@ -478,7 +478,7 @@ func cmdList(args []string, w, stderr io.Writer) error {
 				appticket.AddTo(&in.Parents, v)
 			case "--sprint":
 				if v != "backlog" && !reSprint.MatchString(v) {
-					return usage("スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): %s", v)
+					return usage("スプリント ID は S-<流れ>-<期間> 形式(例 S-review-2026W50): %s", v)
 				}
 				appticket.AddTo(&in.Sprints, v)
 			case "--due-within":

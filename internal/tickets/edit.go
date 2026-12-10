@@ -339,14 +339,26 @@ func Add(db *store.DB, st StatusSet, sp AddSpec, warn io.Writer, now string) (st
 	}
 	sid := ""
 	if sp.Sprint == "" {
-		// 指定が無ければ、その project の active なスプリントに入れる(無ければバックログ)。外すときは --sprint backlog
-		err := db.DB.QueryRow(`SELECT id FROM sprints WHERE project=? AND state='active' LIMIT 1`, sp.Project).Scan(&sid)
-		if err == nil {
+		// 指定が無ければ、labels と title から流れを決め、その project のその流れの active なスプリントに入れる。
+		// 無ければ other の active、それも無ければバックログ。外すときは --sprint backlog
+		labs, err := LabelsJSON(sp.Labels) // カンマ区切りをほどいた形
+		if err != nil {
+			return "", err
+		}
+		for _, fl := range []string{FlowFor(LoadFlowRules(), labs, sp.Title), FlowOther} {
+			s, err := ActiveSprint(db.DB, sp.Project, fl)
+			if err != nil {
+				return "", err
+			}
+			if s != "" {
+				sid = s
+				break
+			}
+		}
+		if sid != "" {
 			if err := NeedSprint("S-" + sid); err != nil { // 下で SQL に埋めるので形を確かめる
 				return "", err
 			}
-		} else if err != sql.ErrNoRows {
-			return "", err
 		}
 	} else if sp.Sprint != "backlog" {
 		var err error
