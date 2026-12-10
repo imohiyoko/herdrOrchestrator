@@ -39,7 +39,7 @@ func NeedID(id string) error {
 // NeedSprint は need_sprint。
 func NeedSprint(id string) error {
 	if !reSprint.MatchString(id) {
-		return invalid("スプリント ID は S-<流れ>-<期間> 形式(例 S-review-2026W50): %s", id)
+		return invalid("スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): %s", id)
 	}
 	return nil
 }
@@ -313,7 +313,10 @@ func SprintStart(db *store.DB, id, now string) error {
 		return err
 	}
 	if n, _ := r.RowsAffected(); n != 1 {
-		return refuse("project %s の流れ %s には active なスプリントがあります(先に tb sprint-close)", project, flow)
+		if flow != FlowOther {
+			return refuse("project %s の流れ %s には active なスプリントがあります(先に tb sprint-close)", project, flow)
+		}
+		return refuse("project %s には active なスプリントがあります(先に tb sprint-close)", project)
 	}
 	return nil
 }

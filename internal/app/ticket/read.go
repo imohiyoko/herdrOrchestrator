@@ -238,9 +238,9 @@ func sprints(db *store.DB, st tickets.StatusSet, in SprintsReq) (string, error) 
 		qa = append(qa, in.State)
 	}
 	cancelled, done := st.SQLList("cancelled"), st.SQLList("done")
-	q := `SELECT 'S-'||s.id AS id, s.state, s.project, s.flow, s.name, s.start_date, s.end_date, s.goal,
+	q := `SELECT 'S-'||s.id AS id, s.state, s.project, s.name, s.start_date, s.end_date, s.goal,
               COALESCE(SUM(t.id IS NOT NULL AND t.status NOT IN (` + cancelled + `)),0) AS tasks, SUM(t.status IN (` + done + `)) AS done,
-              COALESCE(SUM(CASE WHEN t.status NOT IN (` + cancelled + `) THEN t.points END),0) AS points, COALESCE(SUM(CASE WHEN t.status IN (` + done + `) THEN t.points END),0) AS done_points
+              COALESCE(SUM(CASE WHEN t.status NOT IN (` + cancelled + `) THEN t.points END),0) AS points, COALESCE(SUM(CASE WHEN t.status IN (` + done + `) THEN t.points END),0) AS done_points, s.flow
             FROM sprints s LEFT JOIN tasks t ON t.sprint_id=s.id WHERE (` + where + `)
             GROUP BY s.id ORDER BY s.project, s.flow, CASE s.state WHEN 'active' THEN 1 WHEN 'planned' THEN 2 ELSE 3 END, s.created_at, s.id`
 	var b strings.Builder
@@ -257,8 +257,8 @@ func sprints(db *store.DB, st tickets.StatusSet, in SprintsReq) (string, error) 
 		compact(&b, os)
 		return b.String(), nil
 	}
-	err := tsv(&b, db.DB, `SELECT id, state, project, flow, name, COALESCE(start_date,'-')||'..'||COALESCE(end_date,'-'),
-         COALESCE(done,0)||'/'||tasks, done_points||'/'||points FROM (`+q+`)`, qa...)
+	err := tsv(&b, db.DB, `SELECT id, state, project, name, COALESCE(start_date,'-')||'..'||COALESCE(end_date,'-'),
+         COALESCE(done,0)||'/'||tasks, done_points||'/'||points, flow FROM (`+q+`)`, qa...)
 	return b.String(), err
 }
 
@@ -288,7 +288,7 @@ func board(db *store.DB, st tickets.StatusSet, in BoardReq) (string, error) {
 		}
 	}
 	if sid != "" && !reSprint.MatchString(sid) {
-		return "", badArg("スプリント ID は S-<流れ>-<期間> 形式(例 S-review-2026W50): %s", sid)
+		return "", badArg("スプリント ID は S-<project>-<期間> 形式(例 S-ledger-2026W50): %s", sid)
 	}
 	if sid == "" {
 		if in.Project == "" {
