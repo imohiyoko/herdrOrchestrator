@@ -135,7 +135,7 @@ func Unlink(db *store.DB, from, typ, to string) error {
 // SprintSpec は新しいスプリント(開始・終了は YYYY-MM-DD か空。形は呼ぶ側が確かめる)。
 type SprintSpec struct {
 	Project, Name, Start, End, Goal string
-	Flow                            string // 流れ(空なら other)。ID の頭になる
+	Flow                            string // 流れ(空なら other)。指定すると ID は <project>-<流れ>-<期間>
 }
 
 // FlowOther は振り分けが決まらないときの流れ。新しい流れは sprint-add --flow で作ってよい。
@@ -197,13 +197,13 @@ func FlowFor(rules []FlowRule, labels []string, title string) string {
 	return FlowOther
 }
 
-// SprintCode はスプリントの ID(S- を除いた <流れ>-<期間>。流れを省くと <project>-<期間>)を決める。
-//   - 開始日があり、終わりが無いか同じ ISO 週の中: <流れ>-<ISO 年>W<週>(例 review-2026W50)
-//   - 開始日があり、それより長い: <流れ>-<開始日 YYYYMMDD>-<日数>d(例 review-20261207-14d)
-//   - 開始日が無い: <流れ>-<名前の英数字・_ ・- だけ残したもの>
+// SprintCode はスプリントの ID(S- を除いた <project>-<流れ>-<期間>。流れを省くと <project>-<期間>)を決める。
+//   - 開始日があり、終わりが無いか同じ ISO 週の中: <project>-<流れ>-<ISO 年>W<週>(例 web-review-2026W50)
+//   - 開始日があり、それより長い: <project>-<流れ>-<開始日 YYYYMMDD>-<日数>d(例 web-review-20261207-14d)
+//   - 開始日が無い: <project>-<流れ>-<名前の英数字・_ ・- だけ残したもの>
 func SprintCode(sp SprintSpec) (string, error) {
 	if sp.Flow != "" {
-		sp.Project = sp.Flow // ID の頭は流れ(流れが無いときだけ project)
+		sp.Project = sp.Project + "-" + sp.Flow // 流れを指定したら <project>-<流れ>(別 project の同じ流れ・期間と ID が衝突しない)
 	}
 	if sp.Start != "" {
 		t, err := time.Parse("2006-01-02", sp.Start)
@@ -251,7 +251,7 @@ func SprintAdd(db *store.DB, sp SprintSpec, now string) (string, error) {
 			return "", err
 		}
 	}
-	code, err := SprintCode(sp) // 流れを指定したら ID の頭は流れ、省くと project(従来どおり)
+	code, err := SprintCode(sp) // 流れを指定したら ID は <project>-<流れ>、流れを省くと <project>(従来どおり)
 	if err != nil {
 		return "", err
 	}

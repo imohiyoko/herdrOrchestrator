@@ -262,7 +262,7 @@ func TestTicketSprintPerFlow(t *testing.T) {
 		return r.ID
 	}
 	rev, yon, oth := mk("review"), mk("alpha"), mk("other") // 同じ project に active が 3 つ並べる
-	if rev != "S-review-2026W50" || yon != "S-alpha-2026W50" || oth != "S-other-2026W50" {
+	if rev != "S-p-review-2026W50" || yon != "S-p-alpha-2026W50" || oth != "S-p-other-2026W50" {
 		t.Fatalf("ID: %s %s %s", rev, yon, oth)
 	}
 	if _, e := callOp[ticket.SprintResult](t, env, h, "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "w", Flow: "Bad Flow"}); e == nil || e.Code != define.CodeInvalidArgument {
@@ -293,6 +293,35 @@ func TestTicketSprintPerFlow(t *testing.T) {
 		if got := q1(t, env, `SELECT 'S-'||sprint_id FROM tasks WHERE id=?`, r.ID); got != c.want {
 			t.Errorf("add %d(%v): sprint = %q, want %q", i, c.labels, got, c.want)
 		}
+	}
+}
+
+// 流れ付きのスプリント操作も agent の方針に従う: deny は拒否(PermissionDenied・何も作らない)、ask は承認待ち(実行されず状態が変わらない)。
+func TestTicketSprintFlowPolicy(t *testing.T) {
+	t.Setenv("HERDR_PANE_ID", "")
+	env := ticketFixture(t, "@agent:w1 cmd:ticket:sprint-add * = deny\n@agent:w2 cmd:ticket:sprint-start * = ask\n")
+	add := ticket.SprintAddReq{Project: "p", Name: "w", Start: "2026-12-07", End: "2026-12-11", Flow: "review"}
+	if _, e := callOp[ticket.SprintResult](t, env, app.Agent("w1"), "ticket.sprint.add", add); e == nil || e.Code != define.CodePermissionDenied {
+		t.Fatalf("deny: %v", e)
+	}
+	if q1(t, env, `SELECT COUNT(*) FROM sprints WHERE flow='review'`) != "0" {
+		t.Fatal("deny なのにスプリントを作った")
+	}
+	r, e := callOp[ticket.SprintResult](t, env, app.Human(), "ticket.sprint.add", add)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var queued []string
+	perms.Queue = func(op, target, rule, what string) (string, error) {
+		queued = append(queued, op+" "+what)
+		return "Q-7", nil
+	}
+	defer func() { perms.Queue = nil }()
+	if res, e := callOp[ticket.SprintResult](t, env, app.Agent("w2"), "ticket.sprint.start", ticket.SprintReq{ID: r.ID}); e != nil || res.Pending == nil || res.Pending.ID != "Q-7" || len(queued) != 1 {
+		t.Fatalf("ask: %+v %v %v", res, e, queued)
+	}
+	if q1(t, env, `SELECT state FROM sprints WHERE id=?`, strings.TrimPrefix(r.ID, "S-")) != "planned" {
+		t.Fatal("ask なのに始めた")
 	}
 }
 
