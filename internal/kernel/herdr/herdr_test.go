@@ -58,3 +58,38 @@ func TestCallContext(t *testing.T) {
 		t.Error("期限を過ぎた ctx で herdr を起動した")
 	}
 }
+
+// tmux の上で動かすとき(HERDR_BIN が herdr-tmux か HERDR_MUX=tmux)だけ、tmux のプロセスを pane を持つ側として扱う。
+func TestIsMuxProcess(t *testing.T) {
+	t.Setenv("HERDR_MUX", "")
+	t.Setenv("HERDR_BIN", "")
+	if !IsMuxProcess("herdr") || IsMuxProcess("tmux: server") || IsMuxProcess("tmux") {
+		t.Errorf("herdr のとき")
+	}
+	t.Setenv("HERDR_BIN", "/x/lib/mux/herdr-tmux")
+	if Mux() != "tmux" || !IsMuxProcess("tmux: server") || !IsMuxProcess("tmux") || !IsMuxProcess("herdr") || IsMuxProcess("zsh") {
+		t.Errorf("HERDR_BIN=herdr-tmux のとき")
+	}
+	t.Setenv("HERDR_BIN", "")
+	t.Setenv("HERDR_MUX", "tmux")
+	if Mux() != "tmux" {
+		t.Errorf("HERDR_MUX=tmux のとき")
+	}
+}
+
+// 子に渡す herdr の実体: 相対パスは絶対パスに、名前だけはそのまま。
+func TestBinEnv(t *testing.T) {
+	t.Setenv("HERDR_BIN", "")
+	if BinEnv() != "" {
+		t.Errorf("未設定")
+	}
+	t.Setenv("HERDR_BIN", "herdr")
+	if BinEnv() != "HERDR_BIN=herdr" {
+		t.Errorf("名前だけ: %s", BinEnv())
+	}
+	t.Setenv("HERDR_BIN", filepath.Join("lib", "mux", "herdr-tmux"))
+	want, _ := filepath.Abs(filepath.Join("lib", "mux", "herdr-tmux"))
+	if BinEnv() != "HERDR_BIN="+want {
+		t.Errorf("相対パス: %s", BinEnv())
+	}
+}

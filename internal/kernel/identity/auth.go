@@ -109,7 +109,7 @@ func (p *procs) ancestors(me int) map[int]bool {
 
 func (p *procs) insideHerdr(me int, anc map[int]bool) bool {
 	for q := range anc {
-		if p.comm[q] == "herdr" {
+		if herdr.IsMuxProcess(p.comm[q]) {
 			return true
 		}
 	}
@@ -118,7 +118,7 @@ func (p *procs) insideHerdr(me int, anc map[int]bool) bool {
 		return false
 	}
 	for _, q := range p.onTTY(mt) {
-		if p.comm[p.ppid[q]] == "herdr" {
+		if herdr.IsMuxProcess(p.comm[p.ppid[q]]) {
 			return true
 		}
 	}

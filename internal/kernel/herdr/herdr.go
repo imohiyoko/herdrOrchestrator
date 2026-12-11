@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -17,6 +19,41 @@ func Bin() string {
 		return b
 	}
 	return "herdr"
+}
+
+// Mux は herdr の代わりに使っている端末の多重化ソフト。HERDR_MUX=tmux か、HERDR_BIN が lib/mux/herdr-tmux なら "tmux"、
+// それ以外は "herdr"(internal/mux/tmux。tmux の上で herdr の CLI を真似る)。
+func Mux() string {
+	if os.Getenv("HERDR_MUX") == "tmux" || strings.HasPrefix(filepath.Base(Bin()), "herdr-tmux") {
+		return "tmux"
+	}
+	return "herdr"
+}
+
+// IsMuxProcess は、ps の comm が pane を持つ多重化ソフトのプロセスか(呼び出し元の確かめで「herdr の中か」を見るのに使う)。
+// herdr は常に。tmux は Mux() が tmux のときだけ(人がふだん使う tmux の中を agent の中と取り違えないため)。
+func IsMuxProcess(comm string) bool {
+	if comm == "herdr" {
+		return true
+	}
+	return Mux() == "tmux" && (comm == "tmux" || strings.HasPrefix(comm, "tmux:"))
+}
+
+// BinEnv は子プロセスに herdr の実体を引き継ぐ環境変数(HERDR_BIN=...)。指定されていなければ ""。
+// tmux の互換層が agent の pane に渡すのに使う(pane の中の tb も同じ実体を呼ぶように)。
+func BinEnv() string {
+	b := os.Getenv("HERDR_BIN")
+	if b == "" {
+		return ""
+	}
+	// lib/mux/herdr-tmux のような相対パスは、子の cwd(別のディレクトリ)では見つからないので絶対パスにする。
+	// PATH から探す名前だけのもの(herdr)はそのまま
+	if strings.ContainsRune(b, filepath.Separator) || strings.ContainsRune(b, '/') {
+		if a, err := filepath.Abs(b); err == nil {
+			b = a
+		}
+	}
+	return "HERDR_BIN=" + b
 }
 
 // callTimeout は herdr の 1 回の呼び出しの上限(HERDR_CALL_TIMEOUT_SEC、既定 60 秒)。

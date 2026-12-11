@@ -10,6 +10,7 @@ import (
 
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/store"
+	"github.com/imohiyoko/herdrorchestrator/internal/mux/tmux"
 	"github.com/imohiyoko/herdrorchestrator/internal/sched"
 	"github.com/imohiyoko/herdrorchestrator/internal/tbcli"
 	"github.com/imohiyoko/herdrorchestrator/internal/version"
@@ -25,6 +26,7 @@ commands:
   tb <cmd>     tb のコマンド(tb --commands で一覧)。ふつうは taskboard/bin/tb から呼ぶ
   sched show <job>  scheduler のジョブの実際に効く設定(JSON。scheduler/bin/show.sh が渡す)
   webui serve  Web UI(ふつうは webui/bin/serve.sh から呼ぶ)
+  mux tmux <herdr のコマンド>  herdr の代わりに tmux を使う互換層(HERDR_BIN=lib/mux/herdr-tmux から呼ぶ)
   help        この一覧を出す
 `
 
@@ -49,6 +51,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return webui.Serve(stdout, stderr)
 		}
 		fmt.Fprint(stderr, "使い方: herdrctl webui serve\n")
+		return 2
+	case "mux":
+		if len(args) >= 2 && args[1] == "tmux" {
+			return tmux.Run(args[2:], stdout, stderr)
+		}
+		fmt.Fprint(stderr, "使い方: herdrctl mux tmux <herdr のコマンド>\n")
 		return 2
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)

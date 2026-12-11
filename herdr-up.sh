@@ -9,18 +9,23 @@
 #   先頭付近に `# session: <名前>` を書くと、そのプリセット専用の herdr セッション(別 server)で動く。
 #   書かなければ default セッション
 # 作成後は別ターミナルで `herdr` を実行して接続する(セッション指定時は herdr --session <名前>)
+# herdr の代わりに tmux を使うときは HERDR_MUX=tmux(または HERDR_BIN=lib/mux/herdr-tmux)。接続は lib/mux/herdr-tmux attach
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# herdr の実体(HERDR_BIN > HERDR_MUX=tmux なら tmux の互換層 > PATH の herdr)
+if [[ -n ${HERDR_BIN:-} ]]; then HERDR=$HERDR_BIN
+elif [[ ${HERDR_MUX:-} == tmux ]]; then HERDR=$DIR/lib/mux/herdr-tmux; export HERDR_BIN=$HERDR
+else HERDR=herdr; fi
 CWD="${HERDR_UP_CWD:-$PWD}"
 
 # server が止まっていれば headless で起動する
 ensure_server() {
-  herdr workspace list >/dev/null 2>&1 && return
-  nohup herdr ${session:+--session "$session"} server >/dev/null 2>&1 &
+  "$HERDR" workspace list >/dev/null 2>&1 && return
+  nohup "$HERDR" ${session:+--session "$session"} server >/dev/null 2>&1 &
   local i
   for i in $(seq 1 20); do
-    herdr workspace list >/dev/null 2>&1 && return
+    "$HERDR" workspace list >/dev/null 2>&1 && return
     sleep 1
   done
   echo "herdr server が起動しません" >&2; exit 1
@@ -32,8 +37,8 @@ start_agent() {
   local -a extra=()
   [[ -n $model ]] && extra=(-- --model "$model")
   for i in 1 2 3; do
-    if herdr agent start "$name" --kind claude --pane "$pane" ${extra[@]+"${extra[@]}"} >/dev/null 2>&1; then
-      [[ -n "$prompt" ]] && herdr agent prompt "$name" "$prompt" >/dev/null
+    if "$HERDR" agent start "$name" --kind claude --pane "$pane" ${extra[@]+"${extra[@]}"} >/dev/null 2>&1; then
+      [[ -n "$prompt" ]] && "$HERDR" agent prompt "$name" "$prompt" >/dev/null
       echo "  agent: $name${model:+ (model: $model)}"; return
     fi
     sleep 3
@@ -42,7 +47,7 @@ start_agent() {
 }
 
 workspace_exists() {
-  herdr workspace list | jq -e --arg l "$1" '.result.workspaces[] | select(.label==$l)' >/dev/null
+  "$HERDR" workspace list | jq -e --arg l "$1" '.result.workspaces[] | select(.label==$l)' >/dev/null
 }
 
 # label count prompts dir models: workspace を作り、ペインを count 個に分割して agent を並べる
@@ -57,13 +62,13 @@ make_workspace() {
   [[ -d $dir ]] || { echo "skip: $label (no such dir: $dir)" >&2; return; }
   echo "workspace: $label (agents: $count, cwd: $dir)"
   local panes=()
-  panes+=("$(herdr workspace create --cwd "$dir" --label "$label" --no-focus | jq -r '.result.root_pane.pane_id')")
+  panes+=("$("$HERDR" workspace create --cwd "$dir" --label "$label" --no-focus | jq -r '.result.root_pane.pane_id')")
   # 右 → 下 → 右下 の順に分割して 2x2 (5個目以降は右端を下へ)
   for ((i = 1; i < count; i++)); do
     case $i in
-      1) p=$(herdr pane split "${panes[0]}" --direction right --no-focus | jq -r '.result.pane.pane_id') ;;
-      2) p=$(herdr pane split "${panes[0]}" --direction down --no-focus | jq -r '.result.pane.pane_id') ;;
-      *) p=$(herdr pane split "${panes[1]}" --direction down --no-focus | jq -r '.result.pane.pane_id') ;;
+      1) p=$("$HERDR" pane split "${panes[0]}" --direction right --no-focus | jq -r '.result.pane.pane_id') ;;
+      2) p=$("$HERDR" pane split "${panes[0]}" --direction down --no-focus | jq -r '.result.pane.pane_id') ;;
+      *) p=$("$HERDR" pane split "${panes[1]}" --direction down --no-focus | jq -r '.result.pane.pane_id') ;;
     esac
     panes+=("$p")
   done
