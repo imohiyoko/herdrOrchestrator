@@ -47,32 +47,6 @@ func TestSessionOf(t *testing.T) {
 	}
 }
 
-// lock は持ち主が動いている間は消されず、持ち主がいなくなったものだけ取り直せる。
-func TestLockPane(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
-	t.Setenv("HERDR_TMUX_SOCKET", "/x/sock")
-	m := &Mux{Session: "s"}
-	unlock, err := m.lockPane("%1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	matches, _ := filepath.Glob(filepath.Join(os.TempDir(), "herdr-tmux-*.lock"))
-	if len(matches) != 1 || lockStale(matches[0]) {
-		t.Fatalf("自分の lock: %v", matches)
-	}
-	unlock()
-	// 持ち主のいない lock(存在しない pid)は取り直せる
-	os.WriteFile(matches[0], []byte("999999999"), 0o600)
-	if !lockStale(matches[0]) {
-		t.Errorf("持ち主のいない lock を古いとみなさない")
-	}
-	if unlock, err := m.lockPane("%1"); err != nil {
-		t.Errorf("取り直し: %v", err)
-	} else {
-		unlock()
-	}
-}
-
 // clearStatusEnv は状態を推し量る正規表現の上書きを外す(使う人の環境の設定を受け継がない)。
 func clearStatusEnv(t *testing.T) {
 	for _, k := range []string{"HERDR_TMUX_WORKING_RE", "HERDR_TMUX_BLOCKED_RE", "HERDR_TMUX_READY_RE"} {
@@ -190,8 +164,14 @@ done
 	if _, raw, rc := call("agent", "prompt", "w1", "work 1\nline 2"); rc != 0 {
 		t.Fatalf("agent prompt: %s", raw)
 	}
-	waitFor("working", func() bool { v, _, _ := call("agent", "get", "w1"); return get(v, "result", "agent", "agent_status") == "working" })
-	waitFor("idle", func() bool { v, _, _ := call("agent", "get", "w1"); return get(v, "result", "agent", "agent_status") == "idle" })
+	waitFor("working", func() bool {
+		v, _, _ := call("agent", "get", "w1")
+		return get(v, "result", "agent", "agent_status") == "working"
+	})
+	waitFor("idle", func() bool {
+		v, _, _ := call("agent", "get", "w1")
+		return get(v, "result", "agent", "agent_status") == "idle"
+	})
 
 	// 同じ pane への送信が重なっても、どちらの本文も 1 回ずつ届く
 	done := make(chan int, 2)

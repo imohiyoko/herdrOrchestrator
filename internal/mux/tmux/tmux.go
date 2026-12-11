@@ -26,7 +26,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
@@ -774,54 +773,11 @@ func (m *Mux) agentPrompt(target, msg string) int {
 
 var reLockKey = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 
-// lockPane は pane ごとの排他(一時ディレクトリの .lock を O_EXCL で作り、持ち主の pid を書く)。
-// 持ち主のプロセスがもういない lock だけを、止まった呼び出しの残りとして消す(送信中の lock は時間では消さない)。
-// 30 秒待っても取れなければ失敗。
+// lockPane は pane ごとの排他。一時ディレクトリの .lock に OS のファイルロック(flock)を掛ける。
+// ロックはプロセスが終われば OS が外すので、止まった呼び出しの残りを消す処理は要らない(lock_unix.go)。
 func (m *Mux) lockPane(id string) (func(), error) {
 	key := reLockKey.ReplaceAllString(strings.Join(m.socketArgs(), "_")+"_"+id, "-")
-	path := filepath.Join(os.TempDir(), "herdr-tmux-"+key+".lock")
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil {
-			fmt.Fprint(f, os.Getpid())
-			f.Close()
-			return func() { os.Remove(path) }, nil
-		}
-		if !os.IsExist(err) {
-			return nil, err
-		}
-		if lockStale(path) {
-			os.Remove(path)
-			continue
-		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("pane %s への送信が混み合っています(%s)", id, path)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
-// lockStale は lock の持ち主がもういないか。pid を書く前の作りかけ(空)は、少し古くなるまで持ち主がいるとみなす。
-func lockStale(path string) bool {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil {
-		st, e := os.Stat(path)
-		return e == nil && time.Since(st.ModTime()) > 5*time.Second
-	}
-	return !processAlive(pid)
-}
-
-func processAlive(pid int) bool {
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	return p.Signal(syscall.Signal(0)) == nil
+	return lockFile(filepath.Join(os.TempDir(), "herdr-tmux-"+key+".lock"), 30*time.Second)
 }
 
 // pasteDelay は貼り付けから Enter までの間(HERDR_TMUX_PASTE_DELAY_MS、既定 150ms)。早すぎると貼り付けの途中で送られる。
