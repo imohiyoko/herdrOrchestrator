@@ -773,11 +773,19 @@ func (m *Mux) agentPrompt(target, msg string) int {
 
 var reLockKey = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 
-// lockPane は pane ごとの排他。一時ディレクトリの .lock に OS のファイルロック(flock)を掛ける。
+// lockPane は pane ごとの排他。tmux サーバの socket の隣の .lock に OS のファイルロック(flock)を掛ける。
+// 置き場所を socket から決めるので、TMPDIR などが違うプロセスどうしでも同じ pane なら同じ lock になる。
 // ロックはプロセスが終われば OS が外すので、止まった呼び出しの残りを消す処理は要らない(lock_unix.go)。
 func (m *Mux) lockPane(id string) (func(), error) {
-	key := reLockKey.ReplaceAllString(strings.Join(m.socketArgs(), "_")+"_"+id, "-")
-	return lockFile(filepath.Join(os.TempDir(), "herdr-tmux-"+key+".lock"), 30*time.Second)
+	sock, err := m.tmux(nil, "display-message", "-p", "#{socket_path}")
+	if err != nil {
+		return nil, err
+	}
+	sock = strings.TrimSpace(sock)
+	if sock == "" {
+		return nil, fmt.Errorf("tmux の socket の場所が分かりません")
+	}
+	return lockFile(sock+".herdr-"+reLockKey.ReplaceAllString(id, "-")+".lock", 30*time.Second)
 }
 
 // pasteDelay は貼り付けから Enter までの間(HERDR_TMUX_PASTE_DELAY_MS、既定 150ms)。早すぎると貼り付けの途中で送られる。

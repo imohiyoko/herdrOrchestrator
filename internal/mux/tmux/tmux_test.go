@@ -189,6 +189,11 @@ done
 		return strings.Count(scr, "got: para-A") == 1 && strings.Count(scr, "got: para-B") == 1
 	})
 
+	// lock は TMPDIR ではなく tmux の socket の隣に置く(TMPDIR の違うプロセスどうしでも同じ lock になる)
+	if ls, _ := filepath.Glob(sock + ".herdr-*.lock"); len(ls) != 1 {
+		t.Errorf("socket の隣の lock: %v", ls)
+	}
+
 	// 改名先が別の動いている agent の名前なら断る
 	if _, raw, rc := call("agent", "start", "w2", "--kind", "claude", "--pane", p2); rc != 0 {
 		t.Fatalf("agent start w2: %s", raw)
