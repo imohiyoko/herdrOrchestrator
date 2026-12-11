@@ -58,3 +58,21 @@ func TestCallContext(t *testing.T) {
 		t.Error("期限を過ぎた ctx で herdr を起動した")
 	}
 }
+
+// tmux の上で動かすとき(HERDR_BIN が herdr-tmux か HERDR_MUX=tmux)だけ、tmux のプロセスを pane を持つ側として扱う。
+func TestIsMuxProcess(t *testing.T) {
+	t.Setenv("HERDR_MUX", "")
+	t.Setenv("HERDR_BIN", "")
+	if !IsMuxProcess("herdr") || IsMuxProcess("tmux: server") || IsMuxProcess("tmux") {
+		t.Errorf("herdr のとき")
+	}
+	t.Setenv("HERDR_BIN", "/x/lib/mux/herdr-tmux")
+	if Mux() != "tmux" || !IsMuxProcess("tmux: server") || !IsMuxProcess("tmux") || !IsMuxProcess("herdr") || IsMuxProcess("zsh") {
+		t.Errorf("HERDR_BIN=herdr-tmux のとき")
+	}
+	t.Setenv("HERDR_BIN", "")
+	t.Setenv("HERDR_MUX", "tmux")
+	if Mux() != "tmux" {
+		t.Errorf("HERDR_MUX=tmux のとき")
+	}
+}

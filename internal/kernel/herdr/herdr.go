@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -17,6 +19,24 @@ func Bin() string {
 		return b
 	}
 	return "herdr"
+}
+
+// Mux は herdr の代わりに使っている端末の多重化ソフト。HERDR_MUX=tmux か、HERDR_BIN が lib/mux/herdr-tmux なら "tmux"、
+// それ以外は "herdr"(internal/mux/tmux。tmux の上で herdr の CLI を真似る)。
+func Mux() string {
+	if os.Getenv("HERDR_MUX") == "tmux" || strings.HasPrefix(filepath.Base(Bin()), "herdr-tmux") {
+		return "tmux"
+	}
+	return "herdr"
+}
+
+// IsMuxProcess は、ps の comm が pane を持つ多重化ソフトのプロセスか(呼び出し元の確かめで「herdr の中か」を見るのに使う)。
+// herdr は常に。tmux は Mux() が tmux のときだけ(人がふだん使う tmux の中を agent の中と取り違えないため)。
+func IsMuxProcess(comm string) bool {
+	if comm == "herdr" {
+		return true
+	}
+	return Mux() == "tmux" && (comm == "tmux" || strings.HasPrefix(comm, "tmux:"))
 }
 
 // callTimeout は herdr の 1 回の呼び出しの上限(HERDR_CALL_TIMEOUT_SEC、既定 60 秒)。

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# herdr の代わりに tmux を使う(HERDR_BIN にこのファイルを指定する)。中身は herdrctl mux tmux。
+# herdrctl は TB_HERDRCTL > PATH の herdrctl(taskboard/bin/tb と同じ)。
+exec "${TB_HERDRCTL:-herdrctl}" mux tmux "$@"
