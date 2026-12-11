@@ -35,7 +35,8 @@ import (
 // 画面から状態を推し量る既定の正規表現(Claude Code の表示)。
 const (
 	defWorkingRE = `(?i)(esc to interrupt|ctrl\+c to interrupt)`
-	defBlockedRE = `(?i)(do you want to |would you like to |\bwaiting for (your )?(approval|permission)\b|❯ 1\. yes)`
+	// 確認のメニュー(❯ 1. Yes)か、許可を求める決まった文だけ。agent が会話で書いた「〜しますか」で blocked にしない
+	defBlockedRE = `(?i)(❯\s*1\.\s*yes\b|do you want to (proceed|make this edit|create|allow)\b)`
 	defReadyRE   = `(?m)(\? for shortcuts|^\s*[│|]?\s*>\s|^\s*❯\s*$)`
 )
 
@@ -484,6 +485,19 @@ func (m *Mux) capture(id string, n int) (string, error) {
 	return strings.Join(ls, "\n"), nil
 }
 
+// visible は今見えている画面の末尾 n 行(状態を推し量る用。履歴に流れた古い表示で working などと取り違えない)。
+func (m *Mux) visible(id string, n int) (string, error) {
+	out, err := m.tmux(nil, "capture-pane", "-p", "-J", "-t", id)
+	if err != nil {
+		return "", err
+	}
+	ls := strings.Split(strings.TrimRight(out, "\n \t"), "\n")
+	if len(ls) > n {
+		ls = ls[len(ls)-n:]
+	}
+	return strings.Join(ls, "\n"), nil
+}
+
 func reFromEnv(name, def string) *regexp.Regexp {
 	if s := os.Getenv(name); s != "" {
 		if r, err := regexp.Compile(s); err == nil {
@@ -511,7 +525,7 @@ func (m *Mux) agentInfo(p pane, withReady bool) map[string]any {
 		a["name"] = p.Agent
 	}
 	st, ready := "unknown", false
-	if scr, err := m.capture(p.ID, statusLines); err == nil {
+	if scr, err := m.visible(p.ID, statusLines); err == nil {
 		st, ready = Status(scr)
 	}
 	a["agent_status"] = st

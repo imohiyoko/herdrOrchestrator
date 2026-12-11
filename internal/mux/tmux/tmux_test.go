@@ -22,6 +22,7 @@ func TestStatus(t *testing.T) {
 		{"Do you want to proceed?\n❯ 1. Yes\n  2. No", "blocked", false},
 		{"╭───╮\n│ > │\n╰───╯\n  ? for shortcuts", "idle", true},
 		{"", "idle", false},
+		{"Do you want to refactor this too?", "idle", false}, // 会話の中の問いかけは blocked にしない
 	} {
 		if st, r := Status(c.screen); st != c.want || r != c.ready {
 			t.Errorf("Status(%q) = %s %v, want %s %v", c.screen, st, r, c.want, c.ready)

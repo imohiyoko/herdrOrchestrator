@@ -34,8 +34,8 @@ lib/mux/herdr-tmux attach                   # 作った agent を見る(tmux -L 
 
 ## herdr と違うところ
 
-- **agent の状態は画面の文字から推し量る。** herdr は agent の状態を自分で見分けるが、tmux は知らない。画面の末尾 40 行に
-  `esc to interrupt` があれば working、`Do you want to …` などの確認があれば blocked、それ以外は idle とする(Claude Code の表示)。
+- **agent の状態は画面の文字から推し量る。** herdr は agent の状態を自分で見分けるが、tmux は知らない。今見えている画面の末尾 40 行に
+  `esc to interrupt` があれば working、確認のメニュー(`❯ 1. Yes`)か `Do you want to proceed?` などの許可の文があれば blocked、それ以外は idle とする(Claude Code の表示)。
   ほかの agent や表示の変化には `HERDR_TMUX_WORKING_RE` / `HERDR_TMUX_BLOCKED_RE` / `HERDR_TMUX_READY_RE`(Go の正規表現)で合わせる
 - `pane process-info` の `foreground_processes` は空(tmux から pid が取れない)。`tb herdr close` は ps で見るシェルの子孫で、pane で何か動いているかを確かめる
 - 呼び出し元の確かめ(ADR 0007)は herdr と同じ: `HERDR_PANE_ID` の pane の最初のプロセスが祖先にいるか。`HERDR_PANE_ID` を消して人のふりをしても、
