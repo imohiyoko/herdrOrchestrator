@@ -37,6 +37,7 @@ type SprintAddReq struct {
 	Start   string `api:"start,optional"`
 	End     string `api:"end,optional"`
 	Goal    string `api:"goal,optional"`
+	Flow    string `api:"flow,optional"` // 流れ(英小文字・数字・-。例 review / other)。空なら other
 }
 
 // SprintReq は ticket.sprint.start / ticket.sprint.close の入力。Carry は close で未完了のタスクを移す先(空ならバックログ)。
@@ -136,7 +137,7 @@ func linkOps(env *app.Env) []app.Op {
 		}),
 		func(ctx context.Context, in SprintAddReq) (SprintResult, error) {
 			return withWriter(env, who(ctx), false, func(w *writer) (SprintResult, error) {
-				n, err := tickets.SprintAdd(w.db, tickets.SprintSpec{Project: in.Project, Name: in.Name, Start: in.Start, End: in.End, Goal: in.Goal}, w.now)
+				n, err := tickets.SprintAdd(w.db, tickets.SprintSpec{Project: in.Project, Name: in.Name, Start: in.Start, End: in.End, Goal: in.Goal, Flow: in.Flow}, w.now)
 				return SprintResult{ID: n}, err
 			})
 		},

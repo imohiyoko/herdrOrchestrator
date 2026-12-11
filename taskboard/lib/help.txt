@@ -16,8 +16,8 @@ tb reminder scan [-p project] [--within N(既定 1)]   期限切れ(overdue)・�
   別名(古い名前): tb due-scan 
 tb link <from> blocks|relates|duplicates <to>   blocks なら to は from が done になるまで claim できない
 tb unlink <from> <種類> <to>
-tb sprint-add -p <project> -n <名前> [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--goal G]   → S-<project>-<期間>(planned。例 S-ledger-2026W50。終了日が無いか開始日と同じ ISO 週なら ISO 週、長ければ <開始日>-<日数>d、開始日が無ければ名前から)
-tb sprint-start S-n                 planned → active(1 つの project で active は 1 つ)
+tb sprint-add -p <project> -n <名前> [--flow <流れ>] [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--goal G]   → S-<project>-<期間>(planned。--flow 付きは S-<project>-<流れ>-<期間>。流れ=英小文字・数字・-(例 review)、省くと other で ID は project 接頭辞のまま。例 S-web-review-2026W50。終了日が無いか開始日と同じ ISO 週なら ISO 週、長ければ <開始日>-<日数>d、開始日が無ければ名前から)
+tb sprint-start S-n                 planned → active(1 つの project・1 つの流れで active は 1 つ)
 tb sprint-close S-n [--carry S-m]   閉じる。終わっていないタスクは S-m(省略時はバックログ)へ
 tb sprints [-p project] [--state planned|active|closed] [--json]   件数・完了・ポイント(cancelled は件数・ポイントに数えない)
 tb board [S-n | -p project] [-l ラベル] [--json]   状態ごとの列(-p だけならその project の active なスプリント。列は分類の順)

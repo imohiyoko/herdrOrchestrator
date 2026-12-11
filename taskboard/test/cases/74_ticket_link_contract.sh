@@ -81,7 +81,7 @@ eq "sprint-close: twice" "$(tlerr $TB sprint-close "S-$s1" | tlsp)" $'tb: すで
 eq "sprint-close: carry into closed" "$(tlerr $TB sprint-close "S-$s3" --carry "S-$s1" | tlsp)" $'tb: 閉じたスプリントには入れられません: S-1st\n(tb help で使い方)\nrc=2'
 eq "sprint-close: backlog" "$(tlerr $TB sprint-close "S-$s2" | tlsp)" $'S-2nd closed(未完了 1 件を バックログ へ)\nrc=0'
 eq "sprint-close: empty" "$(tlerr $TB sprint-close "S-$s3" | tlsp)" $'S-3rd closed(未完了 0 件を バックログ へ)\nrc=0'
-eq "sprint-close: sprints" "$($TB sprints -p tlc | tlsp)" $'S-1st\tclosed\ttlc\t一番目\t2026-11-01..2026-11-01\t1/1\t0/0\nS-2nd\tclosed\ttlc\tsecond\t-..-\t0/0\t0/0\nS-3rd\tclosed\ttlc\tthird\t-..-\t0/0\t0/0'
+eq "sprint-close: sprints" "$($TB sprints -p tlc | tlsp)" $'S-1st\tclosed\ttlc\t一番目\t2026-11-01..2026-11-01\t1/1\t0/0\tother\nS-2nd\tclosed\ttlc\tsecond\t-..-\t0/0\t0/0\tother\nS-3rd\tclosed\ttlc\tthird\t-..-\t0/0\t0/0\tother'
 eq "sprint-close: task history" "$($TB history "$a" | tlmask | tlsp)" $'E-N\tTS\tT-tlc-001\tcreated\t-\ttodo\thuman\t-\nE-N\tTS\tT-tlc-001\tlink\t-\tblocks T-tlc-002\thuman\t-\nE-N\tTS\tT-tlc-001\tlink\t-\trelates T-tlc-003\thuman\t-\nE-N\tTS\tT-tlc-001\tlink\t-\tduplicated_by T-tlc2-001\thuman\t-\nE-N\tTS\tT-tlc-001\tlink\t-\trelates T-tlc-002\tw1\t-\nE-N\tTS\tT-tlc-001\tunlink\tblocks T-tlc-002\t-\thuman\t-\nE-N\tTS\tT-tlc-001\tunlink\trelates T-tlc-003\t-\tw1\t-\nE-N\tTS\tT-tlc-001\tpoints\t-\t2\thuman\t-\nE-N\tTS\tT-tlc-001\tsprint\t-\tS-1st\thuman\t-\nE-N\tTS\tT-tlc-001\tsprint\tS-1st\tS-2nd\thuman\t-\nE-N\tTS\tT-tlc-001\tsprint\tS-2nd\t-\thuman\t-'
 eq "sprint-close: done stays" "$($TB history "$b" --json | jq -r 'select(.kind=="sprint") | .new' | tlsp)" $'S-1st'
 

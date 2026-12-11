@@ -35,3 +35,54 @@ func TestNeedSprint(t *testing.T) {
 		}
 	}
 }
+
+func TestFlowFor(t *testing.T) {
+	rules := ParseFlowRules("# 注釈\nlabel pj:alpha alpha\nlabel pj:a2 alpha\nlabel kind:x beta\ntitle Zed gamma\nlabel bad Bad_Flow\nbroken line\n")
+	if len(rules) != 4 {
+		t.Fatalf("rules = %v", rules)
+	}
+	for _, c := range []struct {
+		labels []string
+		title  string
+		want   string
+	}{
+		{[]string{"kind:x", "pj:alpha"}, "x", "alpha"}, // ラベルの順ではなく、規則を先に書いた行が勝つ
+		{[]string{"pj:a2"}, "x", "alpha"},
+		{[]string{"kind:x"}, "x", "beta"},
+		{nil, "ZED の検知を直す", "gamma"},
+		{[]string{"src:slack"}, "雑談", "other"},
+		{[]string{"bad"}, "", "other"},
+		{nil, "", "other"},
+	} {
+		if got := FlowFor(rules, c.labels, c.title); got != c.want {
+			t.Errorf("FlowFor(%v, %q) = %q, want %q", c.labels, c.title, got, c.want)
+		}
+	}
+	if FlowFor(nil, []string{"pj:alpha"}, "Zed") != "other" {
+		t.Error("規則が無いのに other でない")
+	}
+}
+
+func TestSprintCodeFlow(t *testing.T) {
+	got, err := SprintCode(SprintSpec{Project: "ledger", Flow: "gamma-delta", Name: "x", Start: "2026-12-07"})
+	if err != nil || got != "ledger-gamma-delta-2026W50" {
+		t.Errorf("SprintCode = %q, %v", got, err)
+	}
+	if err := NeedSprint("S-" + got); err != nil {
+		t.Errorf("NeedSprint: %v", err)
+	}
+	// 2 project・同じ流れ・同じ期間でも ID が衝突しない。流れを省くと従来どおり <project>-<期間>
+	a, _ := SprintCode(SprintSpec{Project: "p1", Flow: "alpha", Name: "x", Start: "2026-12-07"})
+	b, _ := SprintCode(SprintSpec{Project: "p2", Flow: "alpha", Name: "x", Start: "2026-12-07"})
+	if a == b || a != "p1-alpha-2026W50" {
+		t.Errorf("流れ付きの ID が project で分かれない: %q %q", a, b)
+	}
+	if n, _ := SprintCode(SprintSpec{Project: "p1", Name: "x", Start: "2026-12-07"}); n != "p1-2026W50" {
+		t.Errorf("流れ省略の ID = %q", n)
+	}
+	for _, f := range []string{"Review", "a b", "-x", "x-", ""} {
+		if NeedFlow(f) == nil {
+			t.Errorf("NeedFlow(%q) が通った", f)
+		}
+	}
+}

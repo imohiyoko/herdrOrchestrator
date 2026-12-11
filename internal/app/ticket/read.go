@@ -240,9 +240,9 @@ func sprints(db *store.DB, st tickets.StatusSet, in SprintsReq) (string, error) 
 	cancelled, done := st.SQLList("cancelled"), st.SQLList("done")
 	q := `SELECT 'S-'||s.id AS id, s.state, s.project, s.name, s.start_date, s.end_date, s.goal,
               COALESCE(SUM(t.id IS NOT NULL AND t.status NOT IN (` + cancelled + `)),0) AS tasks, SUM(t.status IN (` + done + `)) AS done,
-              COALESCE(SUM(CASE WHEN t.status NOT IN (` + cancelled + `) THEN t.points END),0) AS points, COALESCE(SUM(CASE WHEN t.status IN (` + done + `) THEN t.points END),0) AS done_points
+              COALESCE(SUM(CASE WHEN t.status NOT IN (` + cancelled + `) THEN t.points END),0) AS points, COALESCE(SUM(CASE WHEN t.status IN (` + done + `) THEN t.points END),0) AS done_points, s.flow
             FROM sprints s LEFT JOIN tasks t ON t.sprint_id=s.id WHERE (` + where + `)
-            GROUP BY s.id ORDER BY s.project, CASE s.state WHEN 'active' THEN 1 WHEN 'planned' THEN 2 ELSE 3 END, s.created_at, s.id`
+            GROUP BY s.id ORDER BY s.project, s.flow, CASE s.state WHEN 'active' THEN 1 WHEN 'planned' THEN 2 ELSE 3 END, s.created_at, s.id`
 	var b strings.Builder
 	if in.JSON {
 		os, err := objs(db.DB, nil, q, qa...)
@@ -258,7 +258,7 @@ func sprints(db *store.DB, st tickets.StatusSet, in SprintsReq) (string, error) 
 		return b.String(), nil
 	}
 	err := tsv(&b, db.DB, `SELECT id, state, project, name, COALESCE(start_date,'-')||'..'||COALESCE(end_date,'-'),
-         COALESCE(done,0)||'/'||tasks, done_points||'/'||points FROM (`+q+`)`, qa...)
+         COALESCE(done,0)||'/'||tasks, done_points||'/'||points, flow FROM (`+q+`)`, qa...)
 	return b.String(), err
 }
 
@@ -294,7 +294,7 @@ func board(db *store.DB, st tickets.StatusSet, in BoardReq) (string, error) {
 		if in.Project == "" {
 			return "", badArg("board S-<n> | board -p <project>")
 		}
-		_ = db.DB.QueryRow("SELECT 'S-'||id FROM sprints WHERE project=? AND state='active'", in.Project).Scan(&sid)
+		_ = db.DB.QueryRow("SELECT 'S-'||id FROM sprints WHERE project=? AND state='active' ORDER BY flow='other', flow, id LIMIT 1", in.Project).Scan(&sid)
 		if sid == "" {
 			return "", define.Errorf(define.CodeFailedPrecondition, "project %s に active なスプリントがありません(tb sprints -p %s)", in.Project, in.Project)
 		}

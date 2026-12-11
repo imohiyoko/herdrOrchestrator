@@ -1,0 +1,6 @@
+# tb add が流れ(スプリントの束)を決める規則。flows.conf にコピーして使う(flows.conf 自体は公開しない。.gitignore 済み)。
+# 1 行 1 規則: label <ラベル> <流れ> / title <題に含まれる語(大文字小文字は区別しない)> <流れ>
+# 上の行ほど優先。どれにも合わなければ other。流れは英小文字・数字・- だけ。
+label pj:alpha alpha
+label kind:review review
+title zed beta
