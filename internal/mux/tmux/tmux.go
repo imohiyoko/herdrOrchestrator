@@ -1,8 +1,8 @@
 // Package tmux は herdr の代わりに tmux を使うための互換層(herdrctl mux tmux)。
 //
-// herdrOrchestrator の部品は herdr を HERDR_BIN の CLI として呼ぶ(Go は internal/kernel/herdr、bash は $HERDR_BIN)。
+// herdrOrchestrator の部品は herdr を CLI として呼ぶ(Go は internal/kernel/herdr、bash も同じ環境変数で実体を決める)。
 // この層は、部品が使う herdr のコマンドだけを同じ引数・同じ JSON の形で受け、tmux の操作に置き換える。
-// HERDR_BIN を lib/mux/herdr-tmux(herdrctl mux tmux を呼ぶだけ)にすれば、部品を変えずに tmux の上で動く。
+// herdr の実体を lib/mux/herdr-tmux(herdrctl mux tmux を呼ぶだけ)にすれば、部品を変えずに tmux の上で動く。
 //
 // 対応:
 //   - herdr のセッション → tmux のサーバ(socket は -L herdr-<セッション名>。HERDR_TMUX_SOCKET で -S に変える)
@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/imohiyoko/herdrorchestrator/internal/kernel/env"
+	kherdr "github.com/imohiyoko/herdrorchestrator/internal/kernel/herdr"
 )
 
 // 画面から状態を推し量る既定の正規表現(Claude Code の表示)。
@@ -46,7 +47,7 @@ const statusLines = 40
 
 const usage = `usage: herdrctl mux tmux [--session <名前>] <herdr のコマンド>
 
-herdr の CLI の一部を tmux の上で真似る(HERDR_BIN=lib/mux/herdr-tmux で使う)。
+herdr の CLI の一部を tmux の上で真似る(herdr の実体を lib/mux/herdr-tmux にして使う。docs/mux-tmux.md)。
   workspace list | create --cwd D --label L [--no-focus] | close <ID>
   pane list --workspace W | split <PANE> --direction right|down|left|up [--cwd D] [--no-focus]
        close <PANE> | process-info --pane <PANE>
@@ -603,7 +604,7 @@ func shellQuote(s string) string {
 var reKind = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // agentStart は pane を agent に置き換える(tmux respawn-pane)。agent が終わったら pane はシェルに戻る。
-// pane の環境に HERDR_PANE_ID(この pane)・HERDR_SESSION・HERDR_MUX=tmux・HERDR_BIN を入れ、tb が呼び出し元を確かめられるようにする。
+// pane の環境に HERDR_PANE_ID(この pane)・HERDR_SESSION・HERDR_MUX=tmux・herdr の実体を入れ、tb が呼び出し元を確かめられるようにする。
 func (m *Mux) agentStart(args []string) int {
 	f, pos, err := flags(args)
 	if err != nil {
@@ -645,8 +646,8 @@ func (m *Mux) agentStart(args []string) int {
 	script := cmd + `; ` + shellQuote(tmuxBin()) + ` set-option -p -t "$TMUX_PANE" @herdr_exited 1 2>/dev/null; exec "${SHELL:-/bin/sh}" -l`
 	a := []string{"respawn-pane", "-k", "-t", id, "-c", strings.TrimSpace(cwd),
 		"-e", "HERDR_PANE_ID=" + id, "-e", "HERDR_SESSION=" + m.Session, "-e", "HERDR_MUX=tmux"}
-	if b := os.Getenv("HERDR_BIN"); b != "" {
-		a = append(a, "-e", "HERDR_BIN="+b)
+	if b := kherdr.BinEnv(); b != "" {
+		a = append(a, "-e", b)
 	}
 	if s := os.Getenv("HERDR_TMUX_SOCKET"); s != "" {
 		a = append(a, "-e", "HERDR_TMUX_SOCKET="+s)

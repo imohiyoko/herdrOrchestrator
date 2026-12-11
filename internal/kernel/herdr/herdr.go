@@ -39,6 +39,15 @@ func IsMuxProcess(comm string) bool {
 	return Mux() == "tmux" && (comm == "tmux" || strings.HasPrefix(comm, "tmux:"))
 }
 
+// BinEnv は子プロセスに herdr の実体を引き継ぐ環境変数(HERDR_BIN=...)。指定されていなければ ""。
+// tmux の互換層が agent の pane に渡すのに使う(pane の中の tb も同じ実体を呼ぶように)。
+func BinEnv() string {
+	if b := os.Getenv("HERDR_BIN"); b != "" {
+		return "HERDR_BIN=" + b
+	}
+	return ""
+}
+
 // callTimeout は herdr の 1 回の呼び出しの上限(HERDR_CALL_TIMEOUT_SEC、既定 60 秒)。
 // herdr が応答しなくても、呼び出し(tb のコマンドや Web UI の操作)が戻らなくならないようにする。超えたら子プロセスを止めて失敗にする。
 func callTimeout() time.Duration {
