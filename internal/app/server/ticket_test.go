@@ -273,7 +273,7 @@ func TestTicketSprintPerFlow(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e := callOp[ticket.SprintResult](t, env, h, "ticket.sprint.start", ticket.SprintReq{ID: r2.ID}); e == nil || !strings.Contains(e.Message, "active") {
+	if _, e := callOp[ticket.SprintResult](t, env, h, "ticket.sprint.start", ticket.SprintReq{ID: r2.ID}); e == nil || e.Code != define.CodeFailedPrecondition || !strings.Contains(e.Message, "active") {
 		t.Errorf("同じ流れの 2 つ目の start: %v", e)
 	}
 	for i, c := range []struct {
