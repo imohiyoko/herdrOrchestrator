@@ -258,10 +258,23 @@ func SprintAdd(db *store.DB, sp SprintSpec, now string) (string, error) {
 	if sp.Flow == "" {
 		sp.Flow = FlowOther
 	}
-	// 同じ ID の同時作成は PRIMARY KEY が断る(下の INSERT が失敗する)。先に見るのは文面のため
-	var one int
-	if db.QueryRow(`SELECT 1 FROM sprints WHERE id=?`, code).Scan(&one) == nil {
-		return "", refuse("同じスプリントが既にあります: S-%s(期間か名前を変える)", code)
+	// 同じ ID の同時作成は PRIMARY KEY が断る(下の INSERT が失敗する)。先に見るのは文面のため。
+	// 既にある ID が別の流れのもの(例: 流れなしの名前 review-2026W50 と、流れ review の 2026W50)なら、
+	// 既にある方はそのままにして、新しい方に -2, -3 ... を付けて分ける。同じ流れなら同じスプリントなので断る
+	base := code
+	for n := 2; ; n++ {
+		var have string
+		err := db.QueryRow(`SELECT flow FROM sprints WHERE id=?`, code).Scan(&have)
+		if err == sql.ErrNoRows {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if have == sp.Flow {
+			return "", refuse("同じスプリントが既にあります: S-%s(期間か名前を変える)", code)
+		}
+		code = fmt.Sprintf("%s-%d", base, n)
 	}
 	if _, err := db.Exec(`INSERT INTO main.sprints (id, project, name, goal, start_date, end_date, created_at, herdr_session, flow)
 		VALUES (?, ?, ?, NULLIF(?,''), NULLIF(?,''), NULLIF(?,''), ?, ?, ?)`, code, sp.Project, sp.Name, sp.Goal, sp.Start, sp.End, now, db.Session, sp.Flow); err != nil {

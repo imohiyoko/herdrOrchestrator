@@ -296,6 +296,26 @@ func TestTicketSprintPerFlow(t *testing.T) {
 	}
 }
 
+// 流れなしの名前から作った ID と流れ付きの ID が重なっても、既にある方は残し、新しい方は -2 を付けて作れる。同じ流れの重なりは断る。
+func TestTicketSprintFlowIDCollision(t *testing.T) {
+	env := ticketFixture(t, "")
+	h := app.Human()
+	a, e := callOp[ticket.SprintResult](t, env, h, "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "review-2026W50"})
+	if e != nil || a.ID != "S-p-review-2026W50" {
+		t.Fatalf("流れなし: %+v %v", a, e)
+	}
+	b, e := callOp[ticket.SprintResult](t, env, h, "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "x", Flow: "review", Start: "2026-12-07"})
+	if e != nil || b.ID != "S-p-review-2026W50-2" {
+		t.Fatalf("流れ review: %+v %v", b, e)
+	}
+	if got := q1(t, env, `SELECT flow FROM sprints WHERE id='p-review-2026W50'`); got != "other" {
+		t.Errorf("既にある方の流れ = %q", got)
+	}
+	if _, e := callOp[ticket.SprintResult](t, env, h, "ticket.sprint.add", ticket.SprintAddReq{Project: "p", Name: "y", Flow: "review", Start: "2026-12-08"}); e == nil || e.Code != define.CodeFailedPrecondition {
+		t.Errorf("同じ流れの重なりは断る: %v", e)
+	}
+}
+
 // 流れ付きのスプリント操作も agent の方針に従う: deny は拒否(PermissionDenied・何も作らない)、ask は承認待ち(実行されず状態が変わらない)。
 func TestTicketSprintFlowPolicy(t *testing.T) {
 	t.Setenv("HERDR_PANE_ID", "")
