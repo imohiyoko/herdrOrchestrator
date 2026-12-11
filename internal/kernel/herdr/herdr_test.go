@@ -76,3 +76,20 @@ func TestIsMuxProcess(t *testing.T) {
 		t.Errorf("HERDR_MUX=tmux のとき")
 	}
 }
+
+// 子に渡す herdr の実体: 相対パスは絶対パスに、名前だけはそのまま。
+func TestBinEnv(t *testing.T) {
+	t.Setenv("HERDR_BIN", "")
+	if BinEnv() != "" {
+		t.Errorf("未設定")
+	}
+	t.Setenv("HERDR_BIN", "herdr")
+	if BinEnv() != "HERDR_BIN=herdr" {
+		t.Errorf("名前だけ: %s", BinEnv())
+	}
+	t.Setenv("HERDR_BIN", filepath.Join("lib", "mux", "herdr-tmux"))
+	want, _ := filepath.Abs(filepath.Join("lib", "mux", "herdr-tmux"))
+	if BinEnv() != "HERDR_BIN="+want {
+		t.Errorf("相対パス: %s", BinEnv())
+	}
+}

@@ -42,10 +42,18 @@ func IsMuxProcess(comm string) bool {
 // BinEnv は子プロセスに herdr の実体を引き継ぐ環境変数(HERDR_BIN=...)。指定されていなければ ""。
 // tmux の互換層が agent の pane に渡すのに使う(pane の中の tb も同じ実体を呼ぶように)。
 func BinEnv() string {
-	if b := os.Getenv("HERDR_BIN"); b != "" {
-		return "HERDR_BIN=" + b
+	b := os.Getenv("HERDR_BIN")
+	if b == "" {
+		return ""
 	}
-	return ""
+	// lib/mux/herdr-tmux のような相対パスは、子の cwd(別のディレクトリ)では見つからないので絶対パスにする。
+	// PATH から探す名前だけのもの(herdr)はそのまま
+	if strings.ContainsRune(b, filepath.Separator) || strings.ContainsRune(b, '/') {
+		if a, err := filepath.Abs(b); err == nil {
+			b = a
+		}
+	}
+	return "HERDR_BIN=" + b
 }
 
 // callTimeout は herdr の 1 回の呼び出しの上限(HERDR_CALL_TIMEOUT_SEC、既定 60 秒)。

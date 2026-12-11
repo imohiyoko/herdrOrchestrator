@@ -124,7 +124,9 @@ func (m *Mux) tmux(stdin []byte, args ...string) (string, error) {
 // noServer は「tmux のサーバがまだ無い」失敗か(一覧は空として扱う)。
 func noServer(err error) bool {
 	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "no server running") || strings.Contains(s, "error connecting to") || strings.Contains(s, "no such file or directory")
+	// socket が無い(error connecting to ... (No such file or directory))か、サーバがいない(no server running)だけ。
+	// 権限不足などの接続の失敗は空の一覧にしない(agent が止まったと取り違えて、DB の行を stopped にしてしまう)
+	return strings.Contains(s, "no server running") || (strings.Contains(s, "error connecting to") && strings.Contains(s, "no such file or directory"))
 }
 
 func (m *Mux) ok(v any) int {
@@ -332,25 +334,26 @@ func (m *Mux) workspaceCreate(args []string) int {
 // ---- pane ----
 
 // paneFmt は pane の一覧の項目(タブ区切り)。
-const paneFmt = "#{pane_id}|hs|#{session_id}|hs|#{window_id}|hs|#{pane_current_path}|hs|#{pane_pid}|hs|#{pane_current_command}|hs|#{@herdr_agent}|hs|#{@herdr_kind}|hs|#{@herdr_session}|hs|#{pane_dead}|hs|#{@herdr_exited}"
+const paneFmt = "#{pane_id}|hs|#{session_id}|hs|#{window_id}|hs|#{pane_current_path}|hs|#{pane_pid}|hs|#{pane_current_command}|hs|#{@herdr_agent}|hs|#{@herdr_kind}|hs|#{@herdr_session}|hs|#{pane_dead}|hs|#{@herdr_exited}|hs|#{@herdr_run}"
 
 type pane struct {
 	ID, WS, Tab, Cwd    string
 	PID                 int
 	Cmd                 string
 	Agent, Kind, AgSess string
-	Dead, Exited        bool
+	Dead                bool
+	Exited, Run         string // 終わった起動の印と、今の起動の印
 }
 
 func parsePanes(out string) []pane {
 	var ps []pane
 	for _, l := range lines(out) {
 		f := strings.Split(l, sep)
-		if len(f) < 11 {
+		if len(f) < 12 {
 			continue
 		}
 		pid, _ := strconv.Atoi(f[4])
-		ps = append(ps, pane{ID: f[0], WS: f[1], Tab: f[2], Cwd: f[3], PID: pid, Cmd: f[5], Agent: f[6], Kind: f[7], AgSess: f[8], Dead: f[9] == "1", Exited: f[10] == "1"})
+		ps = append(ps, pane{ID: f[0], WS: f[1], Tab: f[2], Cwd: f[3], PID: pid, Cmd: f[5], Agent: f[6], Kind: f[7], AgSess: f[8], Dead: f[9] == "1", Exited: f[10], Run: f[11]})
 	}
 	return ps
 }
@@ -449,9 +452,10 @@ func (m *Mux) processInfo(id string) int {
 // ---- agent ----
 
 // alive は pane で agent が動いているか(終わってシェルに戻った・pane が死んでいるなら false)。
-// 終わったことは、起動の sh -c が agent の後で @herdr_exited を付けて知らせる(前面のコマンド名は sh のままで見分けられない)。
+// 終わったことは、起動の sh -c が agent の後で @herdr_exited にその起動の印(@herdr_run)を入れて知らせる
+// (前面のコマンド名は sh のままで見分けられない)。同じ pane で起動し直したとき、前の起動の知らせで新しい agent を終わったことにしない。
 func (p pane) alive() bool {
-	return p.Kind != "" && !p.Dead && !p.Exited
+	return p.Kind != "" && !p.Dead && (p.Exited == "" || p.Exited != p.Run)
 }
 
 // find は名前か pane の ID で agent の pane を探す。
@@ -568,6 +572,9 @@ func (m *Mux) agentRename(target, name string) int {
 	if !ok {
 		return m.fail("agent_not_found", "agent が見つかりません: "+target)
 	}
+	if q, taken, err := m.find(name); err == nil && taken && q.alive() && q.ID != p.ID {
+		return m.fail("agent_name_taken", "同じ名前の agent が動いています: "+name+"("+q.ID+")")
+	}
 	return m.simple("agent_not_found", "set-option", "-p", "-t", p.ID, "@herdr_agent", name)
 }
 
@@ -657,7 +664,8 @@ func (m *Mux) agentStart(args []string) int {
 		cmd += " " + shellQuote(a)
 	}
 	// agent が終わってもシェルに戻して pane を残す(herdr と同じく、pane を閉じるのは pane close)
-	script := cmd + `; ` + shellQuote(tmuxBin()) + ` set-option -p -t "$TMUX_PANE" @herdr_exited 1 2>/dev/null; exec "${SHELL:-/bin/sh}" -l`
+	run := newUUID()
+	script := cmd + `; ` + shellQuote(tmuxBin()) + ` set-option -p -t "$TMUX_PANE" @herdr_exited ` + shellQuote(run) + ` 2>/dev/null; exec "${SHELL:-/bin/sh}" -l`
 	a := []string{"respawn-pane", "-k", "-t", id, "-c", strings.TrimSpace(cwd),
 		"-e", "HERDR_PANE_ID=" + id, "-e", "HERDR_SESSION=" + m.Session, "-e", "HERDR_MUX=tmux"}
 	if b := kherdr.BinEnv(); b != "" {
@@ -670,7 +678,7 @@ func (m *Mux) agentStart(args []string) int {
 		a = append(a, "-e", "TB_HERDRCTL="+b)
 	}
 	// 先に印を付ける(起動した直後の agent list・get に載るように)
-	for k, v := range map[string]string{"@herdr_agent": name, "@herdr_kind": kind, "@herdr_session": sess, "@herdr_exited": ""} {
+	for k, v := range map[string]string{"@herdr_agent": name, "@herdr_kind": kind, "@herdr_session": sess, "@herdr_run": run} {
 		if _, err := m.tmux(nil, "set-option", "-p", "-t", id, k, v); err != nil {
 			return m.fail("pane_not_found", err.Error())
 		}
@@ -724,7 +732,13 @@ func (m *Mux) agentPrompt(target, msg string) int {
 	if !ok || !p.alive() {
 		return m.fail("agent_not_found", "agent が見つかりません: "+target)
 	}
-	buf := "herdr-" + strings.TrimPrefix(p.ID, "%")
+	// 同じ pane への送信は、貼り付けから Enter までを 1 つずつにする(別の pane へは並行してよい)。バッファも呼び出しごとに分ける
+	unlock, err := m.lockPane(p.ID)
+	if err != nil {
+		return m.fail("prompt_failed", err.Error())
+	}
+	defer unlock()
+	buf := "herdr-" + strings.TrimPrefix(p.ID, "%") + "-" + newUUID()
 	if _, err := m.tmux([]byte(msg), "load-buffer", "-b", buf, "-"); err != nil {
 		return m.fail("prompt_failed", err.Error())
 	}
@@ -736,6 +750,34 @@ func (m *Mux) agentPrompt(target, msg string) int {
 		return m.fail("prompt_failed", err.Error())
 	}
 	return m.ok(map[string]any{"result": map[string]any{"type": "ok"}})
+}
+
+var reLockKey = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+
+// lockPane は pane ごとの排他(一時ディレクトリの .lock を O_EXCL で作る。Windows でも動く形)。
+// 60 秒より古い lock は、止まった呼び出しの残りとして消す。30 秒待っても取れなければ失敗。
+func (m *Mux) lockPane(id string) (func(), error) {
+	key := reLockKey.ReplaceAllString(strings.Join(m.socketArgs(), "_")+"_"+id, "-")
+	path := filepath.Join(os.TempDir(), "herdr-tmux-"+key+".lock")
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			f.Close()
+			return func() { os.Remove(path) }, nil
+		}
+		if !os.IsExist(err) {
+			return nil, err
+		}
+		if st, e := os.Stat(path); e == nil && time.Since(st.ModTime()) > 60*time.Second {
+			os.Remove(path)
+			continue
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("pane %s への送信が混み合っています(%s)", id, path)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // pasteDelay は貼り付けから Enter までの間(HERDR_TMUX_PASTE_DELAY_MS、既定 150ms)。早すぎると貼り付けの途中で送られる。

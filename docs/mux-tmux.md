@@ -13,6 +13,13 @@ export TB_HERDRCTL=/path/to/herdrctl       # PATH に herdrctl があれば不�
 lib/mux/herdr-tmux attach                   # 作った agent を見る(tmux -L herdr-<セッション名> attach と同じ)
 ```
 
+セッション名は herdr と同じ順で決まる(`HERDR_SESSION` > checkout の `herdr-session` ファイル > `default`)。`herdr-up.sh` はプリセットの `# session:` や
+`herdr-session` ファイルの名前を自分の中だけで使うので、別のシェルから入るときは名前を渡す:
+
+```bash
+lib/mux/herdr-tmux --session team attach    # プリセットか herdr-session の名前が team のとき
+```
+
 必要なもの: tmux 3.0 以上(`respawn-pane -e` を使う)。
 
 ## 対応

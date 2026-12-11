@@ -14,6 +14,7 @@ import (
 
 // 画面の文字から状態を推し量る(既定は Claude Code の表示)。
 func TestStatus(t *testing.T) {
+	clearStatusEnv(t)
 	for _, c := range []struct {
 		screen, want string
 		ready        bool
@@ -46,6 +47,13 @@ func TestSessionOf(t *testing.T) {
 	}
 }
 
+// clearStatusEnv は状態を推し量る正規表現の上書きを外す(使う人の環境の設定を受け継がない)。
+func clearStatusEnv(t *testing.T) {
+	for _, k := range []string{"HERDR_TMUX_WORKING_RE", "HERDR_TMUX_BLOCKED_RE", "HERDR_TMUX_READY_RE"} {
+		t.Setenv(k, "")
+	}
+}
+
 // 本物の tmux(テスト専用の socket)の上で、部品が使う herdr のコマンドが herdr と同じ形で答えるか。
 func TestWithTmux(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -54,6 +62,7 @@ func TestWithTmux(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux が無い")
 	}
+	clearStatusEnv(t)
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "sock")
 	t.Setenv("HERDR_TMUX_SOCKET", sock)
@@ -76,7 +85,7 @@ done
 `), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HERDR_TMUX_CMD_CLAUDE", fake)
+	t.Setenv("HERDR_TMUX_CMD_CLAUDE", shellQuote(fake)) // sh -c の文字列になる(一時ディレクトリに空白があっても動くように)
 
 	call := func(args ...string) (map[string]any, string, int) {
 		t.Helper()
@@ -158,6 +167,29 @@ done
 	waitFor("working", func() bool { v, _, _ := call("agent", "get", "w1"); return get(v, "result", "agent", "agent_status") == "working" })
 	waitFor("idle", func() bool { v, _, _ := call("agent", "get", "w1"); return get(v, "result", "agent", "agent_status") == "idle" })
 
+	// 同じ pane への送信が重なっても、どちらの本文も 1 回ずつ届く
+	done := make(chan int, 2)
+	for _, msg := range []string{"para-A", "para-B"} {
+		go func(msg string) {
+			var out, errb bytes.Buffer
+			done <- Run([]string{"agent", "prompt", "w1", msg}, &out, &errb)
+		}(msg)
+	}
+	if a, b := <-done, <-done; a != 0 || b != 0 {
+		t.Fatalf("並行の prompt: %d %d", a, b)
+	}
+	waitFor("並行の本文", func() bool {
+		_, scr, _ := call("agent", "read", "w1", "--lines", "30")
+		return strings.Count(scr, "got: para-A") == 1 && strings.Count(scr, "got: para-B") == 1
+	})
+
+	// 改名先が別の動いている agent の名前なら断る
+	if _, raw, rc := call("agent", "start", "w2", "--kind", "claude", "--pane", p2); rc != 0 {
+		t.Fatalf("agent start w2: %s", raw)
+	}
+	if v, _, rc := call("agent", "rename", "w1", "w2"); rc != 1 || get(v, "error", "code") != "agent_name_taken" {
+		t.Errorf("使われている名前への rename: %d %v", rc, v)
+	}
 	if _, raw, rc := call("agent", "rename", "w1", "w9"); rc != 0 {
 		t.Fatalf("rename: %s", raw)
 	}
@@ -165,6 +197,7 @@ done
 		t.Errorf("rename の後の get")
 	}
 	// agent が終わると一覧から消え、pane はシェルに戻って残る
+	call("agent", "prompt", "w2", "quit")
 	call("agent", "prompt", "w9", "quit")
 	waitFor("終了", func() bool { v, _, _ := call("agent", "list"); return len(get(v, "result", "agents").([]any)) == 0 })
 	if v, raw, rc := call("agent", "get", "w9"); rc != 1 || get(v, "error", "code") != "agent_not_found" {
@@ -173,6 +206,12 @@ done
 	if v, _, _ := call("pane", "list", "--workspace", ws); len(get(v, "result", "panes").([]any)) != 2 {
 		t.Errorf("agent が終わっても pane は残る: %v", v)
 	}
+
+	// 同じ pane で起動し直すと、前の起動の「終わった」の印に引きずられず一覧に載る
+	if _, raw, rc := call("agent", "start", "w1", "--kind", "claude", "--pane", root); rc != 0 {
+		t.Fatalf("起動し直し: %s", raw)
+	}
+	waitFor("起動し直し", func() bool { _, _, rc := call("agent", "get", "w1"); return rc == 0 })
 
 	if _, _, rc := call("pane", "close", p2); rc != 0 {
 		t.Errorf("pane close")
