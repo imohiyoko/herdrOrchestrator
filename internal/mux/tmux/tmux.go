@@ -572,10 +572,29 @@ func (m *Mux) agentRename(target, name string) int {
 	if !ok {
 		return m.fail("agent_not_found", "agent が見つかりません: "+target)
 	}
-	if q, taken, err := m.find(name); err == nil && taken && q.alive() && q.ID != p.ID {
-		return m.fail("agent_name_taken", "同じ名前の agent が動いています: "+name+"("+q.ID+")")
+	if code, msg := m.nameFree(name, p.ID); code != "" {
+		return m.fail(code, msg)
 	}
 	return m.simple("agent_not_found", "set-option", "-p", "-t", p.ID, "@herdr_agent", name)
+}
+
+// nameFree は name を pane self の agent に付けてよいか。だめなら (エラーの code, 文言)。
+// pane の ID と同じ形(% で始まる)の名前は、名前と ID の取り違えになるので使えない。
+// 一覧を取れなければ確かめられないので断る。
+func (m *Mux) nameFree(name, self string) (string, string) {
+	if name == "" || strings.HasPrefix(name, "%") {
+		return "usage", "agent の名前は空や % で始まるものにできません: " + name
+	}
+	ps, err := m.allPanes()
+	if err != nil {
+		return "server_error", err.Error()
+	}
+	for _, q := range ps {
+		if q.Agent == name && q.alive() && q.ID != self {
+			return "agent_name_taken", "同じ名前の agent が動いています: " + name + "(" + q.ID + ")"
+		}
+	}
+	return "", ""
 }
 
 func newUUID() string {
@@ -648,8 +667,8 @@ func (m *Mux) agentStart(args []string) int {
 	if !reKind.MatchString(kind) {
 		return m.usage("--kind は英数字と . _ - だけ: " + kind)
 	}
-	if p, ok, err := m.find(name); err == nil && ok && p.alive() && p.ID != id {
-		return m.fail("agent_name_taken", "同じ名前の agent が動いています: "+name+"("+p.ID+")")
+	if code, msg := m.nameFree(name, id); code != "" {
+		return m.fail(code, msg)
 	}
 	cwd, err := m.tmux(nil, "display-message", "-p", "-t", id, "#{pane_current_path}")
 	if err != nil {

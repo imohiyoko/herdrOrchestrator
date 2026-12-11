@@ -190,6 +190,9 @@ done
 	if v, _, rc := call("agent", "rename", "w1", "w2"); rc != 1 || get(v, "error", "code") != "agent_name_taken" {
 		t.Errorf("使われている名前への rename: %d %v", rc, v)
 	}
+	if _, _, rc := call("agent", "rename", "w1", root); rc == 0 {
+		t.Errorf("pane の ID の形の名前への rename が通った")
+	}
 	if _, raw, rc := call("agent", "rename", "w1", "w9"); rc != 0 {
 		t.Fatalf("rename: %s", raw)
 	}
