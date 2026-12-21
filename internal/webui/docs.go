@@ -620,14 +620,27 @@ func (v *sv) allowedRoots() []string {
 func (v *sv) openDocPath(raw string) (string, string) {
 	s := strings.TrimPrefix(pyStrip(raw), "file://")
 	s = pyExpandUser(s)
-	if s == "" || strings.Contains(s, "\x00") || !pyIsAbs(s) {
-		return "", "絶対パス(/ か ~ で始まる)を指定してください"
+	if s == "" || strings.Contains(s, "\x00") {
+		return "", "絶対パス(/ か ~ で始まる)か、out/T-ledger-1.md のような相対パスを指定してください"
+	}
+	roots := v.allowedRoots()
+	if !pyIsAbs(s) { // 相対パスは、開ける範囲の各ルートからの相対として最初に見つかったものを開く
+		for _, r := range roots {
+			if p := pyRealpath(pyJoin(r, s)); inRoot(p, r) {
+				if _, err := os.Stat(p); err == nil {
+					return p, ""
+				}
+			}
+		}
+		return "", "相対パスが、開ける範囲のどのルートの下にも見つかりません"
 	}
 	p := pyRealpath(s)
-	for _, r := range v.allowedRoots() {
-		if p == r || strings.HasPrefix(p, r+string(os.PathSeparator)) {
+	for _, r := range roots {
+		if inRoot(p, r) {
 			return p, ""
 		}
 	}
 	return "", "agent の作業ディレクトリの外なので開けません"
 }
+
+func inRoot(p, r string) bool { return p == r || strings.HasPrefix(p, r+string(os.PathSeparator)) }
