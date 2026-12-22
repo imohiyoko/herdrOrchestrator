@@ -136,7 +136,7 @@ POST/PUT/DELETE/PATCH は 405。
 | `/approvals` | Q チケット(`requests` 表の `Q-<n>`。tb が判定した allow / ask / deny のどれも 1 行)。誰が依頼し(依頼者)、何が・誰が決めたか(判定・当たった policy・決めた人)を新しい順に最大 200 件。表示は「一覧」と「ボード」(状態ごとの列。`?view=board`)。allow は tb を叩くたびに残るので既定では畳む(`?tier=all` で全部、`?tier=allow` / `ask` / `deny` で絞る)。`?status=` `?requester=` `?by=`(決めた人。`policy` / `human` / agent 名) `?id=Q-<n>` でも絞り込み。送信・agent の操作は元の依頼(outbox・agent_ops)の状態を出す。承認待ち(pending)には「承認」「却下」、policy が拒否したもの(denied)には「例外として 1 回許可」(確認のチェックが要る)のボタン。書き込みは `tb approval approve` / `reject Q-<n>` を人として呼ぶ(依頼した agent がいない、ほかで決まったなどで tb が断れば理由を出す)。ask で止まったコマンドは承認すると依頼した agent に知らせ、その agent が 1 回だけ実行する |
 | `/docs` | agent が成果物として報告したドキュメント(ローカルのファイル)の一覧。新しい順、`?q=` で絞り込み |
 | `/docs/view?ref=<参照>` | そのドキュメントを読む。Markdown は整形して表示(Mermaid は図に。「元のテキストを表示」で切り替え)、フォルダなら中のファイル一覧 |
-| `/docs/view?path=<絶対パス>` | パスを指定して読む(agent の作業ディレクトリ配下だけ。`/docs` の入力欄から) |
+| `/docs/view?path=<パス>` | パスを指定して読む(agent の作業ディレクトリ配下だけ。`/docs` の入力欄から) |
 | `/jobs` | 各 job の型・宛先(agent 名 / コマンド)・実際に効く設定(間隔・時間帯・曜日・有効/一時停止)、最終記録と最後の実行 |
 | `/jobs/<job>` | 「ジョブが行うこと」(型・宛先 agent と今の状態・送られる本文 / 実行されるコマンドの全文・次回の予定・直近の結果・副作用の注記・承認の扱い。読み取りのみ)と、スケジュールの変更フォーム(自動更新しない)。保存先は DB の `sched-settings:<job>`(このセッションの行。`tb job set --settings` を通す)、次の分から反映。残っている `scheduler/settings/<job>.settings` は消す。保存後に scheduler の読む値が変わったかを確かめる。「conf の値に戻す」で DB の行を消す。その下に定義(conf の本文: `TARGET`・`PROMPT`・`COMMAND` など)の編集欄(`tb job set <job>`) |
 | `/ledger` | 送信履歴(tb の `messages` 表)。種別 × 結果の件数サマリと直近 100 件。failed は既定で畳む。`?kind=` `?result=`(sent / busy / failed / all) `?target=` `?from=` `?to=`(日付 `YYYY-MM-DD`、UTC)で絞り込み。send の `O-n` は `/outbox` にリンクし、本文は 1 行目だけ |
@@ -184,7 +184,7 @@ agent が「ここにまとめました」と報告したファイルを、VS Co
 - 出すもの: 報告の成果物(`tb comment --deliverables`)、タスクの成果物(`tasks.deliverables`)、アラートの解析レポート(`tb alert-result --report`)。
   タスク画面の成果物もここへのリンクになる。URL の成果物はそのまま外部リンク。
 - 一覧の項目は参照(`C-<報告id>/<n>`・`task:<タスクid>/<n>`・`A-<アラートid>`)で指す。
-- **パスを指定して開く**(`/docs` の入力欄、`/docs/view?path=`): 絶対パス(`~` 可)だけ。開けるのは、agent の作業ディレクトリ
+- **パスを指定して開く**(`/docs` の入力欄、`/docs/view?path=`): 絶対パス(`~` 可)か、開ける範囲の各ルートからの相対パス(最初に実在したもの)。`/docs?q=<パス>` が実在するパスなら、直接開くリンクも出る。開けるのは、agent の作業ディレクトリ
   (`agent_activity.cwd`)と `WEBUI_DOC_ROOTS`(`:` 区切り)の配下だけ。ホーム・`/`・`/tmp` などそのものは広すぎるので範囲にしない。
   シンボリックリンクは実体で判定する。開ける範囲は `/docs` に表示する。
 - 相対パスは、報告した agent の作業ディレクトリ(`agent_activity.cwd`)を基準にする。分からなければ「場所不明」。

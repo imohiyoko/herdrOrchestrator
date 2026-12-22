@@ -2,6 +2,7 @@ package webui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -133,7 +134,15 @@ func (s *Server) pageDocs(q *rq, c pageCtx) (string, string) {
 	if rootsS == "" {
 		rootsS = "(なし)"
 	}
-	body := "<p>agent が報告(<code>tb comment --deliverables</code>・タスクの成果物・アラートの解析レポート)で" +
+	pathHit := "" // q がパス(out/T-ledger-1.md など)で、開ける範囲に実在するなら、直接開くリンクを出す
+	if kw != "" && !strings.ContainsAny(kw, " \t") {
+		// openDocPath は絶対パスなら無いファイルも返すので、実在をここで見る
+		p, _ := v.openDocPath(kw)
+		if _, err := os.Stat(p); p != "" && err == nil {
+			pathHit = `<p>パスに一致: <a href="/docs/view?` + E(pyURLEncode(kvs{{"path", kw}})) + `">` + E(kw) + `</a></p>`
+		}
+	}
+	body := pathHit + "<p>agent が報告(<code>tb comment --deliverables</code>・タスクの成果物・アラートの解析レポート)で" +
 		"「ここにまとめました」と示したファイルを、新しい順に並べています。名前を押すとこの画面で読めます" +
 		"(Markdown は整形して表示)。</p>" +
 		`<form method=get action="/docs"><input type=search name=q value="` + E(kw) + `" placeholder="パス・タスク・agent で絞り込み" size=36> ` +
