@@ -172,12 +172,6 @@ func RecentEvents(q rowfmt.Q, session string, n int) []rowfmt.Row {
 	return r
 }
 
-// OpenRecent は閉じていないチケットを新しく更新した順に n 件まで(列は id・title・status・owner_agent・updated_at・created_at)。
-func OpenRecent(q rowfmt.Q, n int) []rowfmt.Row {
-	r, _ := q("SELECT id,title,status,owner_agent,updated_at,created_at FROM tasks WHERE status NOT IN (__CLOSED_STATUSES__) ORDER BY updated_at DESC, id LIMIT ?", n)
-	return r
-}
-
 // SprintTaskIDs はスプリント S-<id> に入っているチケットの id(閉じたものも含む)。
 func SprintTaskIDs(q rowfmt.Q, id string) []string {
 	r, _ := q("SELECT id FROM tasks WHERE sprint_id=? ORDER BY id", id)

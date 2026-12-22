@@ -797,21 +797,6 @@ func (s *Server) pageBoard(q *rq, c pageCtx) (string, string) {
 		}
 		body += fmt.Sprintf(`<p>完了 %d / %d 件・ポイント %d / %d</p>`, intOf(cur["done_n"]), intOf(cur["n"]), intOf(cur["done_pts"]), intOf(cur["pts"]))
 		rows := ticket.SprintTasks(v.qChecked, cid, label)
-		card := func(t row) string {
-			pts := ""
-			if t["points"] != nil {
-				pts = fmt.Sprintf(` <span class=note>%dpt</span>`, intOf(t["points"]))
-			}
-			typ := ""
-			if truthy(t["type"]) {
-				typ = pyStr(t["type"])
-			}
-			return `<div class=card>` + tlink(t["id"]) + ` ` + priorityHTML(t["priority"]) + ` <span class=note>` + E(typ) + `</span>` + pts + `<br>` +
-				E(head(t["title"], titleMax)) + `<br><span class=note>` + E(orStr(truthyStr(t["owner_agent"]), "-")) + `</span> ` +
-				labelsHTML(t["labels"], func(l string) string {
-					return "/board?" + pyURLEncode([][2]string{{"sprint", "S-" + cid}, {"label", l}})
-				}) + `</div>`
-		}
 		bcols := v.boardColumns()
 		var extra []string
 		for _, t := range rows {
@@ -821,21 +806,7 @@ func (s *Server) pageBoard(q *rq, c pageCtx) (string, string) {
 		}
 		sort.Strings(extra)
 		bcols = append(bcols, extra...)
-		var heads []string
-		var cells []string
-		for _, col := range bcols {
-			var cs []string
-			for _, t := range rows {
-				if pyStr(t["status"]) == col {
-					cs = append(cs, card(t))
-				}
-			}
-			heads = append(heads, E(col)+" ("+strconv.Itoa(len(cs))+")")
-			cells = append(cells, orStr(strings.Join(cs, ""), "-"))
-		}
-		body += table(heads, [][]string{cells})
-		body += "<p class=note>カードの状態はタスク画面の「状態を変える」で変えられます。スプリントへの出し入れは手元で " +
-			"<code>tb update &lt;id&gt; --sprint S-n</code>。</p>"
+		body += v.boardLanes(c, cid, label, bcols, rows)
 	}
 	var srows [][]string
 	for _, x := range sprints {

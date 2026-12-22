@@ -13,16 +13,14 @@ import (
 
 // dashboard.go はダッシュボード(/dashboard)。人が眺めて楽しい画面。
 // 中心はチケットの累積フロー図(作ったチケットが積み上がり、着手・完了がその後を追う)。
-// 動いているチケットはボタン 1 つか、別のレーンへのドラッグ&ドロップで次の状態へ動かせる
-// (POST /task-status。書き込みは API の ticket.move を人として呼ぶ。ドロップは /dashboard.js が隠しフォームを送る)。
+// 数と流れだけを見せる。チケットのカードと状態の移動はボード(/board。boardcards.go)が持つ(同じカードを 2 画面に出さない)。
 // 図は SVG をサーバーで描く(スクリプトなし。日ごとの値は各日の <title> と下の表で読める)。
 
 const (
-	dashDays    = 30 // 期間(累積フロー図の日数と「直近」の日数。今日を含む。日付は UTC)の既定。?days= で切り替える
-	dashEvents  = 15 // 最近の動きの件数
-	dashLeaders = 8  // 担当の数
-	dashLane    = 5  // レーンごとに出すチケットの数
-	dashOpenMax = 200
+	dashDays    = 30  // 期間(累積フロー図の日数と「直近」の日数。今日を含む。日付は UTC)の既定。?days= で切り替える
+	dashEvents  = 15  // 最近の動きの件数
+	dashLeaders = 8   // 担当の数
+	dashOpenMax = 200 // スプリントで絞るときに読む「最近の動き」の件数
 )
 
 // 色(dataviz の既定の分類色の 1〜3 番。隣り合う組の色覚の差を確かめたもの)。文字は色にせず、印だけを色にする。
@@ -296,9 +294,6 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 				leadOf(t.owner).open++
 				ownerOpen[t.owner]++
 			}
-			if isStale(t.updated, now) {
-				counts["stale"]++
-			}
 			if cat == "review" {
 				counts["review"]++
 			}
@@ -334,8 +329,12 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 	var body strings.Builder
 	body.WriteString(doneNotice(c) + editErr(c))
 	body.WriteString(dashControls(o, counts, sortedOwners(ownerOpen), sprints))
-	body.WriteString(`<p class=note>日付は UTC。チケットはレーンのボタンで次の状態へ動かせます(<code>tb ticket move</code> と同じ扱い)。` +
-		`細かい変更は <a href="/tasks">タスク</a> と <a href="/board">ボード</a> から。</p>`)
+	board := "/board"
+	if o.sprint != "" {
+		board += "?sprint=" + pyQuote(o.sprint, "")
+	}
+	body.WriteString(`<p class=note>日付は UTC。ここは数と流れを見る画面です。チケットのカードを見る・動かすのは <a href="` + E(board) + `">ボード</a>、` +
+		`条件で探すのは <a href="/tasks">タスク</a> から。</p>`)
 	if len(tasks) == 0 && o.sprint != "" {
 		body.WriteString(`<p class=note>スプリント ` + E(o.sprint) + ` にはまだチケットがありません。<code>tb update &lt;id&gt; --sprint ` + E(o.sprint) + `</code> で入れられます。</p>`)
 		return "ダッシュボード", body.String()
@@ -377,11 +376,6 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 	}
 	body.WriteString(`<div class=panel>` + cfdToggles(o) + flowSVG(pts, o.hide) + cfdNote +
 		`着手と完了の時刻はチケットの履歴から(履歴の無い古いチケットは最後の更新の時刻)。</p></div>`)
-
-	if c.csrf != "" {
-		c.opts.scripts = append(c.opts.scripts, "/dashboard.js")
-	}
-	body.WriteString(v.dashLanes(c, o))
 
 	// 状態ごとの件数(設定した順。閉じた状態は最後にまとめる)
 	var names []string
@@ -545,100 +539,6 @@ func (s *Server) pageDashboard(q *rq, c pageCtx) (string, string) {
 	body.WriteString(`<details><summary>累積フローの値(表)</summary>` +
 		table([]string{"日付(UTC)", "作成の累計", "着手の累計", "完了の累計", "未着手", "進行中"}, trs) + `</details>`)
 	return "ダッシュボード", body.String()
-}
-
-// firstStatus はその分類の、設定 statuses で最初の状態(無ければ空)。
-func (v *sv) firstStatus(cat string) string {
-	for _, r := range v.statuses().rows {
-		if r.cat == cat {
-			return r.name
-		}
-	}
-	return ""
-}
-
-// dashLanes は閉じていないチケットを分類ごとのレーンに並べ、次の状態へ動かすボタンを付ける。
-func (v *sv) dashLanes(c pageCtx, o dashOpts) string {
-	st := v.statuses()
-	now := nowFn().UTC()
-	type move struct{ label, cat string }
-	lanes := []struct {
-		cat, head string
-		moves     []move
-	}{
-		{"todo", "未着手", []move{{"着手", "active"}}},
-		{"active", "進行中", []move{{"レビューへ", "review"}, {"完了", "done"}}},
-		{"review", "レビュー", []move{{"完了", "done"}, {"差し戻し", "active"}}},
-		{"blocked", "止まっている", []move{{"再開", "active"}}},
-	}
-	byCat := map[string][]row{}
-	for _, r := range appticket.OpenRecent(v.qChecked, dashOpenMax) {
-		if !o.keep(pyStr(r["id"])) {
-			continue
-		}
-		cat := st.cat[pyStr(r["status"])]
-		byCat[cat] = append(byCat[cat], r)
-	}
-	var b strings.Builder
-	b.WriteString(`<h2>チケットを動かす</h2><div class=lanes>`)
-	for _, ln := range lanes {
-		rs := byCat[ln.cat]
-		drop := ""
-		if to := v.firstStatus(ln.cat); to != "" && c.csrf != "" {
-			drop = ` data-to="` + E(to) + `"`
-		}
-		fmt.Fprintf(&b, `<div class="lane lane-%s"%s><h3>%s <span class=note>%d</span></h3>`, ln.cat, drop, ln.head, len(rs))
-		if len(rs) == 0 {
-			b.WriteString(`<p class=note>(なし)</p>`)
-		}
-		for i, r := range rs {
-			if i == dashLane {
-				fmt.Fprintf(&b, `<p class=note><a href="/tasks?view=open">ほか %d 件</a></p>`, len(rs)-dashLane)
-				break
-			}
-			owner := ""
-			if truthy(r["owner_agent"]) {
-				owner = "👤 " + ev(r["owner_agent"]) + " · "
-			}
-			upd := ev(r["updated_at"])
-			if x, ok := parseTS(r["updated_at"]); ok {
-				upd = x.UTC().Format("01-02 15:04")
-			}
-			created, _ := parseTS(r["created_at"])
-			updated, _ := parseTS(r["updated_at"])
-			cls := "tcard"
-			if g := o.glowTask(ln.cat, pyStr(r["owner_agent"]), created, updated, true, now); g != "" {
-				cls = `"tcard` + glowCls(g) + `"`
-			}
-			card := `<div class=` + cls + `>`
-			if c.csrf != "" {
-				card = `<div class=` + cls + ` draggable=true data-id="` + ev(r["id"]) + `" data-status="` + ev(r["status"]) + `">`
-			}
-			b.WriteString(card + tlink(r["id"]) + ` <span class=ttl>` + ev(r["title"]) + `</span>` +
-				`<span class=note>` + owner + E(pyStr(r["status"])) + ` · ` + upd + `</span>`)
-			if c.csrf != "" {
-				var btns strings.Builder
-				for _, m := range ln.moves {
-					if to := v.firstStatus(m.cat); to != "" && to != pyStr(r["status"]) {
-						btns.WriteString(`<button type=submit name=status value="` + E(to) + `" class="mv mv-` + m.cat + `" title="` + E(to) + ` へ">` + m.label + `</button>`)
-					}
-				}
-				if btns.Len() > 0 {
-					b.WriteString(`<form method=post action="/task-status" class=qmove><input type=hidden name=csrf value="` + E(c.csrf) + `">` +
-						`<input type=hidden name=id value="` + ev(r["id"]) + `"><input type=hidden name=back value="/dashboard">` + btns.String() + `</form>`)
-				}
-			}
-			b.WriteString(`</div>`)
-		}
-		b.WriteString(`</div>`)
-	}
-	b.WriteString(`</div>`)
-	if c.csrf != "" {
-		b.WriteString(`<form method=post action="/task-status" id=dndform hidden><input type=hidden name=csrf value="` + E(c.csrf) + `">` +
-			`<input type=hidden name=id value=""><input type=hidden name=status value=""><input type=hidden name=back value="/dashboard"></form>` +
-			`<p class=note>カードを別のレーンへドラッグしても動かせます(落とした先のレーンの最初の状態になります)。</p>`)
-	}
-	return b.String()
 }
 
 // dashSprints はスプリントの選択肢(閉じていないものと、閉じたものの新しい 3 つ)。

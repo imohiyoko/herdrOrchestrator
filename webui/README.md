@@ -6,11 +6,11 @@ agent・タスク・報告・定期実行・送信履歴・権限を、ブラウ
 - サーバー側で HTML を組み立てる複数ページ構成(SPA ではない)。自動更新は `/refresh.js`(30 秒。見ていないタブでは止め、見えたときに期限を過ぎていればすぐ読み直す。スクリプトが動かないときだけ `<noscript>` の meta refresh)。DB の接続はリクエストごとに 1 本を使い回す。
 - **ダッシュボード**(`/dashboard`)は眺めて楽しい画面: チケットの累積フロー図(作成の累計の下に完了・着手済み・未着手の帯。直近 30 日、UTC)、
   未完了・進行中・blocked・今日の作成と完了・直近 7 日の完了の数、状態ごと・担当ごとの棒、最近の動き。
-  分類ごとのレーンに閉じていないチケットを並べ、ボタン 1 つで次の状態へ動かせる(`/task-status` に `back=/dashboard`。書き込みは API の `ticket.move`)。
+  数と流れだけを見せる。チケットのカードと状態の移動はボード(`/board`)が持つ。
   上の切り替えで**期間**(`?days=` 7 / 14 / 30 / 90 日。既定 30。累積フロー図・「直近 N 日の完了」・担当ごとの窓が変わる)と、
-  **光らせるもの**(`?hl=` blocked・review・stale(閉じていないまま 3 日以上更新なし)・new(今日できた)・done(今日の完了)をカンマ区切り。`none` で無し。既定 blocked)、
-  **担当**(`?who=<agent>`。その担当のカード・棒・動きを光らせる)を選べる。選んだ値はクッキー `herdr_dash` に残り、クエリなしで開くとそれで描く。
-  **スプリント**(`?sprint=S-<project>-<期間>`。閉じていないものと、閉じた新しい 3 つから選ぶ)で、そのスプリントのチケットだけに絞る(数・図・レーン・棒・最近の動きのすべて)。
+  **光らせるもの**(`?hl=` blocked・review・new(今日できた)・done(今日の完了)をカンマ区切り。`none` で無し。既定 blocked)、
+  **担当**(`?who=<agent>`。その担当の棒・動きを光らせる)を選べる。選んだ値はクッキー `herdr_dash` に残り、クエリなしで開くとそれで描く。
+  **スプリント**(`?sprint=S-<project>-<期間>`。閉じていないものと、閉じた新しい 3 つから選ぶ)で、そのスプリントのチケットだけに絞る(数・図・棒・最近の動きのすべて)。
   累積フロー図は**帯ごとに出す・隠す**を切り替えられる(`?hide=done,started,todo` のカンマ区切り。全部は隠さない)。隠した帯を除いて積み直し、目盛りも合わせる。
   切り替えはただのリンクなので自動更新は止めない。
 - 全ページに共通ナビと、承認待ち件数のバッジ(報告の question/blocked + `pending-human` の代行依頼 + blocked の agent + 承認待ち `Q-<n>`)。
@@ -131,7 +131,7 @@ POST/PUT/DELETE/PATCH は 405。
 | `/tasks` | タスク一覧(読み取りのみ)。**既定は未完了だけ**(分類 done・cancelled を除く)。上の切り替えで「未完了 / 閉じたもの / すべて」(`?view=open\|closed\|all`)、状態ごとの件数を押すとその状態だけ。絞り込み: `?q=`(ID・題の部分一致) `?project=` `?owner=`(担当 agent。`~` は未割り当て) `?status=`(複数可。選ぶと表示の切り替えより優先) `?type=` `?priority=` `?label=` `?due=overdue\|soon&days=N` `?unreported=1`(未報告だけ) `?stale=1`(作業中のまま 24 時間超更新が無い「停滞」だけ。しきい値は `internal/webui/tasks.go` の `taskStaleHrs`)。今の条件はチップで並び、× で 1 つずつ外せる。選択欄は変えたらすぐ反映する(`/filter.js`。キーワードと日数は Enter か「絞り込む」)。`?sort=`(`project` / `oldest` / `created` / `id` / `due` / `priority`)で並び替え。既定の並びは優先順(未対応の報告があるもの → blocked → in_progress → review → todo → done・cancelled)で、最大 300 件。超えたときは「N 件のうち 300 件だけ表示」と明示する。親子(parent_id)、報告の種別ごとの件数(人が未対応の question / blocked を強調)、成果物の数、停滞の目印を出す。題は先頭 80 文字だけ。session_id は詳細画面に出す。表は狭い画面では横にスクロールする |
 | `/tasks/<id>` | タスクの詳細: 親へのリンク・子タスクの一覧・session・成果物のパス・報告(先頭 1000 文字、人が対応済みにしたか)・代行依頼。報告の「対応済みにする」(`/resolve`)と、「状態を変える」(`/task-status`。`tb ticket move`)。入力欄があるので自動更新しない |
 | `/statuses` | チケットの状態の定義(設定 `statuses`): 状態・分類・説明・チケットの件数と、状態を足す(`tb ticket status add`)・外す(`tb ticket status rm`。チケットが残っていれば移し先を選ぶ)フォーム |
-| `/board` | スプリントのボード(状態ごとの列)とスプリント一覧。スプリントを作る(`tb sprint-add`)・始める(`tb sprint-start`)・閉じる(`tb sprint-close`。残りは次の planned かバックログへ) |
+| `/board` | スプリントのボード(状態ごとのレーン。閉じていないカードはボタンかドラッグで動かせる。`/task-status` に `back=/board`。書き込みは API の `ticket.move`)とスプリント一覧。スプリントを作る(`tb sprint-add`)・始める(`tb sprint-start`)・閉じる(`tb sprint-close`。残りは次の planned かバックログへ) |
 | `/inbox` | 要対応(question・blocked・pending-human・blocked の agent)を上に、直近の報告を下に。`tb reminder publish` の結果があれば一番上に「忘れているかも」(優先度順。項目は既存の画面へリンク)、保留した送信(`inbox` 表)があれば「保留した送信」(本文は出さず、「本文を見る」で 1 件ずつ `/inbox?held=<n>`)。どちらも読むだけ |
 | `/approvals` | Q チケット(`requests` 表の `Q-<n>`。tb が判定した allow / ask / deny のどれも 1 行)。誰が依頼し(依頼者)、何が・誰が決めたか(判定・当たった policy・決めた人)を新しい順に最大 200 件。表示は「一覧」と「ボード」(状態ごとの列。`?view=board`)。allow は tb を叩くたびに残るので既定では畳む(`?tier=all` で全部、`?tier=allow` / `ask` / `deny` で絞る)。`?status=` `?requester=` `?by=`(決めた人。`policy` / `human` / agent 名) `?id=Q-<n>` でも絞り込み。送信・agent の操作は元の依頼(outbox・agent_ops)の状態を出す。承認待ち(pending)には「承認」「却下」、policy が拒否したもの(denied)には「例外として 1 回許可」(確認のチェックが要る)のボタン。書き込みは `tb approval approve` / `reject Q-<n>` を人として呼ぶ(依頼した agent がいない、ほかで決まったなどで tb が断れば理由を出す)。ask で止まったコマンドは承認すると依頼した agent に知らせ、その agent が 1 回だけ実行する |
 | `/docs` | agent が成果物として報告したドキュメント(ローカルのファイル)の一覧。新しい順、`?q=` で絞り込み |

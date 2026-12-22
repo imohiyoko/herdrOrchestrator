@@ -90,32 +90,39 @@ func TestDashboardPage(t *testing.T) {
 	}
 }
 
-func TestDashboardLanes(t *testing.T) {
+func TestBoardLanes(t *testing.T) {
 	testDB(t, dashFixtureSQL)
-	dashNow(t)
 	v := newSV("default")
 	defer v.close()
-	got := v.dashLanes(pageCtx{csrf: "X"}, dashOpts{days: dashDays, hl: map[string]bool{}})
+	rows := []row{
+		{"id": "T-p-2", "status": "in_progress", "title": "new <today>"},
+		{"id": "T-p-1", "status": "done", "title": "closed one"},
+	}
+	cols := []string{"todo", "in_progress", "review", "done"}
+	o := &pageOpts{}
+	got := v.boardLanes(pageCtx{csrf: "X", opts: o}, "p-3", "ui", cols, rows)
+	back := `<input type=hidden name=back value="/board"><input type=hidden name=sprint value="S-p-3"><input type=hidden name=label value="ui">`
 	for _, x := range []string{
-		`<div class="lane lane-todo" data-to="todo"><h3>未着手 <span class=note>2</span></h3>`,
-		`<div class="lane lane-active" data-to="in_progress"><h3>進行中 <span class=note>1</span></h3>`,
+		`<div class="lane lane-todo" data-to="todo"><h3>todo <span class=note>0</span></h3><p class=note>(なし)</p>`,
+		`<div class="lane lane-done"><h3>done <span class=note>1</span></h3>`,
 		`<div class=tcard draggable=true data-id="T-p-2" data-status="in_progress">`,
-		`<form method=post action="/task-status" id=dndform hidden><input type=hidden name=csrf value="X"><input type=hidden name=id value="">` +
-			`<input type=hidden name=status value=""><input type=hidden name=back value="/dashboard"></form>`,
-		`<input type=hidden name=id value="T-p-2"><input type=hidden name=back value="/dashboard">` +
+		`<input type=hidden name=id value="T-p-2">` + back +
 			`<button type=submit name=status value="review" class="mv mv-review" title="review へ">レビューへ</button>` +
 			`<button type=submit name=status value="done" class="mv mv-done" title="done へ">完了</button></form>`,
-		`<button type=submit name=status value="in_progress" class="mv mv-active" title="in_progress へ">着手</button>`,
+		`<input type=hidden name=status value="">` + back + `</form>`,
 		`new &lt;today&gt;`,
 	} {
 		if !strings.Contains(got, x) {
 			t.Errorf("レーンに %q が無い:\n%s", x, got)
 		}
 	}
-	if strings.Contains(got, "T-p-1") || strings.Contains(got, "T-p-4") || strings.Contains(got, "T-p-9") {
-		t.Errorf("閉じたチケット・他のセッションが出る: %s", got)
+	if strings.Contains(got, `data-id="T-p-1"`) || strings.Contains(got, `name=id value="T-p-1"`) {
+		t.Errorf("閉じたカードが動かせる: %s", got)
 	}
-	if ro := v.dashLanes(pageCtx{}, dashOpts{days: dashDays, hl: map[string]bool{}}); strings.Contains(ro, "<form") || strings.Contains(ro, "draggable") || strings.Contains(ro, "data-to") {
+	if len(o.scripts) != 1 || o.scripts[0] != "/dashboard.js" {
+		t.Errorf("scripts=%v", o.scripts)
+	}
+	if ro := v.boardLanes(pageCtx{opts: &pageOpts{}}, "p-3", "", cols, rows); strings.Contains(ro, "<form") || strings.Contains(ro, "draggable") || strings.Contains(ro, "data-to") {
 		t.Errorf("CSRF の無い画面にフォーム: %s", ro)
 	}
 }
@@ -145,19 +152,15 @@ func TestDashOptsParse(t *testing.T) {
 	if ex || o.days != 30 || !o.hl["blocked"] || len(o.hl) != 1 || o.who != "" {
 		t.Errorf("既定: %+v %v", o, ex)
 	}
-	o, ex = parseDashOpts(map[string][]string{"days": {"7"}, "hl": {"stale,new,bogus"}, "who": {" alpha "}})
-	if !ex || o.days != 7 || !o.hl["stale"] || !o.hl["new"] || o.hl["blocked"] || o.hl["bogus"] || o.who != "alpha" {
+	o, ex = parseDashOpts(map[string][]string{"days": {"7"}, "hl": {"review,new,bogus"}, "who": {" alpha "}})
+	if !ex || o.days != 7 || !o.hl["review"] || !o.hl["new"] || o.hl["blocked"] || o.hl["bogus"] || o.who != "alpha" {
 		t.Errorf("指定: %+v", o)
 	}
-	if q := o.query(); q != "days=7&hl=stale%2Cnew&who=alpha" {
+	if q := o.query(); q != "days=7&hl=review%2Cnew&who=alpha" {
 		t.Errorf("query=%q", q)
 	}
 	if o, ex = parseDashOpts(map[string][]string{"who": {"alpha"}}); !ex || o.who != "alpha" || o.days != 30 || !o.hl["blocked"] {
 		t.Errorf("who だけの指定も明示: %+v %v", o, ex)
-	}
-	now := time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC)
-	if !isStale(now.Add(-72*time.Hour), now) || isStale(now.Add(-72*time.Hour+time.Second), now) {
-		t.Error("3 日ちょうどから「動きのない」")
 	}
 	o, _ = parseDashOpts(map[string][]string{"days": {"45"}, "hl": {"none"}})
 	if o.days != 30 || len(o.hl) != 0 || o.query() != "days=30&hl=none" {
@@ -171,19 +174,16 @@ func TestDashboardPeriodAndGlow(t *testing.T) {
 	s := &Server{}
 	q := &rq{name: "default"}
 	defer func() { q.v.close() }()
-	qs := map[string][]string{"days": {"7"}, "hl": {"stale,new,review"}, "who": {"beta"}}
+	qs := map[string][]string{"days": {"7"}, "hl": {"new,review"}, "who": {"beta"}}
 	_, body := s.pageDashboard(q, pageCtx{csrf: "X", opts: &pageOpts{}, qs: qs})
 	for _, x := range []string{
 		`<h2>累積フロー(直近 7 日)</h2>`, `<span class=tlabel>直近 7 日の完了</span>`, `<h2>担当ごと(直近 7 日)</h2>`,
-		`<a class="dchip on" aria-current="true" href="/dashboard?days=7&amp;hl=review%2Cstale%2Cnew&amp;who=beta">7 日</a>`,
-		`href="/dashboard?days=30&amp;hl=review%2Cstale%2Cnew&amp;who=beta">30 日</a>`,
+		`<a class="dchip on" aria-current="true" href="/dashboard?days=7&amp;hl=review%2Cnew&amp;who=beta">7 日</a>`,
+		`href="/dashboard?days=30&amp;hl=review%2Cnew&amp;who=beta">30 日</a>`,
 		// 光らせるものを切る・足すリンク
-		`<a class="dchip g-stale on" aria-pressed="true" href="/dashboard?days=7&amp;hl=review%2Cnew&amp;who=beta">`,
-		`<a class="dchip g-blocked" href="/dashboard?days=7&amp;hl=blocked%2Creview%2Cstale%2Cnew&amp;who=beta">`,
-		`<a class="dchip g-who on" aria-pressed="true" href="/dashboard?days=7&amp;hl=review%2Cstale%2Cnew">`,
-		// 今日できた T-p-3、担当 beta の T-p-2(動きは 03-03 なので 3 日以上ではない)
-		`<div class="tcard glow g-new" draggable=true data-id="T-p-3"`,
-		`<div class="tcard glow g-who" draggable=true data-id="T-p-2"`,
+		`<a class="dchip g-new on" aria-pressed="true" href="/dashboard?days=7&amp;hl=review&amp;who=beta">`,
+		`<a class="dchip g-blocked" href="/dashboard?days=7&amp;hl=blocked%2Creview%2Cnew&amp;who=beta">`,
+		`<a class="dchip g-who on" aria-pressed="true" href="/dashboard?days=7&amp;hl=review%2Cnew">`,
 		`class="tile glow g-new"`, `<a class="bar glow g-who" href="/tasks?owner=beta`,
 		`<span class="gtext glow g-who">`,
 	} {
@@ -266,13 +266,13 @@ UPDATE tasks SET sprint_id='p-3' WHERE id IN ('T-p-1','T-p-2');`)
 		`<a class="dchip on" aria-current="true" href="/dashboard?days=30&amp;hl=blocked&amp;sprint=S-p-3">S-p-3 march</a>`,
 		`href="/dashboard?days=30&amp;hl=blocked&amp;sprint=S-p-4">S-p-4 april(planned)</a>`,
 		`<a class=dchip href="/dashboard?days=30&amp;hl=blocked">すべて</a>`,
-		`<span class=tlabel>未完了</span><span class=tval>1</span>`, `data-id="T-p-2"`, `✅ in_progress → done`,
+		`<span class=tlabel>未完了</span><span class=tval>1</span>`, `href="/board?sprint=S-p-3"`, `✅ in_progress → done`,
 	} {
 		if !strings.Contains(body, x) {
 			t.Errorf("本文に %q が無い", x)
 		}
 	}
-	for _, x := range []string{`data-id="T-p-3"`, `data-id="T-p-5"`, `>T-p-5<`} {
+	for _, x := range []string{`>T-p-3<`, `>T-p-5<`} {
 		if strings.Contains(body, x) {
 			t.Errorf("スプリント外の %q が出る", x)
 		}

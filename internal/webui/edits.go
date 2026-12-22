@@ -211,11 +211,26 @@ func (s *Server) postTaskStatus(q *rq, f form) (string, string, string, func(pag
 		t, b, _ := s.pageTask(q, id, c)
 		return t, b, back
 	}
-	if f["back"] == "/dashboard" { // ダッシュボードのボタンからは、ダッシュボードに戻る
-		back = "/dashboard"
+	if f["back"] == "/board" { // ボードのボタン・ドラッグからは、同じ絞り込みのボードに戻る
+		var kept [][2]string
+		qs := map[string][]string{}
+		for _, k := range []struct {
+			name string
+			re   *regexp.Regexp
+		}{{"sprint", reSprint}, {"label", reLabel}} {
+			if x := f[k.name]; x != "" && k.re.MatchString(x) {
+				kept = append(kept, [2]string{k.name, x})
+				qs[k.name] = []string{x}
+			}
+		}
+		back = "/board"
+		if len(kept) > 0 {
+			back += "?" + pyURLEncode(kept)
+		}
 		render = func(c pageCtx) (string, string, string) {
-			t, b := s.pageDashboard(q, c)
-			return t, b, back
+			c.qs = qs
+			t, b := s.pageBoard(q, c)
+			return t, b, "/board"
 		}
 	}
 	st := f["status"]

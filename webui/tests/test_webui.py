@@ -841,7 +841,7 @@ _cx.execute("UPDATE tasks SET sprint_id='pj2-2026W48' WHERE id='T-5'")
 _cx.commit()
 B = cl.get("/board")
 check("ボード: 200・ナビに出る・自動更新しない", B[0] == 200 and 'href="/board"' in B[2] and 'http-equiv="refresh"' not in B[2])
-check("ボード: 既定は active なスプリント(S-pj2-2026W47)で、状態の列にカード", "<h2>S-pj2-2026W47 " in B[2] and "in_progress (1)" in B[2] and "done (1)" in B[2]
+check("ボード: 既定は active なスプリント(S-pj2-2026W47)で、状態の列にカード", "<h2>S-pj2-2026W47 " in B[2] and "<h3>in_progress <span class=note>1</span>" in B[2] and "<h3>done <span class=note>1</span>" in B[2]
       and 'href="/tasks/T-3"' in B[2] and 'href="/tasks/T-5"' not in B[2].split("<h2>スプリント一覧</h2>")[0])
 check("ボード: 完了とポイントの集計", "完了 1 / 2 件・ポイント 5 / 8" in B[2])
 check("ボード: スプリント名はエスケープ", XSS not in B[2] and "&lt;script&gt;" in B[2])
@@ -1772,29 +1772,37 @@ r = ec.raw("POST", "/statuses", {"action": "rm", "name": "qa", "to": "in_progres
 check("状態の定義: 移し先を選ぶと移してから外す", r[0] == 302 and edb("SELECT status FROM tasks WHERE id='T-pj-001'") == [("in_progress",)]
       and "qa" not in edb("SELECT body FROM config WHERE key='statuses'")[0][0], str((r[0], re.findall(r"<p class=err>(.*?)</p>", r[2], re.S))))
 
-# ---- ダッシュボード(/dashboard。累積フローと、レーンのボタンでチケットを動かす)
+# ---- ダッシュボード(/dashboard。累積フローと数)と、ボード(/board。レーンのボタンでチケットを動かす)
 db_ = ec.get("/dashboard")[2]
-check("ダッシュボード: 累積フロー図と、動いているチケットのレーン(ボタンは /task-status へ。戻り先はダッシュボード)",
-      '<svg class=cfd' in db_ and 'action="/task-status"' in db_ and 'name=id value="T-pj-001"' in db_
-      and 'name=back value="/dashboard"' in db_ and 'name=status value="done"' in db_, db_[-600:])
-check("ダッシュボード: カードはドラッグでき、レーンに落とし先の状態、送る隠しフォームと /dashboard.js",
-      'data-id="T-pj-001"' in db_ and 'draggable=true' in db_ and 'data-to="in_progress"' in db_ and 'id=dndform hidden' in db_
-      and '<script src="/dashboard.js" defer></script>' in db_, str(re.findall(r"<script[^>]*>", db_)))
+check("ダッシュボード: 累積フロー図。カードと状態を変えるフォームは出さない)(ボードへのリンク)",
+      '<svg class=cfd' in db_ and 'href="/board"' in db_ and 'action="/task-status"' not in db_ and 'class=tcard' not in db_
+      and '/dashboard.js' not in db_, db_[-600:])
+edb("INSERT INTO sprints (id, project, name, state, created_at, herdr_session) VALUES ('pj-dnd', 'pj', 'dnd', 'active', '2026-01-01T00:00:00Z', 'default')")
+edb("UPDATE tasks SET sprint_id='pj-dnd' WHERE id='T-pj-001'")
+_bu = "/board?sprint=S-pj-dnd"
+bd_ = ec.get(_bu)[2]
+check("ボード: カードはドラッグでき、レーンに落とし先の状態、ボタンと隠しフォームと /dashboard.js",
+      'data-id="T-pj-001"' in bd_ and 'draggable=true' in bd_ and 'data-to="in_progress"' in bd_ and 'id=dndform hidden' in bd_
+      and 'name=back value="/board"' in bd_ and 'name=status value="done"' in bd_
+      and '<script src="/dashboard.js" defer></script>' in bd_, str(re.findall(r"<script[^>]*>", bd_)))
 _dj = ec.get("/dashboard.js")
 check("/dashboard.js が 200 の JavaScript(隠しフォームを送るだけ。innerHTML・eval・fetch なし)",
       _dj[0] == 200 and _dj[1].get("Content-Type", "").startswith("text/javascript") and "dndform" in _dj[2] and "form.submit()" in _dj[2]
       and "innerHTML" not in _dj[2] and "eval(" not in _dj[2] and "fetch(" not in _dj[2], str(_dj[:2]))
 check("/refresh.js: ドラッグの途中は読み直さない", 'classList.contains("dnd")' in ec.get("/refresh.js")[2])
-r = ec.raw("POST", "/task-status", {"id": "T-pj-001", "status": "done", "back": "/dashboard", "csrf": ec.csrf("/dashboard")})
-check("ダッシュボード: ボタンで動かすとダッシュボードへ戻る(人の操作として記録)", r[0] == 302 and r[1].get("Location") == "/dashboard?done=status"
+_mv = {"id": "T-pj-001", "back": "/board", "sprint": "S-pj-dnd", "label": ""}
+r = ec.raw("POST", "/task-status", dict(_mv, status="done", csrf=ec.csrf(_bu)))
+check("ボード: ボタンで動かすと同じスプリントのボードへ戻る(人の操作として記録)", r[0] == 302 and r[1].get("Location") == _bu + "&done=status"
       and edb("SELECT status FROM tasks WHERE id='T-pj-001'") == [("done",)]
       and edb("SELECT actor FROM task_events WHERE task_id='T-pj-001' AND kind='status' ORDER BY id DESC LIMIT 1") == [("human",)], str(r[:2]))
-check("ダッシュボード: 変えたと知らせる", "状態を変えました" in ec.get("/dashboard?done=status")[2])
-r = ec.raw("POST", "/task-status", {"id": "T-pj-001", "status": "nope", "back": "/dashboard", "csrf": ec.csrf("/dashboard")})
-check("ダッシュボード: 断られたらダッシュボードで理由を見せる", r[0] == 400 and "<h1>ダッシュボード</h1>" in r[2] and "設定 statuses" in r[2])
-r = ec.raw("POST", "/task-status", {"id": "T-pj-001", "status": "in_progress", "back": "/elsewhere", "csrf": ec.csrf("/dashboard")})
-check("ダッシュボード: 知らない戻り先はタスク画面へ", r[0] == 302 and r[1].get("Location") == "/tasks/T-pj-001?done=status"
+check("ボード: 変えたと知らせる", "状態を変えました" in ec.get(_bu + "&done=status")[2])
+r = ec.raw("POST", "/task-status", dict(_mv, status="nope", csrf=ec.csrf(_bu)))
+check("ボード: 断られたらボードで理由を見せる", r[0] == 400 and "<h1>ボード</h1>" in r[2] and "設定 statuses" in r[2])
+r = ec.raw("POST", "/task-status", {"id": "T-pj-001", "status": "in_progress", "back": "/elsewhere", "csrf": ec.csrf(_bu)})
+check("ボード: 知らない戻り先はタスク画面へ", r[0] == 302 and r[1].get("Location") == "/tasks/T-pj-001?done=status"
       and edb("SELECT status FROM tasks WHERE id='T-pj-001'") == [("in_progress",)], str(r[:2]))
+edb("UPDATE tasks SET sprint_id=NULL WHERE id='T-pj-001'")
+edb("DELETE FROM sprints WHERE id='pj-dnd'")
 
 # ---- チケットを消す(/task-rm。tb ticket rm)
 edb("INSERT INTO tasks (id, project, title, status, parent_id, created_at, updated_at, herdr_session) VALUES "

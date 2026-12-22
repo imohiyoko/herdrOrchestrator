@@ -5,7 +5,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // dashopts.go はダッシュボードの「期間」と「光らせるもの」の切り替え。
@@ -14,9 +13,8 @@ import (
 // 切り替えはただのリンクなので、スクリプトが無くても動き、自動更新も止めない。
 
 const (
-	dashCookie   = "herdr_dash"
-	dashStaleDay = 3   // 「動きのない」: 閉じていないまま、この日数より長く更新が無い
-	dashWhoMax   = 100 // 担当の名前の長さの上限
+	dashCookie = "herdr_dash"
+	dashWhoMax = 100 // 担当の名前の長さの上限
 )
 
 // dashPeriods は選べる期間(日)。既定は dashDays。
@@ -26,7 +24,6 @@ var dashPeriods = []int{7, 14, 30, 90}
 var dashKinds = []struct{ key, label, color string }{
 	{"blocked", "止まっている", colBlock},
 	{"review", "レビュー待ち", colActive},
-	{"stale", "動きのない(" + strconv.Itoa(dashStaleDay) + " 日以上)", "#bf8700"},
 	{"new", "今日できた", "#8250df"},
 	{"done", "今日の完了", colDone},
 }
@@ -187,28 +184,6 @@ func dashOptsOf(q *rq, c pageCtx) dashOpts {
 		}
 	}
 	return o
-}
-
-// glowTask は 1 枚のチケットを光らせる種類(光らせないなら "")。now は今(UTC)。
-func (o dashOpts) glowTask(cat, owner string, created, updated time.Time, open bool, now time.Time) string {
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	switch {
-	case open && o.hl["blocked"] && cat == "blocked":
-		return "blocked"
-	case open && o.hl["review"] && cat == "review":
-		return "review"
-	case open && o.hl["stale"] && isStale(updated, now):
-		return "stale"
-	case o.hl["new"] && !created.IsZero() && !created.Before(today):
-		return "new"
-	case o.who != "" && owner == o.who:
-		return "who"
-	}
-	return ""
-}
-
-func isStale(updated, now time.Time) bool {
-	return !updated.IsZero() && now.Sub(updated) >= time.Duration(dashStaleDay)*24*time.Hour
 }
 
 // glowCls は光らせる種類の class(空なら "")。
