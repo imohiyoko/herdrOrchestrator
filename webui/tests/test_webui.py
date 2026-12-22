@@ -1556,9 +1556,13 @@ b = V("", path=os.path.join(DOCS, "summary.md"))[2]
 check("作業ディレクトリ配下のパスは開ける(Markdown 整形)", "<div class=doc>" in b and "<strong>太字</strong>" in b)
 check("パス指定でもフォルダの中を開ける", "内側のファイル" in V("", path=os.path.join(DOCS, "out"), sub="sub/note.txt")[2])
 for bad in ("/etc/passwd", os.path.join(d, "outside.txt"), os.path.join(DOCS, "out", "link.txt"), os.path.join(DOCS, "..", "outside.txt"),
-            "summary.md", "~"):
+            "../outside.txt", "none.md", "~"):
     b = V("", path=bad)[2]
-    check(f"範囲外・相対は開けない: {bad}", "開けません" in b or "絶対パス" in b, bad)
+    check(f"範囲外・不在は開けない: {bad}", "開けません" in b or "見つかりません" in b, bad)
+check("相対パスは開ける範囲のルートから開く", "<strong>太字</strong>" in V("", path="summary.md")[2])
+hit = lambda q: "パスに一致" in cl.get("/docs?" + urllib.parse.urlencode({"q": q}))[2]
+check("q が実在するパスなら直接開くリンクを出す", hit("summary.md") and hit(os.path.join(DOCS, "summary.md")))
+check("無いパス・範囲外にはリンクを出さない", not any(hit(x) for x in ("none.md", os.path.join(DOCS, "none.md"), "../outside.txt", "/etc/passwd")))
 check("パス指定でも .env は開かない", "SECRET" not in V("", path=os.path.join(DOCS, ".env"))[2])
 # Mermaid(同梱の mermaid.js でブラウザが描く)
 open(os.path.join(DOCS, "flow.md"), "w").write("# 図\n\n```mermaid\ngraph TD\n  A[" + XSS + "] --> B\n```\n")
