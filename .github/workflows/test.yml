@@ -15,11 +15,11 @@ jobs:
     outputs:
       suites: ${{ steps.plan.outputs.suites }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2    # PR はマージ後のコミット。1 つ目の親(main)との差が PR の変更
           persist-credentials: false
-      - uses: actions/setup-go@v5    # affected.sh が go list で Go のパッケージの依存を見る
+      - uses: actions/setup-go@v7    # affected.sh が go list で Go のパッケージの依存を見る
         with:
           go-version-file: go.mod
       # tb のユニットごとに通った関数の記録(下の covmap が main のコミットごとに作る)。PR の元(HEAD^1)のものだけ使う。無ければ tb の組は全部
@@ -27,7 +27,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
       - if: github.event_name == 'pull_request'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/tb-covmap.json
           key: tb-covmap-${{ steps.base.outputs.sha }}
@@ -48,12 +48,12 @@ jobs:
         suite: ${{ fromJSON(needs.plan.outputs.suites) }}
     name: test (${{ matrix.suite }})
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y sqlite3 jq
       # tb・scheduler の中身(herdrctl)。taskboard・scheduler の組と、tb を呼ぶテスト(misc の tests/test_instance.sh など)のために PATH に置く
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: mkdir -p "$RUNNER_TEMP/bin" && go build -o "$RUNNER_TEMP/bin/herdrctl" ./cmd/herdrctl && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
@@ -66,15 +66,15 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y sqlite3 jq
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: bash tests/covmap.sh run "$RUNNER_TEMP/tb-covmap.json"
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/tb-covmap.json
           key: tb-covmap-${{ github.sha }}
