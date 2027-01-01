@@ -44,7 +44,9 @@ case ${1-} in
     commit=$(git rev-parse HEAD) || exit 1
     go build -cover -coverpkg="$(go list -m)/..." -o "$tmp/herdrctl" ./cmd/herdrctl || exit 1
     mkdir -p "$tmp/cov"
-    TB_TEST_COVER_DIR=$tmp/cov TB_HERDRCTL=$tmp/herdrctl bash taskboard/test/run.sh | tail -n 3 || { echo "covmap: tb のテストが失敗した" >&2; exit 1; }
+    TB_TEST_COVER_DIR=$tmp/cov TB_HERDRCTL=$tmp/herdrctl bash taskboard/test/run.sh >"$tmp/log" 2>&1 ||
+      { grep -A8 '^FAIL' "$tmp/log" >&2; tail -n 3 "$tmp/log" >&2; echo "covmap: tb のテストが失敗した" >&2; exit 1; }
+    tail -n 3 "$tmp/log"
     build "$tmp/cov" "$commit" >"$tmp/map.json" || exit 1
     mv "$tmp/map.json" "$2";;
   *) sed -n '2,7p' "$0" >&2; exit 2;;
