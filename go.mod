@@ -3,14 +3,15 @@ module github.com/imohiyoko/herdrorchestrator
 go 1.26.0
 
 require (
-	github.com/imohiyoko/API v0.0.0-20261126202840-dbb630517ed6
-	golang.org/x/crypto v0.61.0
-	modernc.org/sqlite v1.62.0
+	github.com/imohiyoko/API v0.1.0
+	golang.org/x/crypto v0.62.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
+	github.com/imohiyoko/imohiyoko-go v0.1.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
